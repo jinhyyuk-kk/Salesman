@@ -421,3 +421,22 @@ def test_category_page(ui):
     pt._on_cat_select()
     pt.delete_category()
     assert calls["warn"][-1] == "'기타' 분류는 지울 수 없어요."
+
+
+def test_status_text_is_shortened_not_clipped(ui):
+    """On a crowded top bar a long tip is cut at the end with "…" and still fits."""
+    app, ids, calls, answers = ui
+    app.root.geometry("800x600")
+    pump(app.root, 0.6)
+    long = "받은 돈: 15 → 1,500원 " + "아주 긴 안내 문장 " * 20
+    app.set_status(long)
+    pump(app.root, 0.3)
+    shown = app.status_label.cget("text")
+    assert shown.endswith("…") and shown.startswith("받은 돈: 15")
+    from app.ui import retro
+    assert retro.F["status"].measure(shown) <= app.status_label.winfo_width()
+    app.set_status("짧은 글")
+    pump(app.root, 0.1)
+    assert app.status_label.cget("text") == "짧은 글"
+    app.clear_status()
+    assert app.status_label.cget("text") == ""

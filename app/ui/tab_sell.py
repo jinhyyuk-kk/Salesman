@@ -491,8 +491,8 @@ class SellTab(Tab):
         if self.pay.get() == "현금":
             self.received_entry.configure(bg="#FFFFC0")
             self.received_entry.focus_set()
-            tip = "받은 돈 15 → 1,500원" if self.hundreds else "받은 돈을 넣고"
-            self.app.flash_status(tip + " · Enter = 판매 완료", 6000)
+            tip = "받은 돈: 15 → 1,500원" if self.hundreds else "받은 돈을 넣고 Enter"
+            self.app.flash_status(tip, 6000)
         self.update_totals()
 
     def back_to_pick(self, push: bool = True):

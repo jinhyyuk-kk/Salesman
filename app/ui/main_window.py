@@ -106,8 +106,13 @@ class App:
                                    cursor="hand2")
         self.link_label.pack(side="right", padx=4)
         self.link_label.bind("<Button-1>", lambda e: self.show_tab("settings"))
-        self.status_label = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["status"])
-        self.status_label.pack(side="right", padx=10)
+        # takes the free space between the clock and the link label; long text is cut with "…"
+        # (a centred label would clip both ends when the bar is crowded)
+        self.status_label = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["status"],
+                                     anchor="e")
+        self.status_label.pack(side="right", fill="x", expand=True, padx=10)
+        self._status_full = ""
+        self.status_label.bind("<Configure>", lambda e: self._fit_status())
 
         # F-key bar (bottom) is packed before the body so it always stays visible
         fbar = tk.Frame(root, bg=retro.PANEL, relief="raised", bd=2)
@@ -236,12 +241,27 @@ class App:
     # -------------------------------------------------------------- status
     def set_status(self, msg: str) -> int:
         self._status_token += 1
-        self.status_label.configure(text=msg)
+        self._status_full = msg
+        self._fit_status()
         return self._status_token
 
     def clear_status(self, token: int | None = None):
         if token is None or token == self._status_token:
-            self.status_label.configure(text="")
+            self._status_full = ""
+            self._fit_status()
+
+    def _fit_status(self):
+        """Show the status text, shortened with "…" if it does not fit the free space."""
+        text = self._status_full
+        width = self.status_label.winfo_width() - 4
+        if text and width > 20:
+            font = retro.F["status"]
+            if font.measure(text) > width:
+                while text and font.measure(text + "…") > width:
+                    text = text[:-1]
+                text = text.rstrip() + "…"
+        if self.status_label.cget("text") != text:
+            self.status_label.configure(text=text)
 
     def flash_status(self, msg: str, ms: int = 4000):
         t = self.set_status(msg)
