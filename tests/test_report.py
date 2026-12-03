@@ -1,8 +1,7 @@
 import datetime as dt
 
-import pytest
 
-from app import models as m, report as r
+from app import report as r
 
 from conftest import D1, D2, D3  # noqa: E402
 

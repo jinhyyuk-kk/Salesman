@@ -11,7 +11,6 @@ import hashlib
 import hmac
 import os
 import re
-import sqlite3
 
 from .db import transaction
 

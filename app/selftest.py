@@ -89,7 +89,7 @@ def run() -> int:
             assert raw.startswith(b"%PDF-") and b"%%EOF" in raw[-1024:], pth
             assert b"/FontFile2" in raw, "Korean font not embedded"
         try:
-            text = export_pdf.check_file(pdf, ["자가 점검 가게", "매출 보고서", "9,502원"])
+            export_pdf.check_file(pdf, ["자가 점검 가게", "매출 보고서", "9,502원"])
             say("pdf ok (text checked)")
         except ImportError:
             say("pdf ok (bytes checked; pypdf not bundled)")

@@ -3,7 +3,7 @@ import time
 import pytest
 from openpyxl import Workbook, load_workbook
 
-from app import db, importer as im, models as m
+from app import importer as im, models as m
 
 
 def write_xlsx(path, products=None, sets=None, product_headers=None, set_headers=None):

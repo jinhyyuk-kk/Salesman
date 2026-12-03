@@ -57,7 +57,7 @@ def test_pdf_multi_page_300_rows(tmp_path, conn):
 def test_pdf_single_slip(tmp_path, conn, shop):
     sid, no, total = m.save_slip(conn, [(shop["버거세트"], 2), (shop["콜라"], 1)], "카드")
     path = ep.export_slip(conn, sid, str(tmp_path / "slip.pdf"))
-    text = ep.check_file(path, [no, "[세트] 버거세트", "버거 ×2", "합계 9,500원"])
+    ep.check_file(path, [no, "[세트] 버거세트", "버거 ×2", "합계 9,500원"])
     assert len(PdfReader(path).pages) == 1
 
 

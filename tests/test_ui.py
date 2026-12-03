@@ -7,7 +7,7 @@ import pytest
 
 tk = pytest.importorskip("tkinter")
 
-from app import cart as cart_mod, db, demo, models as m, paths, report  # noqa: E402
+from app import cart as cart_mod, db, demo, models as m, paths  # noqa: E402
 
 
 @pytest.fixture
