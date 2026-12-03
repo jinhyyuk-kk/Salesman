@@ -1,0 +1,94 @@
+name: build-windows
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install packages
+        run: python -m pip install -r requirements.txt pyinstaller pytest pypdf
+
+      - name: Make logo
+        run: python tools/make_logo.py
+
+      - name: Run tests (Windows)
+        run: python -m pytest -q
+
+      # Same options as build.bat (keep both in sync)
+      - name: Build exe
+        run: >
+          python -m PyInstaller --noconfirm --onefile --windowed
+          --name "SalesSlip"
+          --icon assets\icon.ico
+          --add-data "assets;assets"
+          --collect-data hwpx
+          --exclude-module pypdf --exclude-module pytest
+          --exclude-module numpy --exclude-module pandas --exclude-module matplotlib
+          main.py
+
+      - name: Smoke test exe (--selftest)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "selftest"
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath "dist\SalesSlip.exe" -ArgumentList @("--selftest", "--data-dir", "`"$dir`"") -PassThru
+          $null = $p.Handle   # keep a handle so ExitCode is available after exit
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "selftest timed out (120 s)" }
+          $sw.Stop()
+          Get-Content (Join-Path $dir "selftest.log")
+          Write-Host ("exe wall time incl. unpacking: {0:N1} s" -f $sw.Elapsed.TotalSeconds)
+          if ($p.ExitCode -ne 0) { throw "selftest failed with exit code $($p.ExitCode)" }
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item (Join-Path $dir "selftest.log") out\
+
+      - name: Windows screenshots (--screenshot)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "shots"
+          $out = Join-Path $PWD "screenshots"
+          $p = Start-Process -FilePath "dist\SalesSlip.exe" -ArgumentList @("--screenshot", "--data-dir", "`"$dir`"", "--out", "`"$out`"") -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "screenshot mode timed out (180 s)" }
+          Get-ChildItem $out
+          if ($p.ExitCode -ne 0) { throw "screenshot mode failed with exit code $($p.ExitCode)" }
+
+      - name: Collect logs
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          foreach ($d in @("selftest", "shots")) {
+            $f = Join-Path $env:RUNNER_TEMP "$d\error.log"
+            if (Test-Path $f) { Copy-Item $f "out\error_$d.log" }
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SalesSlip-exe
+          path: dist/SalesSlip.exe
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-screenshots
+          path: screenshots/*.png
+          if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: logs
+          path: out/
+          if-no-files-found: ignore
