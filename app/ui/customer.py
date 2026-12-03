@@ -67,13 +67,24 @@ def ads_dir() -> str:
 TEXT_AD = "<세트 메뉴 글씨>"     # place in the ad rotation for the set-menu text
 
 
-def builtin_ads() -> list[str]:
-    """Ads that come with the app (assets/ads: 눈꽃 편지 트리)."""
-    return list_ads(paths.resource_path("assets", "ads"))
+TREE_MARK = "눈꽃편지트리"     # file-name part of the 눈꽃 편지 트리 ads
+NO_TOUCH = "CustomerNoTouch"   # bind tag that swallows taps and clicks on the customer screen
+
+
+def builtin_ads(tree: bool = True) -> list[str]:
+    """Ads that come with the app (assets/ads): 지혜's 22, then 눈꽃 편지 트리 (if tree)."""
+    ads = list_ads(paths.resource_path("assets", "ads"))
+    return [a for a in ads if tree or TREE_MARK not in os.path.basename(a)]
 
 
 def builtin_ads_on() -> bool:
+    """Show the 눈꽃 편지 트리 ads too (setup page checkbox)."""
     return bool(load_settings().get("builtin_ads", True))
+
+
+def touch_lock_on() -> bool:
+    """Ignore taps on the customer's touch screen (setup page checkbox)."""
+    return bool(load_settings().get("touch_lock", True))
 
 
 def list_ads(folder: str | None = None) -> list[str]:
@@ -140,9 +151,10 @@ def add_ad_photos(parent, folder: str | None = None) -> int:
 
 class CustomerScreen:
     def __init__(self, win, link, on_quit=None, ads_folder: str | None = None,
-                 builtin: bool | None = None):
+                 builtin: bool | None = None, touch_lock: bool | None = None):
         self.win = win
         self.builtin = builtin_ads_on() if builtin is None else builtin
+        self.touch_lock = touch_lock_on() if touch_lock is None else touch_lock
         self.link = link
         self.on_quit = on_quit
         self.ads_folder = ads_folder or ads_dir()
@@ -173,9 +185,13 @@ class CustomerScreen:
         bar.pack(side="top", fill="x")
         self.shop_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_shop"])
         self.shop_lbl.pack(side="left", padx=12, pady=4)
-        for text, fn in (("끝내기", self.quit), ("전체 화면 F11", self.toggle_full)):
-            tk.Button(bar, text=text, command=fn, bg="#202090", fg="#C0C0FF", activebackground="#3030A0",
-                      relief="flat", bd=1, font=retro.F["small"], cursor="hand2").pack(side="right", padx=2, pady=4)
+        if self.touch_lock:     # nothing to tap: the screen is run from the keyboard only
+            tk.Label(bar, text="F11 전체 화면 · Ctrl+Q 끝내기", bg=retro.NAVY, fg="#8080C0",
+                     font=retro.F["small"]).pack(side="right", padx=6)
+        else:
+            for text, fn in (("끝내기", self.quit), ("전체 화면 F11", self.toggle_full)):
+                tk.Button(bar, text=text, command=fn, bg="#202090", fg="#C0C0FF", activebackground="#3030A0",
+                          relief="flat", bd=1, font=retro.F["small"], cursor="hand2").pack(side="right", padx=2, pady=4)
         self.status_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"])
         self.status_lbl.pack(side="right", padx=10)
 
@@ -255,7 +271,26 @@ class CustomerScreen:
 
         w.bind("<F11>", lambda e: self.toggle_full())
         w.bind("<Escape>", lambda e: self._leave_full())
+        for seq in ("<Control-q>", "<Control-Q>"):
+            w.bind(seq, lambda e: self.quit())
         self.show_page("idle")
+        if self.touch_lock:
+            for seq in ("<Button>", "<ButtonRelease>", "<Double-Button>", "<Triple-Button>",
+                        "<B1-Motion>", "<B2-Motion>", "<B3-Motion>", "<MouseWheel>", "<Enter>", "<Leave>"):
+                w.bind_class(NO_TOUCH, seq, lambda e: "break")
+            self.lock_touch()
+
+    def lock_touch(self, widget=None):
+        """Put the NO_TOUCH tag first on every widget, so a tap does nothing at all
+        (keys still work). Called again after parts of the screen are redrawn."""
+        if not self.touch_lock:
+            return
+        widget = widget or self.win
+        tags = widget.bindtags()
+        if NO_TOUCH not in tags:
+            widget.bindtags((NO_TOUCH,) + tuple(tags))
+        for ch in widget.winfo_children():
+            self.lock_touch(ch)
 
     def show_page(self, name):
         if self._mode != name:
@@ -309,6 +344,7 @@ class CustomerScreen:
             self._show_done(done)
         self._render_cart(state)
         self._update_mode()
+        self.lock_touch()
 
     def _show_done(self, done: dict):
         def num(key):
@@ -386,8 +422,8 @@ class CustomerScreen:
 
     # ----------------------------------------------------------------- ads
     def reload_ads(self):
-        """Rotation: set-menu text first, then the user's photos, then the built-in ads."""
-        self._ads = [TEXT_AD] + list_ads(self.ads_folder) + (builtin_ads() if self.builtin else [])
+        """Rotation: set-menu text, the user's photos, 지혜's 22 ads, 눈꽃 편지 트리 ads."""
+        self._ads = [TEXT_AD] + list_ads(self.ads_folder) + builtin_ads(tree=self.builtin)
         self._ad_i = 0
         self._ad_cache.clear()
         self._show_text_ad()
@@ -482,6 +518,12 @@ class CustomerScreen:
         except tk.TclError:
             pass
 
+    def set_full(self, on: bool):
+        try:
+            self.win.winfo_toplevel().attributes("-fullscreen", bool(on))
+        except tk.TclError:
+            pass
+
     def _leave_full(self):
         try:
             self.win.winfo_toplevel().attributes("-fullscreen", False)
@@ -544,6 +586,10 @@ class CustomerSetup(tk.Frame):
         tk.Checkbutton(inner, text="눈꽃 편지 트리 광고도 보여 주기", variable=self.builtin,
                        command=self._save_builtin, bg=retro.PANEL, activebackground=retro.PANEL,
                        font=retro.F["normal"]).pack(pady=(4, 0))
+        self.touch = tk.IntVar(value=1 if cfg.get("touch_lock", True) else 0)
+        tk.Checkbutton(inner, text="손님 화면 터치 막기 (키보드만: F11 전체 화면, Ctrl+Q 끝내기)",
+                       variable=self.touch, command=self._save_touch, bg=retro.PANEL,
+                       activebackground=retro.PANEL, font=retro.F["normal"]).pack(pady=(2, 0))
         self._count_ads()
         retro.label(inner, "'방화벽' 창이 뜨면 [허용]을 눌러 주세요.", font="small",
                     fg=retro.GREY_TEXT).pack(pady=(8, 0))
@@ -556,6 +602,9 @@ class CustomerSetup(tk.Frame):
 
     def _save_builtin(self):
         save_settings(builtin_ads=bool(self.builtin.get()))
+
+    def _save_touch(self):
+        save_settings(touch_lock=bool(self.touch.get()))
 
     def pick_ads(self):
         n = add_ad_photos(self)
@@ -592,4 +641,6 @@ def start(root, on_back=None):
         screen = CustomerScreen(root, lk, on_quit=root.destroy)
         root.protocol("WM_DELETE_WINDOW", screen.quit)
         root._customer_screen = screen
+        if screen.touch_lock:      # full screen: no title bar or X button to tap by mistake
+            root.after(300, lambda: screen.set_full(True))
     CustomerSetup(root, go, on_back)

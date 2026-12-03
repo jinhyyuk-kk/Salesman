@@ -36,6 +36,7 @@ class SellTab(Tab):
         self._pay_total = 0
         self.hundreds = True        # 받은 돈 is typed without the last "00" (15 -> 1,500원)
         self._last_done = None      # (order no, change) of the sale just finished
+        self.pay_dialog = None      # '받은 금액을 입력하세요' window (cash only)
 
         # ---- right: cart (packed first so it keeps its width)
         right = retro.panel(self.frame, width=395)
@@ -518,22 +519,32 @@ class SellTab(Tab):
         self.checkout_btn.configure(text=DONE_TEXT)
         if self.pay.get() == "현금":
             self.received_entry.configure(bg="#FFFFC0")
-            self.received_entry.focus_set()
-            tip = "받은 돈: 15 → 1,500원 · 비우면 딱 맞게" if self.hundreds else "받은 돈을 넣고 Enter · 비우면 딱 맞게"
-            self.app.flash_status(tip, 6000)
+            self.update_totals()
+            from .pay_dialog import PayDialog
+            self.close_pay_dialog()
+            self.pay_dialog = PayDialog(self)
+            return
         self.update_totals()
+
+    def close_pay_dialog(self):
+        d, self.pay_dialog = self.pay_dialog, None
+        if d is not None:
+            d.close()
+            self.frame.focus_set()     # keys go back to the sell screen
 
     def back_to_pick(self, push: bool = True):
         self.stage = "pick"
         self.total_title.configure(text="합계")
         self.checkout_btn.configure(text=NEXT_TEXT)
         self.received_entry.configure(bg=retro.WHITE)
+        self.close_pay_dialog()
         if self.app.root.focus_get() is self.received_entry:
             self.frame.focus_set()     # number keys pick products again
         if push:
             self.update_totals()
 
-    def checkout(self):
+    def checkout(self, parent=None):
+        parent = parent or self.pay_dialog or self.app.root
         if self.cart.is_empty():
             self.app.flash_status("장바구니가 비어 있어요.")
             return
@@ -545,10 +556,10 @@ class SellTab(Tab):
             received, change = self._change()
             if received is None:
                 ex = "15" if self.hundreds else "1500"
-                dialogs.warn(f"받은 돈에는 숫자만 넣어 주세요. (예: {ex})", self.app.root)
+                dialogs.warn(f"받은 돈에는 숫자만 넣어 주세요. (예: {ex})", parent)
                 return
             if change < 0:
-                dialogs.warn(f"받은 돈이 {(-change):,}원 모자라요.", self.app.root)
+                dialogs.warn(f"받은 돈이 {(-change):,}원 모자라요.", parent)
                 return
         slip_id, slip_no, total = self.cart.checkout(pay)
         order = models.order_number(slip_no)

@@ -235,27 +235,11 @@ def run(out_dir: str, only=None) -> int:
     return 0
 
 
-def make_demo_ads(folder):
-    """Two simple ad banners for the customer-screen screenshots."""
-    from PIL import Image, ImageDraw, ImageFont
-    os.makedirs(folder, exist_ok=True)
-    font_path = paths.resource_path("assets", "fonts", "NanumGothicBold.ttf")
-    big, small = ImageFont.truetype(font_path, 64), ImageFont.truetype(font_path, 36)
-    for i, (bg, fg, l1, l2) in enumerate((("#B0306A", "#FFFFFF", "에그마요 세트 3,500원", "음료는 망고주스·쿨피스 중 골라요!"),
-                                          ("#1F6FB2", "#FFF27A", "시원한 망고주스 1,500원", "지혜's 22 에서 만나요"))):
-        im = Image.new("RGB", (1200, 260), bg)
-        dr = ImageDraw.Draw(im)
-        dr.rounded_rectangle((14, 14, 1186, 246), radius=30, outline=fg, width=6)
-        dr.text((600, 100), l1, font=big, fill=fg, anchor="mm")
-        dr.text((600, 188), l2, font=small, fill="#FFFFFF", anchor="mm")
-        im.save(os.path.join(folder, f"ad{i + 1}.png"))
-
-
 def show_builtin_ad(screen):
     """Put the first built-in ad on the customer screen right now (for the screenshot)."""
     from PIL import Image, ImageTk
-    from .customer import builtin_ads
-    ads = builtin_ads()
+    from .customer import builtin_ads, TREE_MARK
+    ads = [a for a in builtin_ads() if TREE_MARK in os.path.basename(a)]
     if not ads or screen._ad_size[0] <= 0:
         return
     with Image.open(ads[0]) as im:
@@ -298,12 +282,12 @@ def run_festival(out_dir: str, wanted) -> list[str]:
     cwin = tk.Toplevel(root)
     cwin.title("손님 화면 - 매출 전표기")
     cwin.geometry(f"{root.winfo_width() or 1024}x{root.winfo_height() or 768}+0+0")
-    ads = os.path.join(data, "ads_demo")
-    make_demo_ads(ads)
+    ads = os.path.join(data, "ads")              # no photos added: the built-in ads show
+    os.makedirs(ads, exist_ok=True)
     dlink = link.DisplayLink("2222", ["127.0.0.1"], listen_port=link.DISPLAY_PORT,
                              send_port=link.CASHIER_PORT, use_broadcast=False, name="손님노트북")
     dlink.start()
-    screen = CustomerScreen(cwin, dlink, ads_folder=ads)
+    screen = CustomerScreen(cwin, dlink, ads_folder=ads, builtin=True, touch_lock=True)
     cwin.withdraw()
 
     def out(name):

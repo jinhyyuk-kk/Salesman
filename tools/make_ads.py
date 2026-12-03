@@ -1,6 +1,7 @@
 """Make the built-in ad pictures for the customer screen (assets/ads/).
 
-The pictures come from the 눈꽃 편지 트리 project (same owner):
+1-2: 지혜's 22 festival ads (drawn here).
+3-4: 눈꽃 편지 트리 ads; the pictures come from that project (same owner):
     python tools/make_ads.py --src ../christmas/public/img
 
 Run once during development; the outputs are committed. The app never downloads anything.
@@ -100,13 +101,33 @@ def poster(src):
     return im
 
 
+def festival_ads():
+    """지혜's 22 banners (the ads first made for the festival screenshots)."""
+    big, small = ImageFont.truetype(FONT, 64), ImageFont.truetype(FONT, 36)
+    out = []
+    for bg, fg, l1, l2 in (("#B0306A", "#FFFFFF", "에그마요 세트 3,500원", "음료는 망고주스·쿨피스 중 골라요!"),
+                           ("#1F6FB2", "#FFF27A", "시원한 망고주스 1,500원", "지혜's 22 에서 만나요")):
+        im = Image.new("RGB", (1200, 260), bg)
+        dr = ImageDraw.Draw(im)
+        dr.rounded_rectangle((14, 14, 1186, 246), radius=30, outline=fg, width=6)
+        dr.text((600, 100), l1, font=big, fill=fg, anchor="mm")
+        dr.text((600, 188), l2, font=small, fill="#FFFFFF", anchor="mm")
+        out.append(im)
+    return out
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--src", required=True, help="folder with tree.webp and og.jpg")
     a = p.parse_args()
     os.makedirs(OUT, exist_ok=True)
-    banner(a.src).save(os.path.join(OUT, "눈꽃편지트리_1.jpg"), quality=88, optimize=True)
-    poster(a.src).save(os.path.join(OUT, "눈꽃편지트리_2.jpg"), quality=88, optimize=True)
+    for n in os.listdir(OUT):                 # rebuild the whole folder
+        os.remove(os.path.join(OUT, n))
+    f1, f2 = festival_ads()
+    f1.save(os.path.join(OUT, "1_지혜22_에그마요세트.jpg"), quality=90, optimize=True)
+    f2.save(os.path.join(OUT, "2_지혜22_망고주스.jpg"), quality=90, optimize=True)
+    banner(a.src).save(os.path.join(OUT, "3_눈꽃편지트리.jpg"), quality=88, optimize=True)
+    poster(a.src).save(os.path.join(OUT, "4_눈꽃편지트리.jpg"), quality=88, optimize=True)
     for n in sorted(os.listdir(OUT)):
         print(n, os.path.getsize(os.path.join(OUT, n)))
 

@@ -497,7 +497,7 @@ def test_customer_screen_pay_step_and_order(fest, tmp_path):
                     texts.append(ch.cget("text"))
                 walk(ch)
         walk(win)
-        assert not any("광고" in t for t in texts) and "끝내기" in texts
+        assert texts == []                     # touch locked: nothing to tap, keys only
         sell = app.tabs["sell"]
         sell.add(ids["햄치즈"])
         screen.apply(sell.display_state())
@@ -605,7 +605,8 @@ def test_builtin_christmas_ads_in_rotation(fest, tmp_path):
     from app.ui.customer import CustomerScreen, TEXT_AD
     app, ids, calls, answers = fest
     built = customer.builtin_ads()
-    assert [os.path.basename(p) for p in built] == ["눈꽃편지트리_1.jpg", "눈꽃편지트리_2.jpg"]
+    assert [os.path.basename(p) for p in built] == ["1_지혜22_에그마요세트.jpg", "2_지혜22_망고주스.jpg",
+                                                    "3_눈꽃편지트리.jpg", "4_눈꽃편지트리.jpg"]
     from PIL import Image
     for p in built:
         with Image.open(p) as im:
@@ -628,7 +629,7 @@ def test_builtin_christmas_ads_in_rotation(fest, tmp_path):
     win = tk.Toplevel(app.root)
     screen = CustomerScreen(win, dl(), ads_folder=str(tmp_path))
     try:
-        assert screen._ads == [TEXT_AD]
+        assert screen._ads == [TEXT_AD] + built[:2]        # 지혜's 22 ads stay, tree ads off
     finally:
         screen.close()
         win.destroy()
@@ -644,11 +645,140 @@ def test_broken_ad_photo_is_skipped_quickly(fest, tmp_path):
     screen = CustomerScreen(win, link.DisplayLink("", (), listen_port=0, send_port=0, use_broadcast=False),
                             ads_folder=str(tmp_path), builtin=False)
     try:
-        assert len(screen._ads) == 2
+        bad = str(tmp_path / "broken.jpg")
+        assert screen._ads[:2] == [TEXT_AD, bad]
         end = time.time() + 5                  # first ad turn is after 0.5 s; no 10 s wait
-        while len(screen._ads) > 1 and time.time() < end:
+        while bad in screen._ads and time.time() < end:
             pump(app.root, 0.05)
-        assert screen._ads == [TEXT_AD]
+        assert bad not in screen._ads and screen._ads[0] == TEXT_AD
     finally:
         screen.close()
         win.destroy()
+
+
+def test_customer_touch_is_locked(fest, tmp_path):
+    """Taps on the customer's touch screen do nothing; the keyboard still works."""
+    from app.ui import customer
+    from app.ui.customer import CustomerScreen, NO_TOUCH
+    app, ids, calls, answers = fest
+    win = tk.Toplevel(app.root)
+    win.geometry("1024x768+0+0")
+    screen = CustomerScreen(win, link.DisplayLink("", (), listen_port=0, send_port=0, use_broadcast=False),
+                            ads_folder=str(tmp_path))
+    try:
+        assert screen.touch_lock is True                   # on by default
+        pump(app.root, 0.2)
+        sell = app.tabs["sell"]
+        sell.add(ids["햄치즈"])
+        screen.apply(sell.display_state())                 # redrawn rows are locked too
+
+        def all_widgets(w):
+            yield w
+            for ch in w.winfo_children():
+                yield from all_widgets(ch)
+        widgets = list(all_widgets(win))
+        assert len(widgets) > 20 and all(w.bindtags()[0] == NO_TOUCH for w in widgets)
+        hits = []
+        win.bind("<Button-1>", lambda e: hits.append(e), add="+")
+        screen.ad_lbl.event_generate("<Button-1>", x=5, y=5)
+        screen.ad_lbl.event_generate("<ButtonRelease-1>", x=5, y=5)
+        pump(app.root, 0.1)
+        assert hits == []                                  # the tap never got through
+        texts = [w.cget("text") for w in widgets if isinstance(w, tk.Label)]
+        assert "F11 전체 화면 · Ctrl+Q 끝내기" in texts
+        quit_calls = []
+        screen.on_quit = lambda: quit_calls.append(1)
+        win.focus_force()
+        pump(app.root, 0.1)
+        win.event_generate("<Control-q>")
+        pump(app.root, 0.1)
+        assert quit_calls == [1] and screen.closed
+    finally:
+        screen.close()
+        win.destroy()
+    # the setup page can turn it off; then the old buttons are back
+    customer.save_settings(touch_lock=False)
+    win = tk.Toplevel(app.root)
+    screen = CustomerScreen(win, link.DisplayLink("", (), listen_port=0, send_port=0, use_broadcast=False),
+                            ads_folder=str(tmp_path))
+    try:
+        btns = [w.cget("text") for w in screen.frame.winfo_children()[0].winfo_children()
+                if isinstance(w, tk.Button)]
+        assert "끝내기" in btns and NO_TOUCH not in screen.ad_lbl.bindtags()
+        pump(app.root, 0.2)
+        hits = []                                          # unlocked: the same tap does arrive
+        win.bind("<Button-1>", lambda e: hits.append(e), add="+")
+        screen.ad_lbl.event_generate("<Button-1>", x=5, y=5)
+        pump(app.root, 0.1)
+        assert len(hits) == 1
+    finally:
+        screen.close()
+        win.destroy()
+        customer.save_settings(touch_lock=True)
+
+
+def test_setup_page_touch_checkbox(fest):
+    from app.ui import customer
+    app, ids, calls, answers = fest
+    win = tk.Toplevel(app.root)
+    f = customer.CustomerSetup(win, lambda code, peers: None)
+    try:
+        assert f.touch.get() == 1
+        f.touch.set(0)
+        f._save_touch()
+        assert customer.touch_lock_on() is False
+        f.touch.set(1)
+        f._save_touch()
+        assert customer.touch_lock_on() is True
+    finally:
+        win.destroy()
+
+
+def test_pay_window_opens_on_enter(fest):
+    """Enter after picking opens '받은 금액을 입력하세요'; the pad types money; Enter sells."""
+    from app.ui.pay_dialog import PayDialog
+    app, ids, calls, answers = fest
+    sell = app.tabs["sell"]
+    app.show_tab("sell")
+    root = app.root
+    sell._digit(Ev(root), 1)                               # 에그마요 2,500원
+    sell._enter(Ev(root))
+    d = sell.pay_dialog
+    assert isinstance(d, PayDialog) and d.winfo_exists() and sell.stage == "pay"
+    texts = []
+
+    def walk(w):
+        for ch in w.winfo_children():
+            if isinstance(ch, (tk.Label, tk.Button)):
+                texts.append(ch.cget("text"))
+            walk(ch)
+    walk(d)
+    assert " 받은 금액을 입력하세요" in texts and "판매 완료 (Enter)" in texts
+    assert d.total_lbl.cget("text") == "2,500원"
+    assert d.change_lbl.cget("text") == "0원 (딱 맞게)"
+    d.press("2")                                           # touch pad: 2 → 200원, not enough
+    assert sell.received.get() == "2" and d.change_lbl.cget("text") == "2,300원 모자람"
+    d.done()
+    assert calls["warn"][-1] == "받은 돈이 2,300원 모자라요." and d.winfo_exists()
+    d.press("←")
+    d.press("3")
+    d.press("0")                                           # 30 → 3,000원
+    assert d.change_lbl.cget("text") == "500원"
+    assert sell.display_state()["received"] == 3000        # customer screen sees it too
+    d.event_generate("<Escape>")                           # Esc = back to picking
+    pump(root, 0.1)
+    assert sell.stage == "pick" and sell.pay_dialog is None and not d.winfo_exists()
+    sell._enter(Ev(root))                                  # open again: typed money kept
+    d = sell.pay_dialog
+    assert sell.received.get() == "30"
+    d.done()                                               # sold
+    assert not d.winfo_exists() and sell.pay_dialog is None and sell.cart.is_empty()
+    assert "01번 주문서 번호가 맞는지 확인해주세요!" in calls["info"][-1]
+    assert "거스름돈 500원" in calls["info"][-1]
+    # card: no money window, Enter twice sells
+    sell._digit(Ev(root), 2)
+    sell.pay.set("카드")
+    sell._enter(Ev(root))
+    assert sell.pay_dialog is None and sell.stage == "pay"
+    sell._enter(Ev(root))
+    assert sell.cart.is_empty() and "02번" in calls["info"][-1]
