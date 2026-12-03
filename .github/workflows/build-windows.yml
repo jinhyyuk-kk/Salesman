@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: write    # the last step commits dist/SalesSlip.exe back to the branch
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -95,3 +98,38 @@ jobs:
           name: logs
           path: out/
           if-no-files-found: ignore
+
+      # Put the tested exe into the repository (dist/SalesSlip.exe) so it can be
+      # downloaded straight from the GitHub file list. Pushes made with
+      # GITHUB_TOKEN do not start another workflow run, so this cannot loop.
+      # Skipped when a push only changed docs/ or dist/ (no new program code).
+      - name: Commit exe to dist/
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
+        shell: pwsh
+        env:
+          BEFORE: ${{ github.event.before }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $changed = @()
+          if ($env:BEFORE -and $env:BEFORE -notmatch '^0+$') {
+            git fetch --no-tags --depth=50 origin $env:BEFORE 2>$null
+            $changed = @(git diff --name-only $env:BEFORE $env:GITHUB_SHA)
+          }
+          $code = @($changed | Where-Object { $_ -notmatch '^(docs|dist)/' })
+          if ($changed.Count -gt 0 -and $code.Count -eq 0) { Write-Host "only docs/dist changed - exe not committed"; exit 0 }
+          Copy-Item dist\SalesSlip.exe "$env:RUNNER_TEMP\SalesSlip.exe"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for ($i = 1; $i -le 4; $i++) {
+            git fetch --no-tags origin $env:BRANCH
+            git checkout -f -B $env:BRANCH FETCH_HEAD   # -f: make_logo may have rewritten tracked PNGs
+            New-Item -ItemType Directory -Force -Path dist | Out-Null
+            Copy-Item "$env:RUNNER_TEMP\SalesSlip.exe" dist\SalesSlip.exe -Force
+            git add dist/SalesSlip.exe
+            git commit -m "build: Windows exe (dist/SalesSlip.exe) from $($env:GITHUB_SHA.Substring(0,7))"
+            git push origin "HEAD:refs/heads/$($env:BRANCH)"
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep -Seconds (5 * $i)
+          }
+          throw "could not push dist/SalesSlip.exe"

@@ -2,7 +2,8 @@ data/
 *.db
 *.db-wal
 *.db-shm
-dist/
+dist/*
+!dist/SalesSlip.exe
 build/
 __pycache__/
 .pytest_cache/
