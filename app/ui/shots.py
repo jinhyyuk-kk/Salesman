@@ -304,7 +304,7 @@ def run_festival(out_dir: str, wanted) -> list[str]:
 
     def show_customer():
         cwin.deiconify()
-        cwin.geometry(f"{root.winfo_width()}x{root.winfo_height()}+{root.winfo_rootx()}+{root.winfo_rooty()}")
+        cwin.geometry(f"{root.winfo_width()}x{root.winfo_height()}+{root.winfo_x()}+{root.winfo_y()}")
         cwin.lift()
         _settle(root, 0.5)
 

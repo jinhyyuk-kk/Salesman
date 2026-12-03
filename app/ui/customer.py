@@ -375,7 +375,9 @@ class CustomerScreen:
                     return
         except tk.TclError:
             return
-        self.win.after(AD_EVERY_MS, self._next_ad)
+        # window not drawn yet (size unknown): try again soon, not in 6 s
+        soon = self._ads and self._ad_size[0] == 0
+        self.win.after(500 if soon else AD_EVERY_MS, self._next_ad)
 
     def _wait_ad(self, key, started):
         """Pick up a photo the loader finished (main thread)."""
