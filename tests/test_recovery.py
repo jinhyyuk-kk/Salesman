@@ -152,10 +152,8 @@ def test_tk_button_callback_error_keeps_app_running(tmp_path):
     import pytest
     tk = pytest.importorskip("tkinter")
     from app import guard
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display")
+    from conftest import new_tk_root
+    root = new_tk_root()
     guard.setup_logging(str(tmp_path / "error.log"))
     shown = []
     root.report_callback_exception = guard.make_tk_callback_handler(shown.append)

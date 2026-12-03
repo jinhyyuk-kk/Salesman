@@ -3,6 +3,8 @@ import time
 
 import pytest
 
+from conftest import new_tk_root  # noqa: E402
+
 from app import worker
 
 
@@ -86,11 +88,8 @@ def test_with_conn_opens_own_connection(conn, shop):
 
 
 def test_tk_after_polling_keeps_ui_responsive():
-    tk = pytest.importorskip("tkinter")
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display")
+    pytest.importorskip("tkinter")
+    root = new_tk_root()
     w = worker.Worker(root.after)
     done = []
     ticks = []

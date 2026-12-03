@@ -5,6 +5,8 @@ import time
 
 import pytest
 
+from conftest import new_tk_root  # noqa: E402
+
 tk = pytest.importorskip("tkinter")
 
 from app import cart as cart_mod, db, demo, models as m, paths  # noqa: E402
@@ -12,10 +14,7 @@ from app import cart as cart_mod, db, demo, models as m, paths  # noqa: E402
 
 @pytest.fixture
 def ui(data_dir, monkeypatch):
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display")
+    root = new_tk_root()
     from app.ui import dialogs, retro
     calls = {"info": [], "warn": [], "error": [], "yesno": [], "ask": [], "choose": []}
     answers = {"yesno": True, "ask": None, "choose": None}
@@ -260,10 +259,7 @@ def test_recovery_prompt(ui):
 
 
 def test_login_first_run_and_wrong_password(data_dir):
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("no display")
+    root = new_tk_root()
     from app.ui import retro
     from app.ui.login import LoginFrame
     retro.init(root)

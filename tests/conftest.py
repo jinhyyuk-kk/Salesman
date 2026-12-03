@@ -63,3 +63,26 @@ def sales(conn, shop):
     return shop
 
 
+
+
+def new_tk_root():
+    """Create a Tk root for a GUI test.
+
+    On Linux without an X display the test is skipped. On Windows a display is
+    always present, so a TclError there is a real (sometimes transient) failure:
+    retry a couple of times, then fail instead of hiding it as a skip."""
+    import sys
+    import time
+    import tkinter as tk
+    last = None
+    for attempt in range(3):
+        try:
+            return tk.Tk()
+        except tk.TclError as e:
+            last = e
+            if sys.platform != "win32":
+                break
+            time.sleep(0.5 * (attempt + 1))
+    if sys.platform == "win32":
+        raise last
+    pytest.skip(f"no display ({last})")
