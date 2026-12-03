@@ -23,7 +23,7 @@ jobs:
         run: python tools/make_logo.py
 
       - name: Run tests (Windows)
-        run: python -m pytest -q
+        run: python -m pytest -q -rs
 
       # Same options as build.bat (keep both in sync)
       - name: Build exe
@@ -62,6 +62,9 @@ jobs:
           if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "screenshot mode timed out (180 s)" }
           Get-ChildItem $out
           if ($p.ExitCode -ne 0) { throw "screenshot mode failed with exit code $($p.ExitCode)" }
+
+      - name: Check screenshots are not blank
+        run: python tools/check_shots.py screenshots --dump
 
       - name: Collect logs
         if: always()
