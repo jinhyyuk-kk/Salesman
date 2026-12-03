@@ -119,3 +119,38 @@ def test_default_filename():
     name = ex.default_filename('우리/반:장터', "매출보고서", "xlsx", dt.datetime(2026, 12, 3, 12, 7))
     assert name == "우리반장터_매출보고서_20261203_1207.xlsx"
     assert os.sep not in name
+
+
+# ------------------------------------------------------------------ HWPX ---
+
+def test_hwpx_report_structure(tmp_path, rep):
+    from app import export_hwpx as eh
+    path = eh.export_report(rep, str(tmp_path / "report.hwpx"))
+    with zipfile.ZipFile(path) as z:
+        first = z.infolist()[0]
+        assert first.filename == "mimetype" and first.compress_type == zipfile.ZIP_STORED
+        assert z.read("mimetype") == b"application/hwp+zip"
+        assert "Contents/section0.xml" in z.namelist()
+        assert any(n.startswith("BinData/") for n in z.namelist())  # logo
+    text = eh.check_file(path, ["우리 반 장터 매출 보고서", "20,500원", "버거세트", "작성자:"])
+    assert "5,125원" in text and "현금" in text and "2026-12-03(목)" in text
+    from hwpx import HwpxDocument
+    doc = HwpxDocument.open(path)
+    assert doc.validate().ok
+    assert len(doc.tables) == 5
+    doc.close()
+
+
+def test_hwpx_single_slip(tmp_path, conn, shop):
+    from app import export_hwpx as eh
+    sid, no, total = m.save_slip(conn, [(shop["버거세트"], 1), (shop["콜라"], 2)], "카드")
+    path = eh.export_slip(conn, sid, str(tmp_path / "slip.hwpx"))
+    text = eh.check_file(path, [no, "[세트] 버거세트", "└ 버거 ×1", "7,000원", "카드"])
+    assert text
+
+
+def test_hwpx_empty_report(tmp_path, conn, shop):
+    from app import export_hwpx as eh
+    rep = r.build_report(conn, dt.date(2020, 1, 1), dt.date(2020, 1, 1), shop="가게")
+    path = eh.export_report(rep, str(tmp_path / "e.hwpx"))
+    eh.check_file(path, ["가게 매출 보고서", "팔린 세트가 없어요"])
