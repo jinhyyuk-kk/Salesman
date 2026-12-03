@@ -138,8 +138,8 @@ class SellTab(Tab):
             text = ("[세트] " if p["is_set"] else "") + p["name"] + f"\n{p['price']:,}원"
             color = retro.category_color(p["category"])
             b = tk.Button(self.grid, text=text, bg=color, activebackground=retro.darker(color),
-                          relief="raised", bd=3, font=retro.F["button"], wraplength=BTN_W - 16,
-                          command=lambda pid=p["id"]: self.add(pid))
+                          relief="raised", bd=3, font=retro.F["button"], wraplength=BTN_W - 16)
+            b.configure(command=lambda pid=p["id"], b=b: self.add(pid, b))
             self.buttons.append((p["id"], p["category"], b, text))
         self._build_catbar()
         self._cols = 0
@@ -217,9 +217,33 @@ class SellTab(Tab):
         self._shown = shown
 
     # ----------------------------------------------------------------- cart
-    def add(self, pid):
-        idx = self.cart.add(pid)
+    def add(self, pid, button=None):
+        """One click = add 1. A set with menus to pick (e.g. drink) first opens
+        a small window under its button."""
+        choices = None
+        p = models.get_product(self.conn, pid)
+        if p is not None and p["is_set"] and models.set_has_choice(self.conn, pid):
+            choices = self.pick_set_menu(p, button)
+            if choices is None:
+                return
+        try:
+            idx = self.cart.add(pid, choices=choices)
+        except models.UserError as e:
+            dialogs.warn(str(e), self.app.root)
+            return
         self.render_cart(select=idx)
+
+    def pick_set_menu(self, p, button=None):
+        """Ask which menu to put in the set. Returns choices or None."""
+        slots = []
+        for s in models.get_set_slots(self.conn, p["id"]):
+            opts = [(o["product_id"], o["name"], o["price"]) for o in s["options"] if o["active"]]
+            if not opts:
+                dialogs.warn("이 세트에 지금 팔 수 없는 상품이 들어 있어요.", self.app.root)
+                return None
+            slots.append((s["qty"], opts))
+        return dialogs.choose_set_menu(self.app.root, f"[세트] {p['name']}  {p['price']:,}원", slots,
+                                       below=button)
 
     def selected_index(self):
         sel = self.tv.selection()
@@ -364,7 +388,7 @@ class SellTab(Tab):
             return
         shown = getattr(self, "_shown", [])
         if n <= len(shown):
-            self.add(shown[n - 1][0])
+            self.add(shown[n - 1][0], shown[n - 1][2])
 
     def _enter(self, event):
         if self._active(event) and not isinstance(event.widget, tk.Button):

@@ -15,7 +15,8 @@ PRODUCTS = [
     ("떡볶이", 3000, "음식"), ("김밥", 2500, "음식"), ("핫도그", 2000, "음식"), ("버거", 3000, "음식"),
 ]
 SETS = [
-    ("버거세트", 4000, [("버거", 1), ("콜라", 1)]),
+    # "콜라/사이다/오렌지주스" = the customer picks one drink
+    ("버거세트", 4000, [("버거", 1), ("콜라/사이다/오렌지주스", 1)]),
     ("분식세트", 5800, [("떡볶이", 1), ("김밥", 1), ("생수", 1)]),
 ]
 
@@ -25,7 +26,9 @@ def seed_products(conn) -> dict[str, int]:
     for name, price, cat in PRODUCTS:
         ids[name] = models.add_product(conn, name, price, cat)
     for name, price, comps in SETS:
-        ids[name] = models.create_set(conn, name, price, [(ids[n], q) for n, q in comps])
+        ids[name] = models.create_set(
+            conn, name, price,
+            [(ids[n], q) if "/" not in n else ([ids[x] for x in n.split("/")], q) for n, q in comps])
     models.set_setting(conn, "shop_name", DEMO_SHOP)
     return ids
 
@@ -45,8 +48,11 @@ def seed_slips(conn, ids: dict[str, int], n: int = 60, days: int = 20, seed: int
         lines = {}
         for _ in range(rnd.randint(1, 4)):
             pid = ids[rnd.choice(names)]
-            lines[pid] = lines.get(pid, 0) + rnd.randint(1, 2)
-        sid, _, _ = models.save_slip(conn, list(lines.items()), rnd.choice(models.PAY_METHODS), now=t)
+            choices = tuple(rnd.choice(s["options"])["product_id"]
+                            for s in models.get_set_slots(conn, pid))   # () for normal products
+            lines[(pid, choices)] = lines.get((pid, choices), 0) + rnd.randint(1, 2)
+        sid, _, _ = models.save_slip(conn, [(pid, q, ch or None) for (pid, ch), q in lines.items()],
+                                     rnd.choice(models.PAY_METHODS), now=t)
         if rnd.random() < 0.03:
             models.cancel_slip(conn, sid)
 
@@ -57,7 +63,9 @@ def seed_bulk(conn, ids: dict[str, int], n_slips: int, days: int = 120, seed: in
     rnd = random.Random(seed)
     end = end or _dt.date.today()
     prods = {r["id"]: r for r in conn.execute("SELECT * FROM products")}
-    set_parts = {sid: [(c["product_id"], c["name"], c["price"], c["qty"]) for c in models.get_set_items(conn, sid)]
+    # first menu of every slot (what the set gives when nothing else is picked)
+    set_parts = {sid: [(s["options"][0]["product_id"], s["options"][0]["name"], s["options"][0]["price"], s["qty"])
+                       for s in models.get_set_slots(conn, sid)]
                  for sid, p in prods.items() if p["is_set"]}
     pids = list(prods)
     per_day: dict[str, int] = {}

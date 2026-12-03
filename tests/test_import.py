@@ -39,8 +39,8 @@ def test_template_round_trip(conn, tmp_path):
     ws.append(["새우깡", "1,200원", "과자", "X"])
     ws.append(["김밥", 2500.0, None, None])
     wsets = wb["세트"]
-    wsets.append(["간식세트", 3000, "바나나우유", 1])
-    wsets.append(["간식세트", None, "새우깡", 2])
+    assert [c.value for c in wsets[1]] == ["세트이름", "세트가격", "구성상품"]
+    wsets.append(["간식세트", 3000, "바나나우유, 새우깡*2"])
     wb.save(path)
     plan = im.read_file(str(path), conn)
     assert plan.problem_count == 0, plan.messages()
@@ -140,9 +140,10 @@ def test_set_sheet_validation(conn, shop, tmp_path):
     plan = im.read_file(path, conn)
     status = {s.name: (s.status, s.message) for s in plan.sets}
     assert status["좋은세트"][0] == "new"
-    assert status["세트속세트"] == ("error", "4번째 줄: 세트 안에 다른 세트는 넣을 수 없어요.")
+    assert status["세트속세트"] == ("error", "4번째 줄: 세트 안에 다른 세트는 넣을 수 없어요. ('버거세트')")
     assert status["외톨이"] == ("error", "6번째 줄: '외톨이' 세트에는 상품이 2개 이상 들어가야 해요.")
-    assert status["없는거"] == ("error", "7번째 줄: '유령상품' 상품을 찾을 수 없어요.")
+    assert status["없는거"] == ("error", "7번째 줄: 상품 목록에 없는 이름이에요. '유령상품' "
+                                         "먼저 '상품' 시트나 [상품 관리]에 그 상품을 넣어 주세요.")
     assert status["수량이상"] == ("error", "8번째 줄: 수량은 1 이상 숫자만 넣어 주세요.")
     assert status["가격없음"] == ("error", "9번째 줄: '가격없음' 세트 가격이 비어 있어요.")
     res = im.apply_plan(conn, plan, backup=False)
@@ -185,3 +186,74 @@ def test_1000_rows(conn, tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 1000
     print(f"\n1000 rows: read {t1 - t0:.2f}s, save {t2 - t1:.2f}s")
     assert t2 - t0 < 10
+
+
+# ---------------------------------------------------- comma / choice format
+
+def test_comma_format_with_choices(conn, shop, tmp_path):
+    """구성상품 in one cell: ',' between parts, '/' = customer picks one, '*2' = two."""
+    path = write_xlsx(tmp_path / "a.xlsx", [["환타", 1500, "음료"]],
+                      sets=[["점심세트", 6000, "버거, 콜라/사이다/환타, 감자칩*2"],
+                            ["간단세트", 2000, "콜라，감자칩"]],          # full-width comma too
+                      set_headers=["세트이름", "세트가격", "구성상품"])
+    plan = im.read_file(path, conn)
+    assert plan.problem_count == 0, plan.messages()
+    lunch = next(s for s in plan.sets if s.name == "점심세트")
+    assert lunch.components == [(("버거",), 1), (("콜라", "사이다", "환타"), 1), (("감자칩",), 2)]
+    assert im.components_text(lunch.components) == "버거, 콜라/사이다/환타, 감자칩*2"
+    im.apply_plan(conn, plan, backup=False)
+    sid = m.get_product_by_name(conn, "점심세트")["id"]
+    slots = m.get_set_slots(conn, sid)
+    assert [([o["name"] for o in s["options"]], s["qty"]) for s in slots] == [
+        (["버거"], 1), (["콜라", "사이다", "환타"], 1), (["감자칩"], 2)]
+    assert m.set_has_choice(conn, sid)
+    # selling it with 환타 picked
+    hwan = m.get_product_by_name(conn, "환타")["id"]
+    slip_id, _, total = m.save_slip(conn, [(sid, 1, (shop["버거"], hwan, shop["감자칩"]))])
+    parts = m.get_slip_items(conn, slip_id)[0]["parts"]
+    assert [(p["product_name"], p["qty"]) for p in parts] == [("버거", 1), ("환타", 1), ("감자칩", 2)]
+    assert sum(p["alloc_amount"] for p in parts) == total == 6000
+
+
+@pytest.mark.parametrize("cell,msg", [
+    ("버거, 콜나", "3번째 줄: 상품 목록에 없는 이름이에요. '콜나' → 혹시 '콜라' 인가요? 상품 이름과 똑같이 적어 주세요."),
+    ("버거, 감자 칩", "3번째 줄: 상품 목록에 없는 이름이에요. '감자 칩' → 혹시 '감자칩' 인가요? 상품 이름과 똑같이 적어 주세요."),
+    ("버거, 콜라/사이다다", "3번째 줄: 상품 목록에 없는 이름이에요. '사이다다' → 혹시 '사이다' 인가요? "
+                       "상품 이름과 똑같이 적어 주세요."),
+    ("버거, 김치볶음밥", "3번째 줄: 상품 목록에 없는 이름이에요. '김치볶음밥' 먼저 '상품' 시트나 [상품 관리]에 "
+                    "그 상품을 넣어 주세요."),
+    ("버거, 콜라*0", "3번째 줄: 수량은 1 이상 숫자만 넣어 주세요. (예: 감자칩*2)"),
+    ("버거, 콜라/콜라", "3번째 줄: 고르는 메뉴( / )에 같은 상품이 두 번 있어요."),
+    ("버거", "3번째 줄: '세트' 세트에는 상품이 2개 이상 들어가야 해요."),
+])
+def test_set_name_mismatch_and_guidance(conn, shop, tmp_path, cell, msg):
+    path = write_xlsx(tmp_path / "a.xlsx", [["좋은상품", 100]],
+                      sets=[["다른세트", 1000, "콜라, 감자칩"], ["세트", 3000, cell]],
+                      set_headers=["세트이름", "세트가격", "구성상품"])
+    plan = im.read_file(path, conn)
+    assert plan.messages() == [msg]
+    assert [s.status for s in plan.sets] == ["new", "error"]
+
+
+def test_old_row_per_component_format_still_works(conn, shop, tmp_path):
+    path = write_xlsx(tmp_path / "a.xlsx", [],
+                      sets=[["옛세트", 3000, "콜라", 1], ["옛세트", None, "감자칩", 2]])
+    plan = im.read_file(path, conn)
+    assert plan.problem_count == 0, plan.messages()
+    assert plan.sets[0].components == [(("콜라",), 1), (("감자칩",), 2)]
+
+
+def test_product_name_with_separator_rejected(conn, tmp_path):
+    path = write_xlsx(tmp_path / "a.xlsx", [["콜라,사이다", 1000], ["우유/두유", 900]])
+    plan = im.read_file(path, conn)
+    assert plan.messages() == ["2번째 줄: 상품 이름에는 쉼표( , )와 빗금( / )을 쓸 수 없어요.",
+                               "3번째 줄: 상품 이름에는 쉼표( , )와 빗금( / )을 쓸 수 없어요."]
+    with pytest.raises(m.UserError):
+        m.add_product(conn, "콜라/제로", 1500)
+
+
+def test_import_creates_new_category(conn, tmp_path):
+    path = write_xlsx(tmp_path / "a.xlsx", [["바닐라콘", 1200, "아이스크림"]])
+    im.apply_plan(conn, im.read_file(path, conn), backup=False)
+    names = m.category_names(conn)
+    assert "아이스크림" in names and names[-1] == "기타"

@@ -20,25 +20,45 @@ class CartLine:
     qty: int
     is_set: bool = False
     parts: list = field(default_factory=list)  # [(name, qty per set)]
+    choices: tuple = ()                        # set: chosen product id per slot
+
+    @property
+    def key(self) -> tuple:
+        return (self.product_id, tuple(self.choices))
 
     @property
     def amount(self) -> int:
         return self.unit_price * self.qty
 
 
-def _line_from_product(conn, p, qty: int) -> CartLine:
-    parts = []
+def _line_from_product(conn, p, qty: int, choices=None) -> CartLine:
+    """Raises UserError if a set's choices are no longer valid."""
+    parts, chosen = [], ()
     if p["is_set"]:
-        parts = [(c["name"], c["qty"]) for c in models.get_set_items(conn, p["id"])]
-    return CartLine(p["id"], p["name"], p["price"], qty, bool(p["is_set"]), parts)
+        picked = models.resolve_choices(conn, p["id"], choices)
+        parts = [(row["name"], slot["qty"]) for slot, row in picked]
+        chosen = tuple(row["product_id"] for _, row in picked)
+    return CartLine(p["id"], p["name"], p["price"], qty, bool(p["is_set"]), parts, chosen)
+
+
+def _choices_text(choices) -> str:
+    return ",".join(str(c) for c in choices or ())
+
+
+def _parse_choices(text) -> tuple:
+    try:
+        return tuple(int(x) for x in str(text or "").split(",") if x.strip())
+    except ValueError:
+        return ()
 
 
 def save_draft(conn, lines) -> None:
     with transaction(conn):
         conn.execute("DELETE FROM cart_draft")
         conn.executemany(
-            "INSERT INTO cart_draft(pos, product_id, qty, unit_price) VALUES (?,?,?,?)",
-            [(i, ln.product_id, ln.qty, ln.unit_price) for i, ln in enumerate(lines, start=1)])
+            "INSERT INTO cart_draft(pos, product_id, qty, unit_price, choices) VALUES (?,?,?,?,?)",
+            [(i, ln.product_id, ln.qty, ln.unit_price, _choices_text(ln.choices))
+             for i, ln in enumerate(lines, start=1)])
 
 
 class Cart:
@@ -59,9 +79,11 @@ class Cart:
     def is_empty(self) -> bool:
         return not self.lines
 
-    def index_of(self, product_id: int) -> int:
+    def index_of(self, product_id: int, choices=None) -> int:
+        """Row of this product. For sets, ``choices`` must match too
+        (None matches the first row of that set)."""
         for i, ln in enumerate(self.lines):
-            if ln.product_id == product_id:
+            if ln.product_id == product_id and (choices is None or tuple(ln.choices) == tuple(choices)):
                 return i
         return -1
 
@@ -70,16 +92,19 @@ class Cart:
         if self.autosave:
             save_draft(self.conn, self.lines)
 
-    def add(self, product_id: int, qty: int = 1) -> int:
-        """Add a product; adding the same product again increases its qty."""
-        i = self.index_of(product_id)
+    def add(self, product_id: int, qty: int = 1, choices=None) -> int:
+        """Add a product; adding the same product again increases its qty.
+        A set with different picks (콜라 vs 사이다) becomes its own row.
+        ``choices``: chosen product id per slot (None = first option)."""
+        p = models.get_product(self.conn, product_id)
+        if p is None or not p["active"]:
+            raise models.UserError("지금은 팔 수 없는 상품이에요.")
+        line = _line_from_product(self.conn, p, qty, choices)
+        i = self.index_of(product_id, line.choices if p["is_set"] else None)
         if i >= 0:
             self.lines[i].qty += qty
         else:
-            p = models.get_product(self.conn, product_id)
-            if p is None or not p["active"]:
-                raise models.UserError("지금은 팔 수 없는 상품이에요.")
-            self.lines.append(_line_from_product(self.conn, p, qty))
+            self.lines.append(line)
             i = len(self.lines) - 1
         self._changed()
         return i
@@ -117,7 +142,10 @@ class Cart:
             if p is None or not p["active"]:
                 removed.append(ln.name)
                 continue
-            lines.append(_line_from_product(self.conn, p, ln.qty))
+            try:
+                lines.append(_line_from_product(self.conn, p, ln.qty, ln.choices or None))
+            except models.UserError:          # a picked menu is gone / set changed
+                removed.append(ln.name)
         changed = [(a.name, a.unit_price, a.parts) for a in self.lines] != \
                   [(b.name, b.unit_price, b.parts) for b in lines] or removed
         self.lines = lines
@@ -128,7 +156,8 @@ class Cart:
     def checkout(self, pay_method: str = "현금", memo: str = "",
                  now: _dt.datetime | None = None) -> tuple[int, str, int]:
         """Save the slip; the draft is cleared in the same transaction."""
-        result = models.save_slip(self.conn, [(ln.product_id, ln.qty) for ln in self.lines],
+        result = models.save_slip(self.conn, [(ln.product_id, ln.qty, ln.choices or None)
+                                              for ln in self.lines],
                                   pay_method, memo, now)
         self.lines = []
         return result
@@ -161,14 +190,19 @@ def has_draft(conn) -> bool:
 
 def load_draft(conn) -> DraftRecovery:
     lines, skipped, changes = [], [], []
-    for r in conn.execute("SELECT product_id, qty, unit_price FROM cart_draft ORDER BY pos").fetchall():
+    for r in conn.execute("SELECT product_id, qty, unit_price, choices FROM cart_draft ORDER BY pos").fetchall():
         p = models.get_product(conn, r["product_id"])
         if p is None or not p["active"]:
             skipped.append(p["name"] if p is not None else "(지워진 상품)")
             continue
+        try:
+            line = _line_from_product(conn, p, r["qty"], _parse_choices(r["choices"]) or None)
+        except models.UserError:
+            skipped.append(f"{p['name']} (세트 메뉴가 바뀜)")
+            continue
         if r["unit_price"] and r["unit_price"] != p["price"]:
             changes.append((p["name"], r["unit_price"], p["price"]))
-        lines.append(_line_from_product(conn, p, r["qty"]))
+        lines.append(line)
     return DraftRecovery(lines, skipped, changes)
 
 

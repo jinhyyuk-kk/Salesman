@@ -4,6 +4,7 @@ openpyxl is imported lazily so app start-up stays fast.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from . import db, models
@@ -12,10 +13,15 @@ PRODUCT_SHEET = "상품"
 SET_SHEET = "세트"
 HELP_SHEET = "사용법"
 
-EXAMPLE_PRODUCTS = [("콜라(예시)", 1500, "음료", "O"), ("감자칩(예시)", 1000, "과자", "O")]
-EXAMPLE_SET = [("콜라감자세트(예시)", 2200, "콜라(예시)", 1),
-               ("콜라감자세트(예시)", None, "감자칩(예시)", 1)]
-EXAMPLE_NAMES = {r[0] for r in EXAMPLE_PRODUCTS} | {EXAMPLE_SET[0][0]}
+EXAMPLE_PRODUCTS = [("콜라(예시)", 1500, "음료", "O"), ("사이다(예시)", 1500, "음료", "O"),
+                    ("감자칩(예시)", 1000, "과자", "O")]
+# 구성상품: products separated by commas; "/" = the customer picks one; "*2" = two of it
+EXAMPLE_SET = [("감자칩세트(예시)", 2200, "감자칩(예시), 콜라(예시)/사이다(예시)")]
+EXAMPLE_NAMES = {r[0] for r in EXAMPLE_PRODUCTS} | {r[0] for r in EXAMPLE_SET}
+
+COMMA_RE = re.compile(r"[,，、]")
+CHOICE_RE = re.compile(r"[/／|]")
+QTY_RE = re.compile(r"^(.*?)\s*(?:[*×xX]\s*(\d+)|(\d+)\s*개)$")
 
 # header aliases (compared after removing spaces and lower-casing)
 PRODUCT_HEADERS = {
@@ -27,8 +33,9 @@ PRODUCT_HEADERS = {
 SET_HEADERS = {
     "set": {"세트이름", "세트명", "세트", "세트상품"},
     "price": {"세트가격", "세트금액", "가격", "금액"},
-    "item": {"구성상품", "구성품", "상품명", "상품", "구성상품명"},
+    "item": {"구성상품", "구성품", "상품명", "상품", "구성상품명", "구성"},
     "qty": {"수량", "개수", "갯수"},
+    "category": {"분류", "카테고리", "종류"},
 }
 
 STATUS_TEXT = {"new": "새로 추가", "changed": "가격 바뀜", "same": "같음", "error": "문제 있음"}
@@ -109,7 +116,7 @@ class SetPlan:
     name: str
     price: int | None
     category: str = models.SET_CATEGORY
-    components: list = field(default_factory=list)   # [(name, qty)]
+    components: list = field(default_factory=list)   # [(tuple of names, qty)] one per slot
     status: str = "new"
     message: str = ""
     old_price: int | None = None
@@ -173,7 +180,7 @@ def make_template(path: str) -> str:
 
     setup(ws, ["상품명", "가격", "분류", "빠른버튼(O/X)"], [22, 12, 12, 16], EXAMPLE_PRODUCTS)
     ws2 = wb.create_sheet(SET_SHEET)
-    setup(ws2, ["세트이름", "세트가격", "구성상품", "수량"], [24, 12, 22, 8], EXAMPLE_SET)
+    setup(ws2, ["세트이름", "세트가격", "구성상품"], [24, 12, 50], EXAMPLE_SET)
     ws3 = wb.create_sheet(HELP_SHEET)
     guide = [
         "상품을 엑셀로 한꺼번에 넣는 방법",
@@ -183,9 +190,13 @@ def make_template(path: str) -> str:
         "   - 가격: 숫자만 적어요. (예: 1500)",
         "   - 분류: 음료, 과자처럼 적어요. 비워 두면 '기타'가 돼요.",
         "   - 빠른버튼: 판매 화면에 버튼으로 보이게 하려면 O, 아니면 X",
-        "2. '세트' 시트에는 세트에 들어가는 상품을 한 줄에 하나씩 적어요.",
-        "   - 같은 세트이름을 쓴 줄끼리 하나의 세트가 돼요.",
-        "   - 세트가격은 첫 줄에만 적어도 돼요.",
+        "2. '세트' 시트에는 한 줄에 세트 하나씩 적어요.",
+        "   - 구성상품: 세트에 들어가는 상품을 쉼표( , )로 나눠서 적어요.  예) 버거, 콜라",
+        "   - 손님이 고르는 메뉴는 빗금( / )으로 나눠요.  예) 버거, 콜라/사이다/환타",
+        "     → 팔 때 세트 버튼을 누르면 콜라·사이다·환타 중에서 고르는 창이 떠요.",
+        "   - 같은 상품이 2개면 *2 를 붙여요.  예) 버거, 감자튀김*2",
+        "   - 상품 이름은 '상품' 시트나 프로그램에 있는 이름과 글자 하나까지 똑같아야 해요.",
+        "     (다르면 '혹시 ○○ 인가요?' 하고 알려 줘요.)",
         "   - 세트 안에는 상품이 2개 이상 들어가야 해요.",
         "3. 회색 글씨로 된 예시 줄은 지우거나 바꿔서 쓰세요. (그대로 두면 넣지 않아요.)",
         "4. 저장한 뒤 프로그램에서 [엑셀로 상품 넣기]를 눌러요.",
@@ -262,6 +273,9 @@ def _validate_products(conn, rows, plan: ImportPlan):
         if len(name) > 40:
             pr.status, pr.message = "error", f"{rn}번째 줄: 상품 이름이 너무 길어요. (40글자까지)"
             continue
+        if models.BAD_NAME_RE.search(name):
+            pr.status, pr.message = "error", f"{rn}번째 줄: 상품 이름에는 쉼표( , )와 빗금( / )을 쓸 수 없어요."
+            continue
         try:
             pr.price = models.parse_price(raw_price)
         except ValueError:
@@ -282,16 +296,89 @@ def _validate_products(conn, rows, plan: ImportPlan):
                 pr.status, pr.old_price = "changed", existing["price"]
 
 
+def _split_components(text: str, row_qty):
+    """'버거, 콜라/사이다, 감자칩*2' -> [(('버거',), 1), (('콜라','사이다'), 1), (('감자칩',), 2)].
+    ``row_qty`` (old 수량 column) applies when the cell has one component
+    without its own *N. Raises ValueError('qty') for a bad quantity."""
+    pieces = [p.strip() for p in COMMA_RE.split(text)]
+    pieces = [p for p in pieces if p]
+    out = []
+    for piece in pieces:
+        qty = None
+        m = QTY_RE.match(piece)
+        if m and m.group(1).strip():
+            piece, qty = m.group(1).strip(), int(m.group(2) or m.group(3))
+            if qty < 1:
+                raise ValueError("qty")
+        names = tuple(" ".join(n.split()) for n in CHOICE_RE.split(piece) if n.strip())
+        if not names:
+            continue
+        if qty is None:
+            qty = row_qty if (row_qty is not None and len(pieces) == 1) else 1
+        out.append((names, qty))
+    return out
+
+
+def _edit_distance(a: str, b: str) -> int:
+    """Levenshtein distance (letters to add / remove / change)."""
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, start=1):
+        cur = [i]
+        for j, cb in enumerate(b, start=1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def _suggest(name: str, known: list[str]) -> str | None:
+    """Closest real product name for a mistyped one ('콜나' -> '콜라').
+    Only close matches: same letters with other spaces, one letter off for
+    short names (two for names of 5+ letters), or one name inside the other."""
+    squash = "".join(name.split()).lower()
+    if not squash:
+        return None
+    best, best_d = None, None
+    for k in known:
+        ks = "".join(k.split()).lower()
+        if ks == squash:
+            return k
+        d = _edit_distance(squash, ks)
+        if d <= (1 if len(squash) <= 4 else 2) and (best_d is None or d < best_d):
+            best, best_d = k, d
+    if best is not None:
+        return best
+    for k in known:
+        ks = "".join(k.split()).lower()
+        if len(ks) >= 2 and len(squash) >= 2 and (squash in ks or ks in squash):
+            return k
+    return None
+
+
+def _unknown_message(rn: int, names: list[str], known: list[str]) -> str:
+    hints = []
+    for n in names:
+        s = _suggest(n, known)
+        hints.append(f"'{n}' → 혹시 '{s}' 인가요?" if s else f"'{n}'")
+    if all("혹시" in h for h in hints):
+        tail = "상품 이름과 똑같이 적어 주세요."
+    else:
+        tail = "먼저 '상품' 시트나 [상품 관리]에 그 상품을 넣어 주세요."
+    return f"{rn}번째 줄: 상품 목록에 없는 이름이에요. " + ", ".join(hints) + " " + tail
+
+
 def _validate_sets(conn, rows, plan: ImportPlan):
     if not rows:
         return
-    hidx, cols = _find_header(rows, SET_HEADERS, ("set", "item", "qty"))
+    hidx, cols = _find_header(rows, SET_HEADERS, ("set", "item"))
     if hidx is None:
         if any(not _is_blank(r) for r in rows[1:]) or (rows and not _is_blank(rows[0])):
-            plan.errors.append("'세트' 시트에서 '세트이름', '구성상품', '수량' 칸을 찾을 수 없어요.")
+            plan.errors.append("'세트' 시트에서 '세트이름', '구성상품' 칸을 찾을 수 없어요.")
         return
     file_products = {p.name: p for p in plan.products if p.status != "error"}
     file_product_names_all = {p.name for p in plan.products}
+    db_normal = [r["name"] for r in conn.execute(
+        "SELECT name FROM products WHERE is_set = 0 AND active = 1 ORDER BY id")]
+    known = list(dict.fromkeys(list(file_products) + db_normal))
     sets: dict[str, SetPlan] = {}
     order: list[str] = []
     for i in range(hidx + 1, len(rows)):
@@ -313,6 +400,9 @@ def _validate_sets(conn, rows, plan: ImportPlan):
             sp = SetPlan(rn, sname, None)
             sets[sname] = sp
             order.append(sname)
+        cat = _cell(row, cols.get("category"))
+        if cat is not None and " ".join(str(cat).split()):
+            sp.category = " ".join(str(cat).split())
         raw_price = _cell(row, cols.get("price"))
         if raw_price is not None:
             try:
@@ -325,31 +415,55 @@ def _validate_sets(conn, rows, plan: ImportPlan):
                 continue
             sp.price = price
         raw_item = _cell(row, cols.get("item"))
-        item = " ".join(str(raw_item).split()) if raw_item is not None else ""
-        if not item:
-            _set_error(sp, f"{rn}번째 줄: 구성상품 이름이 비어 있어요.")
+        item_text = str(raw_item).strip() if raw_item is not None else ""
+        if not item_text:
+            _set_error(sp, f"{rn}번째 줄: 구성상품이 비어 있어요.")
             continue
+        row_qty = None
+        if "qty" in cols and _cell(row, cols["qty"]) is not None:
+            try:
+                row_qty = _parse_qty(_cell(row, cols["qty"]))
+            except ValueError:
+                _set_error(sp, f"{rn}번째 줄: 수량은 1 이상 숫자만 넣어 주세요.")
+                continue
         try:
-            qty = _parse_qty(_cell(row, cols.get("qty")))
+            slots = _split_components(item_text, row_qty)
         except ValueError:
-            _set_error(sp, f"{rn}번째 줄: 수량은 1 이상 숫자만 넣어 주세요.")
+            _set_error(sp, f"{rn}번째 줄: 수량은 1 이상 숫자만 넣어 주세요. (예: 감자칩*2)")
             continue
-        # component must be a normal product (in DB or this file), never a set
-        dbp = models.get_product_by_name(conn, item)
-        if item in sets or (dbp is not None and dbp["is_set"]):
-            _set_error(sp, f"{rn}번째 줄: 세트 안에 다른 세트는 넣을 수 없어요.")
+        if not slots:
+            _set_error(sp, f"{rn}번째 줄: 구성상품이 비어 있어요.")
             continue
-        if item not in file_products:
-            if item in file_product_names_all:
-                _set_error(sp, f"{rn}번째 줄: '{item}' 상품 줄에 문제가 있어서 세트에 넣을 수 없어요.")
-                continue
-            if dbp is None:
-                _set_error(sp, f"{rn}번째 줄: '{item}' 상품을 찾을 수 없어요.")
-                continue
-            if not dbp["active"]:
-                _set_error(sp, f"{rn}번째 줄: '{item}' 은(는) 숨긴 상품이라 세트에 넣을 수 없어요.")
-                continue
-        sp.components.append((item, qty))
+        unknown, bad = [], None
+        for names, _q in slots:
+            if len(set(names)) != len(names):
+                bad = f"{rn}번째 줄: 고르는 메뉴( / )에 같은 상품이 두 번 있어요."
+                break
+            for item in names:
+                # component must be a normal product (in DB or this file), never a set
+                dbp = models.get_product_by_name(conn, item)
+                if item in sets or (dbp is not None and dbp["is_set"]):
+                    bad = f"{rn}번째 줄: 세트 안에 다른 세트는 넣을 수 없어요. ('{item}')"
+                    break
+                if item in file_products:
+                    continue
+                if item in file_product_names_all:
+                    bad = f"{rn}번째 줄: '{item}' 상품 줄에 문제가 있어서 세트에 넣을 수 없어요."
+                    break
+                if dbp is None:
+                    unknown.append(item)
+                elif not dbp["active"]:
+                    bad = f"{rn}번째 줄: '{item}' 은(는) 숨긴 상품이라 세트에 넣을 수 없어요."
+                    break
+            if bad:
+                break
+        if bad:
+            _set_error(sp, bad)
+            continue
+        if unknown:
+            _set_error(sp, _unknown_message(rn, unknown, known))
+            continue
+        sp.components.extend(slots)
 
     for sname in order:
         sp = sets[sname]
@@ -359,11 +473,17 @@ def _validate_sets(conn, rows, plan: ImportPlan):
         if sp.price is None:
             _set_error(sp, f"{sp.row}번째 줄: '{sname}' 세트 가격이 비어 있어요.")
             continue
-        merged: dict[str, int] = {}
-        for n, q in sp.components:
-            merged[n] = merged.get(n, 0) + q
-        sp.components = list(merged.items())
-        if sum(merged.values()) < 2:
+        merged: list[list] = []          # fixed slots of the same product are added up
+        fixed: dict[str, int] = {}
+        for names, q in sp.components:
+            if len(names) == 1 and names[0] in fixed:
+                merged[fixed[names[0]]][1] += q
+                continue
+            if len(names) == 1:
+                fixed[names[0]] = len(merged)
+            merged.append([names, q])
+        sp.components = [(n, q) for n, q in merged]
+        if sum(q for _, q in sp.components) < 2:
             _set_error(sp, f"{sp.row}번째 줄: '{sname}' 세트에는 상품이 2개 이상 들어가야 해요.")
             continue
         if sname in file_product_names_all:
@@ -374,11 +494,17 @@ def _validate_sets(conn, rows, plan: ImportPlan):
             if not existing["is_set"]:
                 _set_error(sp, f"{sp.row}번째 줄: '{sname}' 은(는) 이미 일반 상품 이름으로 쓰고 있어요.")
                 continue
-            old = [(c["name"], c["qty"]) for c in models.get_set_items(conn, existing["id"])]
+            old = [(tuple(o["name"] for o in s["options"]), s["qty"])
+                   for s in models.get_set_slots(conn, existing["id"])]
             if existing["price"] == sp.price and sorted(old) == sorted(sp.components):
                 sp.status = "same"
             else:
                 sp.status, sp.old_price = "changed", existing["price"]
+
+
+def components_text(components) -> str:
+    """[(('버거',), 1), (('콜라','사이다'), 1)] -> '버거, 콜라/사이다' (preview)."""
+    return ", ".join("/".join(n) + (f"*{q}" if q != 1 else "") for n, q in components)
 
 
 def _set_error(sp: SetPlan, msg: str):
@@ -403,6 +529,7 @@ def apply_plan(conn, plan: ImportPlan, update_existing: bool = False,
         order = conn.execute("SELECT COALESCE(MAX(quick_order),0) FROM products").fetchone()[0]
         for p in plan.products:
             if p.status == "new":
+                models.ensure_category(conn, p.category)
                 order += 1
                 conn.execute(
                     "INSERT INTO products(name, price, category, is_set, is_quick, quick_order) "
@@ -417,13 +544,17 @@ def apply_plan(conn, plan: ImportPlan, update_existing: bool = False,
                 continue
             if s.status == "changed" and not update_existing:
                 continue
-            comp_ids = []
-            for n, q in s.components:
-                row = conn.execute("SELECT id, is_set FROM products WHERE name = ?", (n,)).fetchone()
-                if row is None or row["is_set"]:
-                    raise models.UserError(f"'{n}' 상품을 찾을 수 없어요.")
-                comp_ids.append((row["id"], q))
+            slots = []
+            for names, q in s.components:
+                ids = []
+                for n in names:
+                    row = conn.execute("SELECT id, is_set FROM products WHERE name = ?", (n,)).fetchone()
+                    if row is None or row["is_set"]:
+                        raise models.UserError(f"'{n}' 상품을 찾을 수 없어요.")
+                    ids.append(row["id"])
+                slots.append((ids, q))
             if s.status == "new":
+                models.ensure_category(conn, s.category)
                 order += 1
                 cur = conn.execute(
                     "INSERT INTO products(name, price, category, is_set, is_quick, quick_order) "
@@ -433,10 +564,8 @@ def apply_plan(conn, plan: ImportPlan, update_existing: bool = False,
             else:
                 set_id = conn.execute("SELECT id FROM products WHERE name = ?", (s.name,)).fetchone()[0]
                 conn.execute("UPDATE products SET price = ? WHERE id = ?", (s.price, set_id))
-                conn.execute("DELETE FROM set_items WHERE set_id = ?", (set_id,))
                 result["sets_updated"] += 1
-            conn.executemany("INSERT INTO set_items(set_id, product_id, qty) VALUES (?,?,?)",
-                             [(set_id, pid, q) for pid, q in comp_ids])
+            models._write_set_items(conn, set_id, slots)
     return result
 
 

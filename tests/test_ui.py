@@ -24,6 +24,14 @@ def ui(data_dir, monkeypatch):
     monkeypatch.setattr(dialogs, "yesno", lambda msg, parent=None: calls["yesno"].append(msg) or answers["yesno"])
     monkeypatch.setattr(dialogs, "ask_text", lambda parent, prompt, **kw: calls["ask"].append(prompt) or answers["ask"])
     monkeypatch.setattr(dialogs, "choose", lambda parent, prompt, opts, **kw: calls["choose"].append(prompt) or answers["choose"])
+    calls["menu"] = []
+
+    def fake_menu(parent, title, slots, below=None):
+        calls["menu"].append((title, slots, below))
+        if "menu" in answers:
+            return answers["menu"]
+        return tuple(opts[0][0] for _, opts in slots)     # first menu of every slot
+    monkeypatch.setattr(dialogs, "choose_set_menu", fake_menu)
     root.geometry("1024x768+0+0")
     retro.init(root)
     conn = db.connect(paths.db_path())
@@ -285,3 +293,126 @@ def test_login_first_run_and_wrong_password(data_dir):
     assert ok == [1, 2]
     root.destroy()
     conn.close()
+
+
+def test_set_button_opens_menu_picker(ui):
+    app, ids, calls, answers = ui
+    sell = app.tabs["sell"]
+    buttons = {pid: b for pid, _, b, _ in sell.buttons}
+    answers["menu"] = (ids["버거"], ids["사이다"])
+    buttons[ids["버거세트"]].invoke()
+    title, slots, below = calls["menu"][-1]
+    assert title == "[세트] 버거세트  4,000원" and below is buttons[ids["버거세트"]]
+    assert [[o[1] for o in opts] for _, opts in slots] == [["버거"], ["콜라", "사이다", "오렌지주스"]]
+    answers["menu"] = (ids["버거"], ids["오렌지주스"])
+    buttons[ids["버거세트"]].invoke()
+    rows = [sell.tv.item(i, "values")[0] for i in sell.tv.get_children()]
+    assert rows == ["[세트] 버거세트", "   └ 버거 ×1", "   └ 사이다 ×1",
+                    "[세트] 버거세트", "   └ 버거 ×1", "   └ 오렌지주스 ×1"]
+    # canceling the picker adds nothing
+    answers["menu"] = None
+    buttons[ids["버거세트"]].invoke()
+    assert len(sell.cart.lines) == 2
+    # a set without choices (분식세트) never opens the picker
+    n = len(calls["menu"])
+    buttons[ids["분식세트"]].invoke()
+    assert len(calls["menu"]) == n and len(sell.cart.lines) == 3
+    sell.checkout()
+    slip = app.conn.execute("SELECT id FROM slips").fetchone()[0]
+    parts = [p["product_name"] for it in m.get_slip_items(app.conn, slip) for p in it["parts"]]
+    assert parts == ["버거", "사이다", "버거", "오렌지주스", "떡볶이", "김밥", "생수"]
+
+
+def test_real_menu_picker_window(ui):
+    """The real picker window: first menu pre-selected, Enter = 담기."""
+    app, ids, calls, answers = ui
+    from app.ui import dialogs as real
+    import importlib
+    mod = importlib.reload(real)          # undo the fake for this test
+    try:
+        slots = [(1, [(ids["버거"], "버거", 3000)]),
+                 (1, [(ids["콜라"], "콜라", 1500), (ids["사이다"], "사이다", 1500)])]
+        result = {}
+
+        def drive():
+            top = [w for w in app.root.winfo_children() if isinstance(w, tk.Toplevel)][-1]
+            radios = []
+
+            def walk(w):
+                for ch in w.winfo_children():
+                    if isinstance(ch, tk.Radiobutton):
+                        radios.append(ch)
+                    walk(ch)
+            walk(top)
+            result["texts"] = [r.cget("text") for r in radios]
+            radios[1].invoke()                    # 사이다
+            top.event_generate("<Return>")
+        app.root.after(300, drive)
+        got = mod.choose_set_menu(app.root, "[세트] 테스트", slots)
+        assert result["texts"] == ["콜라\n1,500원", "사이다\n1,500원"]
+        assert got == (ids["버거"], ids["사이다"])
+    finally:
+        importlib.reload(real)
+
+
+def test_set_editor_choice_rows(ui):
+    app, ids, calls, answers = ui
+    app.show_tab("products")
+    pt = app.tabs["products"]
+    pt.show_page("set")
+    pt.clear_set_form()
+    pt.s_name.set("음료골라세트")
+    pt.s_price.set("4000")
+    pt.comp_box.current(pt._pick_ids.index(ids["버거"]))
+    pt.add_component()
+    pt.comp_box.current(pt._pick_ids.index(ids["콜라"]))
+    pt.add_component()                         # selects the new 콜라 row
+    pt.comp_box.current(pt._pick_ids.index(ids["사이다"]))
+    pt.add_choice()                            # 콜라 row -> 콜라 / 사이다
+    rows = [pt.ctv.item(i, "values")[0] for i in pt.ctv.get_children()]
+    assert rows == ["버거", "[고르기] 콜라 / 사이다"]
+    assert [pt.ctv.item(i, "values")[0] for i in pt.ctv.get_children("s1")] == ["    └ 콜라", "    └ 사이다"]
+    assert "500원 할인" in pt.discount_lbl.cget("text")
+    pt.add_set()
+    sid = m.get_product_by_name(app.conn, "음료골라세트")["id"]
+    assert m.set_components(app.conn, sid) == [(ids["버거"], 1), ([ids["콜라"], ids["사이다"]], 1)]
+    # remove one menu of the choice row -> becomes a fixed row
+    pt.ctv.selection_set("s1o0")
+    pt.remove_component()
+    assert [pt.ctv.item(i, "values")[0] for i in pt.ctv.get_children()] == ["버거", "사이다"]
+    # adding a choice without a selected row explains what to do
+    pt.ctv.selection_remove(*pt.ctv.selection())
+    pt.add_choice()
+    assert "줄을 골라" in calls["info"][-1]
+
+
+def test_category_page(ui):
+    app, ids, calls, answers = ui
+    app.show_tab("products")
+    pt = app.tabs["products"]
+    pt.show_page("cat")
+    pt.cat_name.set("아이스크림")
+    pt.add_category()
+    assert "아이스크림" in pt.p_cat_box.cget("values")
+    assert pt.cattv.item(str(pt._cat_names.index("아이스크림")), "values")[0] == "아이스크림"
+    # '+ 새 분류' next to the product form makes it and selects it
+    answers["ask"] = "문구"
+    pt.new_category(pt.p_cat)
+    assert pt.p_cat.get() == "문구"
+    pt.p_name.set("연필")
+    pt.p_price.set("500")
+    pt.add_product()
+    assert m.get_product_by_name(app.conn, "연필")["category"] == "문구"
+    app.show_tab("sell")
+    assert "문구" in app.tabs["sell"].cat_buttons
+    # delete asks, then moves products to 기타
+    app.show_tab("products")
+    pt.cattv.selection_set(str(pt._cat_names.index("문구")))
+    pt._on_cat_select()
+    pt.delete_category()
+    assert "'기타'로 옮겨져요" in calls["yesno"][-1]
+    assert m.get_product_by_name(app.conn, "연필")["category"] == "기타"
+    pt.cattv.selection_set(str(pt._cat_names.index("기타")))
+    pt._on_cat_select()
+    pt.delete_category()
+    assert calls["warn"][-1] == "'기타' 분류는 지울 수 없어요."

@@ -22,11 +22,22 @@ CREATE TABLE IF NOT EXISTS products (
     created_at  TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+-- One row per (set, slot, product). A slot is one "칸" of the set. A slot with
+-- one row is a fixed component; a slot with several rows is a choice — the
+-- customer picks ONE of them when the set is sold (e.g. 콜라 / 사이다).
+-- qty is the same for every row of a slot.
 CREATE TABLE IF NOT EXISTS set_items (
     set_id      INTEGER NOT NULL REFERENCES products(id),
+    slot        INTEGER NOT NULL DEFAULT 0,
     product_id  INTEGER NOT NULL REFERENCES products(id),
     qty         INTEGER NOT NULL CHECK(qty > 0),
-    PRIMARY KEY (set_id, product_id)
+    PRIMARY KEY (set_id, slot, product_id)
+);
+
+-- Categories (분류) the user can add / rename / reorder.
+CREATE TABLE IF NOT EXISTS categories (
+    name        TEXT    PRIMARY KEY,
+    sort_order  INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS slips (
@@ -66,6 +77,7 @@ CREATE TABLE IF NOT EXISTS cart_draft (
     product_id  INTEGER NOT NULL,
     qty         INTEGER NOT NULL CHECK(qty > 0),
     unit_price  INTEGER NOT NULL DEFAULT 0,
+    choices     TEXT    NOT NULL DEFAULT '',   -- set: chosen product id per slot, "3,7"
     updated_at  TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
@@ -115,12 +127,56 @@ def check_pragmas(conn: sqlite3.Connection) -> dict:
     return out
 
 
+DEFAULT_CATEGORIES = ("음료", "과자", "음식", "세트", "기타")
+
+
+def _columns(conn, table: str) -> set:
+    return {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _migrate_set_items(conn) -> None:
+    """Old files had set_items(set_id, product_id, qty) — one fixed product per
+    row. Copy them into the new table, each row becoming its own slot."""
+    if "slot" in _columns(conn, "set_items"):
+        return
+    with transaction(conn):
+        conn.execute("ALTER TABLE set_items RENAME TO set_items_old")
+        conn.execute("""CREATE TABLE set_items (
+            set_id      INTEGER NOT NULL REFERENCES products(id),
+            slot        INTEGER NOT NULL DEFAULT 0,
+            product_id  INTEGER NOT NULL REFERENCES products(id),
+            qty         INTEGER NOT NULL CHECK(qty > 0),
+            PRIMARY KEY (set_id, slot, product_id))""")
+        slot_of: dict[int, int] = {}
+        for r in conn.execute("SELECT set_id, product_id, qty FROM set_items_old ORDER BY rowid").fetchall():
+            n = slot_of.get(r[0], 0)
+            slot_of[r[0]] = n + 1
+            conn.execute("INSERT INTO set_items(set_id, slot, product_id, qty) VALUES (?,?,?,?)",
+                         (r[0], n, r[1], r[2]))
+        conn.execute("DROP TABLE set_items_old")
+
+
 def init_db(conn: sqlite3.Connection) -> None:
+    # An old file may have set_items without "slot"; migrate it before the
+    # schema script (which only creates missing tables).
+    has_old = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='set_items'").fetchone()
+    if has_old:
+        _migrate_set_items(conn)
     conn.executescript(SCHEMA)
-    # Older drafts (before the unit_price column) — add it if missing.
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(cart_draft)")}
+    cols = _columns(conn, "cart_draft")
     if "unit_price" not in cols:
         conn.execute("ALTER TABLE cart_draft ADD COLUMN unit_price INTEGER NOT NULL DEFAULT 0")
+    if "choices" not in cols:
+        conn.execute("ALTER TABLE cart_draft ADD COLUMN choices TEXT NOT NULL DEFAULT ''")
+    # categories: defaults on a new file, plus every category products already use
+    if conn.execute("SELECT 1 FROM categories LIMIT 1").fetchone() is None:
+        with transaction(conn):
+            names = list(DEFAULT_CATEGORIES)
+            for r in conn.execute("SELECT DISTINCT category FROM products ORDER BY id").fetchall():
+                if r[0] not in names:
+                    names.insert(len(names) - 1, r[0])   # keep 기타 last
+            conn.executemany("INSERT OR IGNORE INTO categories(name, sort_order) VALUES (?,?)",
+                             [(n, i) for i, n in enumerate(names, start=1)])
 
 
 @contextlib.contextmanager

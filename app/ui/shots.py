@@ -13,7 +13,7 @@ import tkinter as tk
 from .. import db, demo, models, paths
 
 ALL_SHOTS = ("01_sell", "02_sell_set", "03_sets", "04_import", "05_report", "07_login", "08_small")
-EXTRA_SHOTS = ("09_products", "10_slips", "11_settings")
+EXTRA_SHOTS = ("09_products", "10_slips", "11_settings", "12_set_menu", "13_categories")
 
 
 def _settle(root, secs=0.8):
@@ -61,9 +61,10 @@ def _make_bad_import(path):
                 [None, 900, "과자", "O"], ["딸기우유", "1,300원", "음료", "X"]):
         ws.append(row)
     ws2 = wb.create_sheet("세트")
-    ws2.append(["세트이름", "세트가격", "구성상품", "수량"])
-    ws2.append(["우유세트", 2400, "바나나우유", 1])
-    ws2.append(["우유세트", None, "딸기우유", 1])
+    ws2.append(["세트이름", "세트가격", "구성상품"])
+    ws2.append(["우유세트", 2400, "바나나우유, 딸기우유"])
+    ws2.append(["간식세트", 3000, "감자칩, 콜나/사이다"])          # typo: 콜나 -> 콜라
+    ws2.append(["점심세트", 5000, "김밥, 떡볶기, 생수"])           # typo: 떡볶기 -> 떡볶이
     wb.save(path)
 
 
@@ -99,11 +100,36 @@ def run(out_dir: str, only=None) -> int:
     if "01_sell" in wanted:
         grab(root, out("01_sell"))
         done.append("01_sell")
+    if "12_set_menu" in wanted:
+        # click 버거세트 -> the menu picker opens under the button; pick 사이다
+        btn = next(b for pid, _, b, _ in sell.buttons if pid == ids["버거세트"])
+
+        def shoot():
+            top = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)][-1]
+            radios = []
+
+            def walk(w):
+                for ch in w.winfo_children():
+                    if isinstance(ch, tk.Radiobutton):
+                        radios.append(ch)
+                    walk(ch)
+            walk(top)
+            if len(radios) > 1:
+                radios[1].invoke()
+            _settle(root, 0.8)
+            grab(root, out("12_set_menu"))
+            done.append("12_set_menu")
+            top.event_generate("<Return>")
+        root.after(600, shoot)
+        sell.add(ids["버거세트"], btn)
+        _settle(root, 0.3)
     if "02_sell_set" in wanted:
-        sell.add(ids["버거세트"])
-        sell.add(ids["콜라"])
-        sell.add(ids["콜라"])
-        sell.add(ids["분식세트"])
+        sell.cart.clear()
+        sell.cart.add(ids["버거세트"], choices=(ids["버거"], ids["사이다"]))
+        sell.cart.add(ids["콜라"])
+        sell.cart.add(ids["콜라"])
+        sell.cart.add(ids["분식세트"])
+        sell.render_cart(select=2)
         sell.received.set("20,000")
         _settle(root)
         grab(root, out("02_sell_set"))
@@ -124,13 +150,23 @@ def run(out_dir: str, only=None) -> int:
         _settle(root)
         grab(root, out("03_sets"))
         done.append("03_sets")
+    if "13_categories" in wanted:
+        app.show_tab("products")
+        prod = app.tabs["products"]
+        prod.show_page("cat")
+        prod.cattv.selection_set("0")
+        prod._on_cat_select()
+        _settle(root)
+        grab(root, out("13_categories"))
+        done.append("13_categories")
     if "04_import" in wanted:
         from .tab_products import ImportPreview
         bad = os.path.join(paths.data_dir(), "demo_import.xlsx")
         _make_bad_import(bad)
         plan = importer.read_file(bad, conn)
         win = ImportPreview(app.tabs["products"], plan, os.path.basename(bad))
-        win.geometry("760x520+130+120")
+        win.geometry("900x560+60+100")
+        win.select_row("간식세트")        # shows the '혹시 콜라 인가요?' guidance in full
         _settle(root, 1.0)
         grab(win, out("04_import"))
         done.append("04_import")

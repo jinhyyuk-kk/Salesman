@@ -20,7 +20,7 @@ class ProductsTab(Tab):
         top = retro.panel(self.frame)
         top.pack(side="top", fill="x", padx=4, pady=(4, 2))
         self.page_btns = {}
-        for key, text in (("normal", "일반 상품"), ("set", "세트 메뉴 (F9)")):
+        for key, text in (("normal", "일반 상품"), ("set", "세트 메뉴 (F9)"), ("cat", "분류 관리")):
             b = retro.button(top, text, lambda k=key: self.show_page(k), padx=10)
             b.pack(side="left", padx=2, pady=3)
             self.page_btns[key] = b
@@ -29,9 +29,10 @@ class ProductsTab(Tab):
         self.import_btn = retro.button(top, "엑셀로 상품 넣기", self.import_excel, bg="#CFF2C2")
         self.import_btn.pack(side="right", padx=2)
 
-        self.pages = {"normal": tk.Frame(self.frame, bg=retro.BG), "set": tk.Frame(self.frame, bg=retro.BG)}
+        self.pages = {k: tk.Frame(self.frame, bg=retro.BG) for k in ("normal", "set", "cat")}
         self._build_normal(self.pages["normal"])
         self._build_set(self.pages["set"])
+        self._build_cat(self.pages["cat"])
         self.page = None
         self.show_page("normal")
 
@@ -47,6 +48,7 @@ class ProductsTab(Tab):
                         bg="#9FC5FF" if k == key else retro.PANEL)
 
     def reload(self):
+        self.load_categories()
         self.load_normal()
         self.load_sets()
 
@@ -82,8 +84,13 @@ class ProductsTab(Tab):
         self.p_quick = tk.BooleanVar(value=True)
         _form_row(grid, 0, "이름", retro.entry(grid, var=self.p_name))
         _form_row(grid, 1, "가격(원)", retro.entry(grid, var=self.p_price, justify="right", font="num"))
-        self.p_cat_box = ttk.Combobox(grid, textvariable=self.p_cat, font=retro.F["normal"])
-        _form_row(grid, 2, "분류", self.p_cat_box)
+        catrow = tk.Frame(grid, bg=retro.PANEL)
+        self.p_cat_box = ttk.Combobox(catrow, textvariable=self.p_cat, state="readonly", width=10,
+                                      font=retro.F["normal"])
+        self.p_cat_box.pack(side="left", fill="x", expand=True)
+        retro.button(catrow, "+ 새 분류", lambda: self.new_category(self.p_cat), font="small",
+                     padx=2).pack(side="left", padx=(3, 0))
+        _form_row(grid, 2, "분류", catrow)
         tk.Checkbutton(grid, text="판매 화면에 버튼으로 보이기", variable=self.p_quick, bg=retro.PANEL,
                        font=retro.F["normal"]).grid(row=3, column=0, columnspan=2, sticky="w", padx=6, pady=4)
         retro.label(form, "예) 이름: 콜라 / 가격: 1500 / 분류: 음료", font="small",
@@ -111,7 +118,6 @@ class ProductsTab(Tab):
                            "보임" if r["active"] else "숨김"))
             tags.append(() if r["active"] else ("hidden",))
         retro.fill_tree(self.ptv, values, tags)
-        self.p_cat_box.configure(values=models.categories(self.conn) or ["음료", "과자", "음식", "기타"])
         if self.p_selected in self._prow_ids:
             iid = str(self._prow_ids.index(self.p_selected))
             self.ptv.selection_set(iid)
@@ -142,7 +148,7 @@ class ProductsTab(Tab):
         self.p_selected = None
         self.p_name.set("")
         self.p_price.set("")
-        self.p_cat.set("")
+        self.p_cat.set(models.DEFAULT_CATEGORY)
         self.p_quick.set(True)
         self._p_snapshot = self._normal_form()
         self.ptv.selection_remove(*self.ptv.selection())
@@ -184,12 +190,17 @@ class ProductsTab(Tab):
         if pid is None:
             return
         p = models.get_product(self.conn, pid)
-        sets = models.sets_containing(self.conn, pid)
-        if sets:
-            names = ", ".join(f"'{s['name']}'" for s in sets)
+        broken = models.sets_broken_by_hiding(self.conn, pid)
+        broken_ids = {s["id"] for s in broken}
+        choice_only = [s for s in models.sets_containing(self.conn, pid) if s["id"] not in broken_ids]
+        if broken:
+            names = ", ".join(f"'{s['name']}'" for s in broken)
             msg = f"이 상품은 {names}에 들어 있어요. 그래도 숨길까요?\n(그 세트도 함께 숨겨져요.)"
         else:
             msg = f"'{p['name']}' 상품을 숨길까요?\n(판매 화면에서 안 보여요. 지난 전표는 그대로예요.)"
+        if choice_only:
+            names = ", ".join(f"'{s['name']}'" for s in choice_only)
+            msg += f"\n{names}에서는 고르는 메뉴에서만 빠져요."
         if not dialogs.yesno(msg, self.app.root):
             return
         models.hide_product(self.conn, pid)
@@ -245,7 +256,13 @@ class ProductsTab(Tab):
         self.s_quick = tk.BooleanVar(value=True)
         _form_row(grid, 0, "세트 이름", retro.entry(grid, var=self.s_name))
         _form_row(grid, 1, "세트 가격(원)", retro.entry(grid, var=self.s_price, justify="right", font="num"))
-        _form_row(grid, 2, "분류", retro.entry(grid, var=self.s_cat))
+        scat = tk.Frame(grid, bg=retro.PANEL)
+        self.s_cat_box = ttk.Combobox(scat, textvariable=self.s_cat, state="readonly", width=10,
+                                      font=retro.F["normal"])
+        self.s_cat_box.pack(side="left", fill="x", expand=True)
+        retro.button(scat, "+ 새 분류", lambda: self.new_category(self.s_cat), font="small",
+                     padx=2).pack(side="left", padx=(3, 0))
+        _form_row(grid, 2, "분류", scat)
         tk.Checkbutton(grid, text="판매 화면에 버튼으로 보이기", variable=self.s_quick, bg=retro.PANEL,
                        font=retro.F["normal"]).grid(row=3, column=0, columnspan=2, sticky="w", padx=6)
         self.s_price.trace_add("write", lambda *_: self.update_discount())
@@ -255,16 +272,24 @@ class ProductsTab(Tab):
         pick.pack(fill="x", padx=8, pady=2)
         self.comp_pick = tk.StringVar()
         self.comp_box = ttk.Combobox(pick, textvariable=self.comp_pick, state="readonly", font=retro.F["normal"])
-        self.comp_box.pack(side="left", fill="x", expand=True)
-        retro.button(pick, "구성품 추가", self.add_component, bg="#CFF2C2", font="normal").pack(side="left", padx=(4, 0))
+        self.comp_box.pack(side="top", fill="x")
+        pb = tk.Frame(pick, bg=retro.PANEL)
+        pb.pack(side="top", fill="x", pady=(2, 0))
+        retro.button(pb, "구성품 추가", self.add_component, bg="#CFF2C2", font="normal").pack(
+            side="left", fill="x", expand=True, padx=(0, 2))
+        retro.button(pb, "고르는 메뉴로 추가", self.add_choice, bg="#BFE3FF", font="normal").pack(
+            side="left", fill="x", expand=True)
         fr2, self.ctv = retro.tree(form, ("name", "qty", "price"), ("상품", "수량", "정가"),
-                                   (190, 60, 90), ("w", "e", "e"), height=5)
+                                   (210, 40, 110), ("w", "e", "e"), height=5)
         fr2.pack(fill="both", expand=True, padx=8, pady=2)
         cb = tk.Frame(form, bg=retro.PANEL)
         cb.pack(fill="x", padx=8)
         retro.button(cb, "+", lambda: self.comp_qty(1), width=3).pack(side="left", padx=1)
         retro.button(cb, "−", lambda: self.comp_qty(-1), width=3).pack(side="left", padx=1)
         retro.button(cb, "빼기", self.remove_component).pack(side="left", padx=1)
+        retro.label(form, "손님이 고르는 메뉴(예: 콜라/사이다): 아래 줄을 누르고 → 위에서 상품 고르고 "
+                    "→ [고르는 메뉴로 추가]", font="small", fg=retro.GREY_TEXT, justify="left",
+                    wraplength=400).pack(anchor="w", padx=8)
         self.discount_lbl = tk.Label(form, text="", bg=retro.PANEL, font=retro.F["bold"], anchor="w",
                                      justify="left", wraplength=400, relief="sunken", bd=1)
         self.discount_lbl.pack(fill="x", padx=8, pady=4)
@@ -280,7 +305,9 @@ class ProductsTab(Tab):
         btns.columnconfigure(0, weight=1)
         btns.columnconfigure(1, weight=1)
         self.s_selected = None
-        self.comps: list[list[int]] = []   # [[product_id, qty]]
+        # one entry per slot: [[option product ids], qty]. One id = fixed part,
+        # several = the customer picks one of them when the set is sold.
+        self.comps: list[list] = []
         self._s_snapshot = self._set_form()
 
     def load_sets(self):
@@ -288,8 +315,8 @@ class ProductsTab(Tab):
         self._srow_ids = [r["id"] for r in rows]
         values, tags = [], []
         for r in rows:
-            comps = [(c["product_id"], c["qty"]) for c in models.get_set_items(self.conn, r["id"])]
-            values.append((r["name"], f"{r['price']:,}", f"{models.regular_total(self.conn, comps):,}",
+            lo, hi = models.regular_range(self.conn, models.set_components(self.conn, r["id"]))
+            values.append((r["name"], f"{r['price']:,}", f"{lo:,}" if lo == hi else f"{lo:,}~{hi:,}",
                            "보임" if r["active"] else "숨김"))
             tags.append(() if r["active"] else ("hidden",))
         retro.fill_tree(self.stv, values, tags)
@@ -313,80 +340,134 @@ class ProductsTab(Tab):
         self.s_price.set(str(p["price"]))
         self.s_cat.set(p["category"])
         self.s_quick.set(bool(p["is_quick"]))
-        self.comps = [[c["product_id"], c["qty"]] for c in models.get_set_items(self.conn, sid)]
+        self.comps = [[[o["product_id"] for o in s["options"]], s["qty"]]
+                      for s in models.get_set_slots(self.conn, sid)]
         self.render_components()
         self._s_snapshot = self._set_form()
 
     def _set_form(self):
         return (self.s_name.get().strip(), self.s_price.get().strip(), self.s_cat.get().strip(),
-                self.s_quick.get(), tuple(tuple(c) for c in self.comps))
+                self.s_quick.get(), tuple((tuple(o), q) for o, q in self.comps))
 
     def _set_dirty(self):
         return self._set_form() != self._s_snapshot
 
-    def render_components(self):
-        rows = []
-        for pid, qty in self.comps:
-            p = models.get_product(self.conn, pid)
-            rows.append((p["name"] if p else "?", qty, f"{(p['price'] if p else 0) * qty:,}"))
-        sel = self.ctv.selection()
-        retro.fill_tree(self.ctv, rows)
-        if sel and sel[0] in self.ctv.get_children():
-            self.ctv.selection_set(sel[0])
+    def _components_arg(self):
+        """self.comps in the form models.create_set takes."""
+        return [(o[0], q) if len(o) == 1 else (list(o), q) for o, q in self.comps]
+
+    def render_components(self, select=None):
+        tv = self.ctv
+        old = tv.selection()
+        tv.delete(*tv.get_children())
+        for i, (opts, qty) in enumerate(self.comps):
+            ps = [models.get_product(self.conn, pid) for pid in opts]
+            names = [p["name"] if p else "?" for p in ps]
+            prices = [p["price"] if p else 0 for p in ps]
+            if len(opts) == 1:
+                tv.insert("", "end", iid=f"s{i}", values=(names[0], qty, f"{prices[0] * qty:,}"),
+                          tags=(retro.stripe(i),))
+                continue
+            lo, hi = min(prices) * qty, max(prices) * qty
+            tv.insert("", "end", iid=f"s{i}", open=True,
+                      values=(f"[고르기] {' / '.join(names)}", qty, f"{lo:,}" if lo == hi else f"{lo:,}~{hi:,}"),
+                      tags=(retro.stripe(i),))
+            for j, (n, pr) in enumerate(zip(names, prices)):
+                tv.insert(f"s{i}", "end", iid=f"s{i}o{j}", values=(f"    └ {n}", "", f"{pr:,}"),
+                          tags=(retro.stripe(i), "part"))
+        want = select if select is not None else (old[0] if old else None)
+        if want and tv.exists(want):
+            tv.selection_set(want)
+            tv.see(want)
         self.update_discount()
 
     def update_discount(self):
-        regular = models.regular_total(self.conn, self.comps)
+        comps = self._components_arg()
+        regular = models.regular_range(self.conn, comps)
         try:
             price = models.parse_price(self.s_price.get())
         except ValueError:
-            self.discount_lbl.configure(text=f"정가 합계 {retro.won(regular)} → 세트 가격을 넣어 주세요.",
-                                        bg=retro.PANEL)
+            lo, hi = regular
+            reg = retro.won(lo) if lo == hi else f"{lo:,}~{retro.won(hi)}"
+            self.discount_lbl.configure(text=f"정가 합계 {reg} → 세트 가격을 넣어 주세요.", bg=retro.PANEL)
             return
         units = sum(q for _, q in self.comps)
         text = models.set_discount_text(regular, price)
         if units < 2:
             text += "\n세트에는 상품이 2개 이상 들어가야 해요."
-        self.discount_lbl.configure(text=text, bg=retro.WARN_BG if price > regular or units < 2 else "#E8FFE0")
+        self.discount_lbl.configure(text=text, bg=retro.WARN_BG if price > regular[1] or units < 2 else "#E8FFE0")
 
-    def add_component(self):
+    def _picked(self):
         i = self.comp_box.current()
         if i < 0:
-            dialogs.info("먼저 넣을 상품을 골라 주세요.", self.app.root)
-            return
-        pid = self._pick_ids[i]
-        for c in self.comps:
-            if c[0] == pid:
-                c[1] += 1
-                break
-        else:
-            self.comps.append([pid, 1])
-        self.render_components()
+            dialogs.info("먼저 위 칸에서 넣을 상품을 골라 주세요.", self.app.root)
+            return None
+        return self._pick_ids[i]
 
-    def _sel_comp(self):
+    def add_component(self):
+        """Add a fixed part (the same product again = qty + 1)."""
+        pid = self._picked()
+        if pid is None:
+            return
+        for i, c in enumerate(self.comps):
+            if c[0] == [pid]:
+                c[1] += 1
+                self.render_components(select=f"s{i}")
+                return
+        self.comps.append([[pid], 1])
+        self.render_components(select=f"s{len(self.comps) - 1}")
+
+    def add_choice(self):
+        """Add the picked product as another menu the customer can choose in
+        the selected row (e.g. 콜라 row + 사이다 → 콜라 / 사이다 중 고르기)."""
+        pid = self._picked()
+        if pid is None:
+            return
+        i = self._sel_slot(quiet=True)
+        if i is None:
+            dialogs.info("먼저 아래 목록에서 메뉴를 더할 줄을 골라 주세요.\n"
+                         "(예: '콜라' 줄을 고르고 '사이다'를 더하면 둘 중 하나를 골라요.)", self.app.root)
+            return
+        opts = self.comps[i][0]
+        if pid in opts:
+            dialogs.info("그 상품은 이미 이 줄에 있어요.", self.app.root)
+            return
+        opts.append(pid)
+        self.render_components(select=f"s{i}")
+
+    def _sel_slot(self, quiet=False):
         sel = self.ctv.selection()
         if not sel:
             if len(self.comps) == 1:
                 return 0
-            dialogs.info("먼저 구성품을 골라 주세요.", self.app.root)
+            if not quiet:
+                dialogs.info("먼저 구성품을 골라 주세요.", self.app.root)
             return None
-        return int(sel[0])
+        return int(sel[0][1:].split("o")[0])
 
     def comp_qty(self, step):
-        i = self._sel_comp()
+        i = self._sel_slot()
         if i is None:
             return
         self.comps[i][1] += step
         if self.comps[i][1] <= 0:
             del self.comps[i]
-        self.render_components()
+            self.render_components(select="")
+            return
+        self.render_components(select=f"s{i}")
 
     def remove_component(self):
-        i = self._sel_comp()
+        sel = self.ctv.selection()
+        if sel and "o" in sel[0]:              # one menu of a choice row
+            i, j = (int(x) for x in sel[0][1:].split("o"))
+            del self.comps[i][0][j]
+            self.render_components(select=f"s{i}")
+            return
+        i = self._sel_slot()
         if i is None:
             return
         del self.comps[i]
-        self.render_components()
+        self.render_components(select="")
 
     def clear_set_form(self):
         self.s_selected = None
@@ -402,7 +483,8 @@ class ProductsTab(Tab):
     def add_set(self):
         name, price, cat, quick, comps = self._set_form()
         try:
-            sid = models.create_set(self.conn, name, price, list(comps), cat or models.SET_CATEGORY, quick)
+            sid = models.create_set(self.conn, name, price, self._components_arg(), cat or models.SET_CATEGORY,
+                                    quick)
         except models.UserError as e:
             dialogs.warn(str(e), self.app.root)
             return
@@ -417,7 +499,8 @@ class ProductsTab(Tab):
             return
         name, price, cat, quick, comps = self._set_form()
         try:
-            models.update_set(self.conn, self.s_selected, name, price, list(comps), cat or models.SET_CATEGORY, quick)
+            models.update_set(self.conn, self.s_selected, name, price, self._components_arg(),
+                              cat or models.SET_CATEGORY, quick)
         except models.UserError as e:
             dialogs.warn(str(e), self.app.root)
             return
@@ -444,6 +527,132 @@ class ProductsTab(Tab):
             return
         self.app.mark_changed("products")
 
+    # ============================================================ categories
+    def _build_cat(self, page):
+        form = retro.panel(page, width=320)
+        form.pack(side="right", fill="y", padx=(2, 4), pady=2)
+        form.pack_propagate(False)
+        left = tk.Frame(page, bg=retro.BG)
+        left.pack(side="left", fill="both", expand=True, padx=(4, 2), pady=2)
+        bar = tk.Frame(left, bg=retro.BG)
+        bar.pack(side="top", fill="x")
+        retro.label(bar, "판매 화면의 분류 버튼이 이 순서로 나와요.", bg=retro.BG).pack(side="left")
+        retro.button(bar, "▼ 뒤로", lambda: self.move_category(1), font="normal").pack(side="right", padx=1)
+        retro.button(bar, "▲ 앞으로", lambda: self.move_category(-1), font="normal").pack(side="right", padx=1)
+        fr, self.cattv = retro.tree(left, ("name", "count"), ("분류 이름", "상품 수"), (220, 90), ("w", "e"))
+        fr.pack(fill="both", expand=True, pady=2)
+        self.cattv.bind("<<TreeviewSelect>>", self._on_cat_select)
+
+        retro.label(form, "분류", font="title").pack(anchor="w", padx=8, pady=(8, 4))
+        row = tk.Frame(form, bg=retro.PANEL)
+        row.pack(fill="x", padx=8)
+        retro.label(row, "이름", font="bold").pack(side="left")
+        self.cat_name = tk.StringVar()
+        e = retro.entry(row, var=self.cat_name)
+        e.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        e.bind("<Return>", lambda _: self.add_category())
+        retro.label(form, "예) 아이스크림, 문구, 체험", font="small", fg=retro.GREY_TEXT).pack(anchor="w", padx=8)
+        btns = tk.Frame(form, bg=retro.PANEL)
+        btns.pack(fill="x", padx=6, pady=8)
+        for i, (text, fn, bg) in enumerate((("분류 추가", self.add_category, "#CFF2C2"),
+                                            ("이름 바꾸기", self.rename_category, retro.PANEL),
+                                            ("지우기", self.delete_category, "#FFC8C8"))):
+            retro.button(btns, text, fn, bg=bg).grid(row=0, column=i, sticky="ew", padx=2)
+            btns.columnconfigure(i, weight=1)
+        retro.label(form, "'기타'와 '세트'는 바꾸거나 지울 수 없어요.\n분류를 지우면 그 분류의 상품은 '기타'로 가요.",
+                    font="small", fg=retro.GREY_TEXT, justify="left").pack(anchor="w", padx=8)
+        self.cat_selected = None
+
+    def load_categories(self):
+        rows = models.list_categories(self.conn)
+        self._cat_names = [r["name"] for r in rows]
+        retro.fill_tree(self.cattv, [(r["name"], f"{r['n']}개") for r in rows])
+        if self.cat_selected in self._cat_names:
+            iid = str(self._cat_names.index(self.cat_selected))
+            self.cattv.selection_set(iid)
+            self.cattv.see(iid)
+        normal = [n for n in self._cat_names if n != models.SET_CATEGORY]
+        self.p_cat_box.configure(values=normal)
+        self.s_cat_box.configure(values=self._cat_names)
+        if not self.p_cat.get():
+            self.p_cat.set(models.DEFAULT_CATEGORY)
+
+    def _on_cat_select(self, _=None):
+        sel = self.cattv.selection()
+        if sel:
+            self.cat_selected = self._cat_names[int(sel[0])]
+            self.cat_name.set(self.cat_selected)
+
+    def _cats_changed(self, select=None):
+        if select is not None:
+            self.cat_selected = select
+        self.app.mark_changed("products")
+        self.load_categories()
+
+    def add_category(self):
+        try:
+            name = models.add_category(self.conn, self.cat_name.get())
+        except models.UserError as e:
+            dialogs.warn(str(e), self.app.root)
+            return
+        self._cats_changed(name)
+        self.app.flash_status(f"'{name}' 분류를 만들었어요.")
+
+    def new_category(self, var):
+        """'+ 새 분류' next to a product/set form: make it and pick it."""
+        text = dialogs.ask_text(self.app.root, "새 분류 이름을 넣어 주세요. (예: 아이스크림)", width=16)
+        if text is None:
+            return
+        try:
+            name = models.add_category(self.conn, text)
+        except models.UserError as e:
+            dialogs.warn(str(e), self.app.root)
+            return
+        self._cats_changed()
+        var.set(name)
+
+    def rename_category(self):
+        if self.cat_selected is None:
+            dialogs.info("먼저 왼쪽 목록에서 분류를 골라 주세요.", self.app.root)
+            return
+        try:
+            name = models.rename_category(self.conn, self.cat_selected, self.cat_name.get())
+        except models.UserError as e:
+            dialogs.warn(str(e), self.app.root)
+            return
+        self._cats_changed(name)
+        self.app.flash_status("분류 이름을 바꿨어요.")
+
+    def delete_category(self):
+        name = self.cat_selected
+        if name is None:
+            dialogs.info("먼저 왼쪽 목록에서 분류를 골라 주세요.", self.app.root)
+            return
+        if name in models.FIXED_CATEGORIES:
+            dialogs.warn(f"'{name}' 분류는 지울 수 없어요.", self.app.root)
+            return
+        n = next((r["n"] for r in models.list_categories(self.conn) if r["name"] == name), 0)
+        msg = f"'{name}' 분류를 지울까요?"
+        if n:
+            msg += f"\n이 분류의 상품 {n}개는 '기타'로 옮겨져요."
+        if not dialogs.yesno(msg, self.app.root):
+            return
+        try:
+            models.delete_category(self.conn, name)
+        except models.UserError as e:
+            dialogs.warn(str(e), self.app.root)
+            return
+        self.cat_name.set("")
+        self.cat_selected = None
+        self._cats_changed()
+
+    def move_category(self, direction):
+        if self.cat_selected is None:
+            dialogs.info("먼저 왼쪽 목록에서 분류를 골라 주세요.", self.app.root)
+            return
+        if models.move_category(self.conn, self.cat_selected, direction):
+            self._cats_changed()
+
     # =============================================================== import
     def save_template(self):
         path = filedialog.asksaveasfilename(parent=self.app.root, title="빈 양식 저장",
@@ -462,7 +671,7 @@ class ProductsTab(Tab):
             return
         self.app.run_job(lambda c: importer.read_file(path, c), button=self.import_btn,
                          status="엑셀 읽는 중…", name="import-read",
-                         on_done=lambda plan: ImportPreview(self, plan, os.path.basename(path)))
+                         on_done=lambda plan: ImportPreview(self, plan, os.path.basename(path)).show_first_problem())
 
     def apply_import(self, plan, update_existing, button):
         def done(res):
@@ -480,7 +689,7 @@ class ImportPreview(tk.Toplevel):
         self.tab, self.plan = tab, plan
         self.title("엑셀로 상품 넣기 - 미리 보기")
         self.configure(bg=retro.PANEL)
-        self.geometry("760x520")
+        self.geometry("900x560")
         self.transient(tab.app.root)
         retro.label(self, f"파일: {filename}", font="bold").pack(anchor="w", padx=10, pady=(8, 2))
         self.summary = retro.label(self, plan.summary_text(), font="title")
@@ -495,10 +704,17 @@ class ImportPreview(tk.Toplevel):
             tk.Radiobutton(opt, text=text, value=val, variable=self.update_existing, bg=retro.PANEL,
                            font=retro.F["normal"]).pack(side="left", padx=(0, 12))
 
+        # full text of the selected row's note (long messages do not fit the column)
+        self.detail = tk.Label(self, text="", bg="#FFFFFF", fg=retro.ERROR_FG, font=retro.F["bold"],
+                               anchor="w", justify="left", wraplength=860, relief="sunken", bd=2,
+                               height=2, padx=6)
+        self.detail.pack(side="bottom", fill="x", padx=10, pady=(0, 4))
         fr, tv = retro.tree(self, ("row", "kind", "name", "price", "status", "note"),
                             ("줄", "종류", "이름", "가격", "상태", "설명"),
-                            (44, 50, 150, 80, 80, 320), ("e", "center", "w", "e", "center", "w"))
+                            (40, 46, 130, 70, 76, 480), ("e", "center", "w", "e", "center", "w"))
         fr.pack(fill="both", expand=True, padx=10, pady=6)
+        self.tv = tv
+        tv.bind("<<TreeviewSelect>>", self._on_select)
         rows, tags = [], []
         for msg in plan.errors:
             rows.append(("", "", "", "", "문제 있음", msg))
@@ -511,11 +727,12 @@ class ImportPreview(tk.Toplevel):
                          importer.STATUS_TEXT[p.status], note))
             tags.append(("error",) if p.status == "error" else ())
         for s in plan.sets:
-            note = s.message or ", ".join(f"{n}×{q}" for n, q in s.components)
+            note = s.message or importer.components_text(s.components)
             rows.append((s.row, "세트", s.name, f"{s.price:,}" if s.price is not None else "",
                          importer.STATUS_TEXT[s.status], note))
             tags.append(("error",) if s.status == "error" else ())
         retro.fill_tree(tv, rows, tags)
+        self._rows, self._tags = rows, tags
 
         has_ok = any(x.status in ("new", "changed") for x in plan.products + plan.sets)
         if plan.problem_count:
@@ -527,6 +744,32 @@ class ImportPreview(tk.Toplevel):
             self.go_btn.configure(state="disabled")
         retro.button(bottom, "취소", self.destroy, width=8).pack(side="right")
         self.bind("<Escape>", lambda e: self.destroy())
+
+    def _on_select(self, _=None):
+        sel = self.tv.selection()
+        if not sel:
+            return
+        i = int(sel[0])
+        note = self._rows[i][5]
+        err = "error" in self._tags[i]
+        self.detail.configure(text=note, fg=retro.ERROR_FG if err else "#000000")
+
+    def select_row(self, name):
+        for i, row in enumerate(self._rows):
+            if row[2] == name:
+                self.tv.selection_set(str(i))
+                self.tv.see(str(i))
+                self._on_select()
+                return
+
+    def show_first_problem(self):
+        """Select the first row with a problem so its full message is shown."""
+        for i, tg in enumerate(self._tags):
+            if "error" in tg:
+                self.tv.selection_set(str(i))
+                self.tv.see(str(i))
+                self._on_select()
+                return
 
     def confirm(self):
         upd = self.update_existing.get()

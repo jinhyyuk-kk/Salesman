@@ -39,18 +39,23 @@ def run() -> int:
         cola = models.add_product(conn, "콜라", 1500, "음료")
         burger = models.add_product(conn, "버거", 3000, "음식")
         chips = models.add_product(conn, "감자칩", 1000, "과자")
-        bset = models.create_set(conn, "버거세트", 4001, [(burger, 1), (cola, 1), (chips, 1)])
-        say("products + set ok")
+        cider = models.add_product(conn, "사이다", 1500, "음료")
+        # 버거 + (콜라 / 사이다 중 고르기) + 감자칩
+        bset = models.create_set(conn, "버거세트", 4001, [(burger, 1), ([cola, cider], 1), (chips, 1)])
+        assert models.set_has_choice(conn, bset)
+        say("products + set with choice ok")
         k = cart.Cart(conn)
-        k.add(bset)
-        k.add(bset)
+        k.add(bset, choices=(burger, cider, chips))
+        k.add(bset, choices=(burger, cider, chips))
         k.add(cola)
+        assert len(k.lines) == 2 and k.lines[0].parts[1] == ("사이다", 1)
         assert cart.load_draft(conn).total == 4001 * 2 + 1500
         sid, no, total = k.checkout("현금")
         assert total == 9502, total
         items = models.get_slip_items(conn, sid)
         set_item = [i for i in items if i["is_set"]][0]
         assert sum(p["alloc_amount"] for p in set_item["parts"]) == set_item["amount"] == 8002
+        assert [p["product_name"] for p in set_item["parts"]] == ["버거", "사이다", "감자칩"]
         assert not cart.has_draft(conn)
         say(f"slip ok {no} total={total}")
 
