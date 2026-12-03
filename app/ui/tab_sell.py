@@ -35,6 +35,7 @@ class SellTab(Tab):
         self.stage = "pick"         # "pick" products -> Enter -> "pay" (받을 금액) -> Enter -> sold
         self._pay_total = 0
         self.hundreds = True        # 받은 돈 is typed without the last "00" (15 -> 1,500원)
+        self._last_done = None      # (order no, change) of the sale just finished
 
         # ---- right: cart (packed first so it keeps its width)
         right = retro.panel(self.frame, width=395)
@@ -47,6 +48,15 @@ class SellTab(Tab):
         self.total_title.pack(side="left", padx=(8, 0))
         self.total_lbl = retro.digital(box, text="0원")
         self.total_lbl.pack(side="right", fill="x", expand=True)
+
+        # order number (the paper 주문서 number) — the same number the customer screen shows
+        orow = tk.Frame(right, bg=retro.BLACK, relief="sunken", bd=3)
+        orow.pack(fill="x", padx=6, pady=(0, 4))
+        self.order_title = tk.Label(orow, text="주문 번호", bg=retro.BLACK, fg=retro.AMBER,
+                                    font=retro.F["bold"])
+        self.order_title.pack(side="left", padx=6)
+        self.order_lbl = retro.digital(orow, font="change", fg=retro.AMBER, text="01번")
+        self.order_lbl.pack(side="right", fill="x", expand=True)
 
         # bottom part of the right panel (packed bottom-up so the tree gets the rest)
         self.checkout_btn = retro.button(right, NEXT_TEXT, self.next_step, bg="#FFD24D",
@@ -457,8 +467,14 @@ class SellTab(Tab):
         cash = self.pay.get() == "현금"
         for w in self.cash_widgets:
             w.configure(state="normal" if cash else "disabled")
+        self.refresh_order()
         if not cash or not self.received.get().strip():
-            self.change_lbl.configure(text="-", fg=retro.GREEN)
+            if self._last_done and self._last_done[1] is not None:
+                self.change_lbl.configure(text=retro.won(self._last_done[1]), fg=retro.GREEN)
+            elif cash and self.stage == "pay":
+                self.change_lbl.configure(text="비우면 딱 맞게", fg=retro.GREEN)
+            else:
+                self.change_lbl.configure(text="-", fg=retro.GREEN)
             self.total_lbl.configure(fg=retro.GREEN)
             return
         _, change = self._change()
@@ -471,6 +487,18 @@ class SellTab(Tab):
         else:
             self.change_lbl.configure(text=retro.won(change), fg=retro.GREEN)
             self.total_lbl.configure(fg=retro.GREEN)
+
+    def refresh_order(self):
+        """주문 번호: the number this order will get, or the one just sold (until the next item)."""
+        if not self.cart.is_empty():
+            self._last_done = None
+        if self._last_done:
+            self.order_title.configure(text="방금 판 주문")
+            self.order_lbl.configure(text=f"{self._last_done[0]:02d}번", fg=retro.GREEN)
+        else:
+            nxt = models.order_number(models.next_slip_no(self.conn))
+            self.order_title.configure(text="주문 번호")
+            self.order_lbl.configure(text=f"{nxt:02d}번", fg=retro.AMBER)
 
     # ------------------------------------------------- Enter, Enter = sold
     def next_step(self):
@@ -491,7 +519,7 @@ class SellTab(Tab):
         if self.pay.get() == "현금":
             self.received_entry.configure(bg="#FFFFC0")
             self.received_entry.focus_set()
-            tip = "받은 돈: 15 → 1,500원" if self.hundreds else "받은 돈을 넣고 Enter"
+            tip = "받은 돈: 15 → 1,500원 · 비우면 딱 맞게" if self.hundreds else "받은 돈을 넣고 Enter · 비우면 딱 맞게"
             self.app.flash_status(tip, 6000)
         self.update_totals()
 
@@ -511,7 +539,9 @@ class SellTab(Tab):
             return
         pay = self.pay.get()
         received, change = None, None
-        if pay == "현금" and self.received.get().strip():
+        if pay == "현금" and not self.received.get().strip():
+            received, change = self.cart.total, 0       # nothing typed = paid the exact amount
+        elif pay == "현금":
             received, change = self._change()
             if received is None:
                 ex = "15" if self.hundreds else "1500"
@@ -522,6 +552,7 @@ class SellTab(Tab):
                 return
         slip_id, slip_no, total = self.cart.checkout(pay)
         order = models.order_number(slip_no)
+        self._last_done = (order, change)
         self.received.set("")
         self.pay.set("현금")
         self.back_to_pick(push=False)

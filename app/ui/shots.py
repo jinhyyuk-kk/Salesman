@@ -251,6 +251,19 @@ def make_demo_ads(folder):
         im.save(os.path.join(folder, f"ad{i + 1}.png"))
 
 
+def show_builtin_ad(screen):
+    """Put the first built-in ad on the customer screen right now (for the screenshot)."""
+    from PIL import Image, ImageTk
+    from .customer import builtin_ads
+    ads = builtin_ads()
+    if not ads or screen._ad_size[0] <= 0:
+        return
+    with Image.open(ads[0]) as im:
+        im = im.convert("RGB")
+        im.thumbnail(screen._ad_size, Image.LANCZOS)
+        screen._show_photo(ImageTk.PhotoImage(im))
+
+
 def run_festival(out_dir: str, wanted) -> list[str]:
     """The festival menu (지혜's 22) on the cashier laptop and the customer
     screen of the second laptop, linked over the network (here: loopback)."""
@@ -315,6 +328,8 @@ def run_festival(out_dir: str, wanted) -> list[str]:
         show_customer()
         wait_for(lambda: screen._ad_img is not None, 8)      # first ad photo on screen
         _settle(root, 0.8)
+        show_builtin_ad(screen)                              # the 눈꽃 편지 트리 ad that comes with the app
+        _settle(root, 0.3)
         grab(cwin, out("17_customer_idle"))
         done.append("17_customer_idle")
         cwin.withdraw()

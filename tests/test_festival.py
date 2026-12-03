@@ -429,9 +429,10 @@ def test_pay_step_esc_and_cart_change(fest):
     sell.add(ids["망고주스"])                               # cart changed → show new amount first
     assert sell.stage == "pick" and sell.cart.total == 3500
     sell._enter(Ev(root))
-    sell._enter(Ev(root))                                  # empty box = paid exactly, no change line
+    assert sell.change_lbl.cget("text") == "비우면 딱 맞게"
+    sell._enter(Ev(root))                                  # empty box = paid the exact amount
     msg = calls["info"][-1]
-    assert msg.startswith("01번") and "거스름돈" not in msg
+    assert msg.startswith("01번") and "받은 돈 3,500원" in msg and "거스름돈 0원" in msg
     # F12 / the yellow button do the same two steps
     sell.add(ids["쿨피스"])
     app.key_checkout()
@@ -541,7 +542,113 @@ def test_customer_setup_has_ad_button(fest, monkeypatch, tmp_path):
         assert "세트 메뉴 글씨" in f.ads_lbl.cget("text")
         f.pick_ads()
         assert os.path.exists(os.path.join(customer.ads_dir(), "광고.png"))
-        assert f.ads_lbl.cget("text") == "화면 아래에 나올 사진 1장"
+        assert f.ads_lbl.cget("text") == "넣은 사진 1장"
         assert f.msg.cget("text") == "사진 1장을 넣었어요!"
+        assert f.builtin.get() == 1                        # 눈꽃 편지 트리 ad on by default
+        f.builtin.set(0)
+        f._save_builtin()
+        assert customer.builtin_ads_on() is False
+        f.builtin.set(1)
+        f._save_builtin()
+        assert customer.builtin_ads_on() is True
     finally:
+        win.destroy()
+
+
+def test_seller_sees_order_number(fest):
+    """The cashier screen shows the same 주문 번호 as the customer screen."""
+    app, ids, calls, answers = fest
+    sell = app.tabs["sell"]
+    app.show_tab("sell")
+    root = app.root
+    assert (sell.order_title.cget("text"), sell.order_lbl.cget("text")) == ("주문 번호", "01번")
+    sell._digit(Ev(root), 1)                               # 에그마요 2,500원
+    sell._enter(Ev(root))
+    sell._digit(Ev(root), 3)                               # 받은 돈 30 → 3,000원
+    sell._digit(Ev(root), 0)
+    sell._enter(Ev(root))
+    assert "01번 주문서 번호가 맞는지 확인해주세요!" in calls["info"][-1]
+    # after the sale: the number just sold and its change stay on screen
+    assert (sell.order_title.cget("text"), sell.order_lbl.cget("text")) == ("방금 판 주문", "01번")
+    assert sell.change_lbl.cget("text") == "500원"
+    sell._digit(Ev(root), 2)                               # next customer → next number
+    assert (sell.order_title.cget("text"), sell.order_lbl.cget("text")) == ("주문 번호", "02번")
+    assert sell.change_lbl.cget("text") == "-"
+
+
+def test_empty_received_means_exact_on_customer_screen(fest, tmp_path):
+    from app.ui.customer import CustomerScreen
+    app, ids, calls, answers = fest
+    sell = app.tabs["sell"]
+    app.show_tab("sell")
+    pushed = []
+    sell.push_display = lambda done=None: pushed.append(done)
+    sell.add(ids["햄치즈"])
+    sell.next_step()
+    sell.next_step()                                       # nothing typed
+    done = [d for d in pushed if d][-1]
+    assert (done["order"], done["total"], done["received"], done["change"]) == (1, 2000, 2000, 0)
+    win = tk.Toplevel(app.root)
+    screen = CustomerScreen(win, link.DisplayLink("", (), listen_port=0, send_port=0,
+                                                  use_broadcast=False), ads_folder=str(tmp_path))
+    try:
+        screen._show_done(done)
+        assert screen.done_order.cget("text") == "01번"
+        assert screen.done_change.cget("text") == "거스름돈 0원"
+    finally:
+        screen.close()
+        win.destroy()
+
+
+def test_builtin_christmas_ads_in_rotation(fest, tmp_path):
+    from app.ui import customer
+    from app.ui.customer import CustomerScreen, TEXT_AD
+    app, ids, calls, answers = fest
+    built = customer.builtin_ads()
+    assert [os.path.basename(p) for p in built] == ["눈꽃편지트리_1.jpg", "눈꽃편지트리_2.jpg"]
+    from PIL import Image
+    for p in built:
+        with Image.open(p) as im:
+            assert im.width > im.height
+    win = tk.Toplevel(app.root)
+    win.geometry("1024x768+0+0")
+    dl = lambda: link.DisplayLink("", (), listen_port=0, send_port=0, use_broadcast=False)
+    screen = CustomerScreen(win, dl(), ads_folder=str(tmp_path))
+    try:
+        assert screen._ads == [TEXT_AD] + built            # set-menu text, then the tree ads
+        assert screen._showing_text_ad()
+        end = time.time() + 15                             # the tree ad picture really shows
+        while screen._ad_img is None and time.time() < end:
+            pump(app.root, 0.1)
+        assert screen._ad_img is not None and screen.ad_lbl.cget("text") == ""
+    finally:
+        screen.close()
+        win.destroy()
+    customer.save_settings(builtin_ads=False)              # can be turned off on the setup page
+    win = tk.Toplevel(app.root)
+    screen = CustomerScreen(win, dl(), ads_folder=str(tmp_path))
+    try:
+        assert screen._ads == [TEXT_AD]
+    finally:
+        screen.close()
+        win.destroy()
+    customer.save_settings(builtin_ads=True)
+
+
+def test_broken_ad_photo_is_skipped_quickly(fest, tmp_path):
+    from app.ui.customer import CustomerScreen, TEXT_AD
+    app, ids, calls, answers = fest
+    (tmp_path / "broken.jpg").write_bytes(b"not a photo")
+    win = tk.Toplevel(app.root)
+    win.geometry("1024x768+0+0")
+    screen = CustomerScreen(win, link.DisplayLink("", (), listen_port=0, send_port=0, use_broadcast=False),
+                            ads_folder=str(tmp_path), builtin=False)
+    try:
+        assert len(screen._ads) == 2
+        end = time.time() + 5                  # first ad turn is after 0.5 s; no 10 s wait
+        while len(screen._ads) > 1 and time.time() < end:
+            pump(app.root, 0.05)
+        assert screen._ads == [TEXT_AD]
+    finally:
+        screen.close()
         win.destroy()

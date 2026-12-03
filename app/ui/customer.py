@@ -64,6 +64,18 @@ def ads_dir() -> str:
     return d
 
 
+TEXT_AD = "<세트 메뉴 글씨>"     # place in the ad rotation for the set-menu text
+
+
+def builtin_ads() -> list[str]:
+    """Ads that come with the app (assets/ads: 눈꽃 편지 트리)."""
+    return list_ads(paths.resource_path("assets", "ads"))
+
+
+def builtin_ads_on() -> bool:
+    return bool(load_settings().get("builtin_ads", True))
+
+
 def list_ads(folder: str | None = None) -> list[str]:
     folder = folder or ads_dir()
     try:
@@ -127,8 +139,10 @@ def add_ad_photos(parent, folder: str | None = None) -> int:
 
 
 class CustomerScreen:
-    def __init__(self, win, link, on_quit=None, ads_folder: str | None = None):
+    def __init__(self, win, link, on_quit=None, ads_folder: str | None = None,
+                 builtin: bool | None = None):
         self.win = win
+        self.builtin = builtin_ads_on() if builtin is None else builtin
         self.link = link
         self.on_quit = on_quit
         self.ads_folder = ads_folder or ads_dir()
@@ -286,7 +300,7 @@ class CustomerScreen:
             self.welcome.configure(text=f"어서 오세요! {shop}" if shop else "어서 오세요!")
         if state.get("menu") != old_menu:
             self._render_menu(state.get("menu") or [])
-            if not self._ads:
+            if self._showing_text_ad():
                 self._show_text_ad()
         done = state.get("done")
         if isinstance(done, dict) and done.get("no") != self._done_no:
@@ -372,11 +386,14 @@ class CustomerScreen:
 
     # ----------------------------------------------------------------- ads
     def reload_ads(self):
-        self._ads = list_ads(self.ads_folder)
-        self._ad_i = -1
+        """Rotation: set-menu text first, then the user's photos, then the built-in ads."""
+        self._ads = [TEXT_AD] + list_ads(self.ads_folder) + (builtin_ads() if self.builtin else [])
+        self._ad_i = 0
         self._ad_cache.clear()
-        if not self._ads:
-            self._show_text_ad()
+        self._show_text_ad()
+
+    def _showing_text_ad(self) -> bool:
+        return 0 <= self._ad_i < len(self._ads) and self._ads[self._ad_i] == TEXT_AD
 
     def _show_text_ad(self):
         sets = [m for m in (self.state.get("menu") or []) if len(m) > 2 and m[2]]
@@ -399,9 +416,13 @@ class CustomerScreen:
         if self.closed:
             return
         try:
-            if self._ads and self._ad_size[0] > 0:
+            if len(self._ads) > 1 and self._ad_size[0] > 0:
                 self._ad_i = (self._ad_i + 1) % len(self._ads)
                 path = self._ads[self._ad_i]
+                if path == TEXT_AD:
+                    self._show_text_ad()
+                    self.win.after(AD_EVERY_MS, self._next_ad)
+                    return
                 key = (path, *self._ad_size)
                 if key in self._ad_cache:
                     self._show_photo(self._ad_cache[key])
@@ -412,17 +433,24 @@ class CustomerScreen:
         except tk.TclError:
             return
         # window not drawn yet (size unknown): try again soon, not in 6 s
-        soon = self._ads and self._ad_size[0] == 0
+        soon = len(self._ads) > 1 and self._ad_size[0] == 0
         self.win.after(500 if soon else AD_EVERY_MS, self._next_ad)
 
     def _wait_ad(self, key, started):
         """Pick up a photo the loader finished (main thread)."""
         if self.closed:
             return
+        failed = False
         try:
             while True:
                 path, w, h, im = self.loader.results.get_nowait()
-                if im is None:
+                if im is None:                 # broken photo: leave it out of the rotation
+                    if path in self._ads:
+                        i = self._ads.index(path)
+                        self._ads.remove(path)
+                        if i <= self._ad_i:
+                            self._ad_i -= 1
+                    failed = failed or (path, w, h) == key
                     continue
                 from PIL import ImageTk
                 photo = ImageTk.PhotoImage(im)
@@ -433,6 +461,9 @@ class CustomerScreen:
             pass
         if key in self._ad_cache:
             self._show_photo(self._ad_cache[key])
+        elif failed:
+            self.win.after(POLL_MS, self._next_ad)     # go straight on to the next ad
+            return
         elif time.monotonic() - started < 10:
             self.win.after(POLL_MS, lambda: self._wait_ad(key, started))
             return
@@ -509,6 +540,10 @@ class CustomerSetup(tk.Frame):
         retro.button(ads, "광고 사진 넣기", self.pick_ads, font="normal").pack(side="left", padx=4)
         self.ads_lbl = retro.label(ads, "", font="small")
         self.ads_lbl.pack(side="left", padx=4)
+        self.builtin = tk.IntVar(value=1 if cfg.get("builtin_ads", True) else 0)
+        tk.Checkbutton(inner, text="눈꽃 편지 트리 광고도 보여 주기", variable=self.builtin,
+                       command=self._save_builtin, bg=retro.PANEL, activebackground=retro.PANEL,
+                       font=retro.F["normal"]).pack(pady=(4, 0))
         self._count_ads()
         retro.label(inner, "'방화벽' 창이 뜨면 [허용]을 눌러 주세요.", font="small",
                     fg=retro.GREY_TEXT).pack(pady=(8, 0))
@@ -517,7 +552,10 @@ class CustomerSetup(tk.Frame):
 
     def _count_ads(self):
         n = len(list_ads(ads_dir()))
-        self.ads_lbl.configure(text=f"화면 아래에 나올 사진 {n}장" if n else "사진이 없으면 세트 메뉴 글씨가 나와요")
+        self.ads_lbl.configure(text=f"넣은 사진 {n}장" if n else "넣은 사진 없음 (세트 메뉴 글씨는 늘 나와요)")
+
+    def _save_builtin(self):
+        save_settings(builtin_ads=bool(self.builtin.get()))
 
     def pick_ads(self):
         n = add_ad_photos(self)
