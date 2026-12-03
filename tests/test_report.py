@@ -4,27 +4,7 @@ import pytest
 
 from app import models as m, report as r
 
-D1 = dt.datetime(2026, 11, 30, 10, 15, 0)   # Monday
-D2 = dt.datetime(2026, 12, 1, 14, 40, 0)    # Tuesday
-D3 = dt.datetime(2026, 12, 3, 9, 5, 0)      # Thursday
-
-
-@pytest.fixture
-def sales(conn, shop):
-    """Hand-checkable data set.
-    D1: 콜라×2 (3,000) 현금                                   = 3,000
-    D2: 버거세트×2 (8,000) + 감자칩×1 (1,000) 카드           = 9,000
-    D2: 사이다×1 (1,500) 계좌이체 — CANCELED (ignored)
-    D3: 버거×1 (3,000) + 콜라×1 (1,500) 현금                 = 4,500
-    D3: 버거세트×1 (4,000) 현금                               = 4,000
-    """
-    m.save_slip(conn, [(shop["콜라"], 2)], "현금", now=D1)
-    m.save_slip(conn, [(shop["버거세트"], 2), (shop["감자칩"], 1)], "카드", now=D2)
-    sid, _, _ = m.save_slip(conn, [(shop["사이다"], 1)], "계좌이체", now=D2 + dt.timedelta(minutes=5))
-    m.cancel_slip(conn, sid)
-    m.save_slip(conn, [(shop["버거"], 1), (shop["콜라"], 1)], "현금", now=D3)
-    m.save_slip(conn, [(shop["버거세트"], 1)], "현금", now=D3 + dt.timedelta(hours=3))
-    return shop
+from conftest import D1, D2, D3  # noqa: E402
 
 
 ALL = (dt.date(2026, 11, 1), dt.date(2026, 12, 31))
