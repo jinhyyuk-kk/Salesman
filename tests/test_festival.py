@@ -217,35 +217,40 @@ def test_one_set_button_is_key_5(fest):
 
 def test_real_set_group_window_keys(fest):
     """5 -> 1 (에그마요) shows the final price; Enter waits for the drink;
-    3 (망고주스) + Enter puts it in the cart."""
+    3 (망고주스) + Enter puts it in the cart. Keys go straight to the window's
+    key handler (no keyboard focus needed, so a CI desktop cannot hang it)."""
     app, ids, calls, answers = fest
     sell = app.tabs["sell"]
     seen = {}
 
-    def drive():
-        top = [w for w in app.root.winfo_children() if isinstance(w, tk.Toplevel)][-1]
-        labels = []
+    class Key:
+        def __init__(self, ch, keysym=None):
+            self.char, self.keysym = ch, keysym or ch
+
+    def texts(top):
+        out = []
 
         def walk(w):
             for ch in w.winfo_children():
                 if isinstance(ch, tk.Label):
-                    labels.append(ch)
+                    out.append(ch.cget("text"))
                 walk(ch)
-        top.focus_force()                  # key events go to the focused window
-        pump(app.root, 0.2)
-        top.event_generate("<Key>", keysym="1")
-        pump(app.root, 0.1)
         walk(top)
-        seen["after_1"] = [lb.cget("text") for lb in labels]
-        top.event_generate("<Return>")                       # no drink yet -> stays open
-        pump(app.root, 0.1)
-        seen["open"] = top.winfo_exists()
-        top.event_generate("<Key>", keysym="3")
-        pump(app.root, 0.1)
-        labels.clear()
-        walk(top)
-        seen["after_3"] = [lb.cget("text") for lb in labels]
-        top.event_generate("<Return>")
+        return out
+
+    def drive():
+        top = [w for w in app.root.winfo_children() if isinstance(w, tk.Toplevel)][-1]
+        try:
+            top.key(Key("1"))
+            seen["after_1"] = texts(top)
+            top.ok()                                 # no drink yet -> stays open
+            seen["open"] = top.winfo_exists()
+            top.key(Key("", "KP_3"))                 # number pad with NumLock on
+            seen["after_3"] = texts(top)
+            top.ok()
+        finally:
+            if top.winfo_exists():                   # never leave the test waiting
+                top.destroy()
     app.root.after(300, drive)
     sell.add(-1, sell._shown[4][2])
     assert "3,500원" in seen["after_1"]

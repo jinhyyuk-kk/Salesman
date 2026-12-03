@@ -137,7 +137,7 @@ def run(out_dir: str, only=None) -> int:
             _settle(root, 0.8)
             grab(root, out("12_set_menu"))
             done.append("12_set_menu")
-            top.event_generate("<Return>")
+            top.ok()                    # = Enter, without needing keyboard focus
         root.after(600, shoot)
         sell.add(ids["버거세트"], btn)
         _settle(root, 0.3)

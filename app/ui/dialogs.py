@@ -146,6 +146,7 @@ def choose_set_menu(parent, title, slots, below=None):
     retro.button(btns, "취소 (Esc)", d.cancel, width=10).pack(side="right", padx=4)
     d.bind("<Return>", ok)
     d.bind("<KP_Enter>", ok)
+    d.ok = ok                      # tests / screenshots
     # take the keyboard so Enter / Esc work right away (without a click first)
     d.after(30, lambda: d.winfo_exists() and d.focus_force())
     return d.run(below=below)
@@ -347,7 +348,7 @@ def choose_set_group(parent, sets, quick_keys=None, below=None, title="[세트] 
     d.bind("<Return>", ok)
     d.bind("<KP_Enter>", ok)
     d.bind("<Key>", key)
-    d.pick_set, d.pick_option, d.ok = pick_set, pick_option, ok    # for tests / screenshots
+    d.pick_set, d.pick_option, d.ok, d.key = pick_set, pick_option, ok, key   # tests / screenshots
     if len(sets) == 1:
         pick_set(sets[0]["id"])
     else:

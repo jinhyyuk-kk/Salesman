@@ -344,9 +344,13 @@ def test_real_menu_picker_window(ui):
                         radios.append(ch)
                     walk(ch)
             walk(top)
-            result["texts"] = [r.cget("text") for r in radios]
-            radios[1].invoke()                    # 사이다
-            top.event_generate("<Return>")
+            try:
+                result["texts"] = [r.cget("text") for r in radios]
+                radios[1].invoke()                # 사이다
+                top.ok()                          # = Enter (no keyboard focus needed)
+            finally:
+                if top.winfo_exists():            # never leave the test waiting
+                    top.destroy()
         app.root.after(300, drive)
         got = mod.choose_set_menu(app.root, "[세트] 테스트", slots)
         assert result["texts"] == ["콜라\n1,500원", "사이다\n1,500원"]
