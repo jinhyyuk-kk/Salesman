@@ -1,0 +1,187 @@
+"""Cart logic (pure Python, no tkinter) with crash-safe draft autosave (§14).
+
+Every change to the cart is written to ``cart_draft`` in a small transaction,
+so a freeze, crash or power cut loses at most the very last click.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+from dataclasses import dataclass, field
+
+from . import models
+from .db import transaction
+
+
+@dataclass
+class CartLine:
+    product_id: int
+    name: str
+    unit_price: int
+    qty: int
+    is_set: bool = False
+    parts: list = field(default_factory=list)  # [(name, qty per set)]
+
+    @property
+    def amount(self) -> int:
+        return self.unit_price * self.qty
+
+
+def _line_from_product(conn, p, qty: int) -> CartLine:
+    parts = []
+    if p["is_set"]:
+        parts = [(c["name"], c["qty"]) for c in models.get_set_items(conn, p["id"])]
+    return CartLine(p["id"], p["name"], p["price"], qty, bool(p["is_set"]), parts)
+
+
+def save_draft(conn, lines) -> None:
+    with transaction(conn):
+        conn.execute("DELETE FROM cart_draft")
+        conn.executemany(
+            "INSERT INTO cart_draft(pos, product_id, qty, unit_price) VALUES (?,?,?,?)",
+            [(i, ln.product_id, ln.qty, ln.unit_price) for i, ln in enumerate(lines, start=1)])
+
+
+class Cart:
+    def __init__(self, conn, autosave: bool = True):
+        self.conn = conn
+        self.autosave = autosave
+        self.lines: list[CartLine] = []
+
+    # ---- queries
+    @property
+    def total(self) -> int:
+        return sum(ln.amount for ln in self.lines)
+
+    @property
+    def unit_count(self) -> int:
+        return sum(ln.qty for ln in self.lines)
+
+    def is_empty(self) -> bool:
+        return not self.lines
+
+    def index_of(self, product_id: int) -> int:
+        for i, ln in enumerate(self.lines):
+            if ln.product_id == product_id:
+                return i
+        return -1
+
+    # ---- changes (each one autosaves)
+    def _changed(self) -> None:
+        if self.autosave:
+            save_draft(self.conn, self.lines)
+
+    def add(self, product_id: int, qty: int = 1) -> int:
+        """Add a product; adding the same product again increases its qty."""
+        i = self.index_of(product_id)
+        if i >= 0:
+            self.lines[i].qty += qty
+        else:
+            p = models.get_product(self.conn, product_id)
+            if p is None or not p["active"]:
+                raise models.UserError("지금은 팔 수 없는 상품이에요.")
+            self.lines.append(_line_from_product(self.conn, p, qty))
+            i = len(self.lines) - 1
+        self._changed()
+        return i
+
+    def inc(self, index: int) -> None:
+        self.lines[index].qty += 1
+        self._changed()
+
+    def dec(self, index: int) -> None:
+        self.set_qty(index, self.lines[index].qty - 1)
+
+    def set_qty(self, index: int, qty: int) -> None:
+        qty = int(qty)
+        if qty <= 0:
+            del self.lines[index]
+        else:
+            self.lines[index].qty = qty
+        self._changed()
+
+    def remove(self, index: int) -> None:
+        del self.lines[index]
+        self._changed()
+
+    def clear(self) -> None:
+        self.lines = []
+        self._changed()
+
+    def checkout(self, pay_method: str = "현금", memo: str = "",
+                 now: _dt.datetime | None = None) -> tuple[int, str, int]:
+        """Save the slip; the draft is cleared in the same transaction."""
+        result = models.save_slip(self.conn, [(ln.product_id, ln.qty) for ln in self.lines],
+                                  pay_method, memo, now)
+        self.lines = []
+        return result
+
+
+# ----------------------------------------------------------- recovery ---
+
+@dataclass
+class DraftRecovery:
+    lines: list            # CartLine with current names/prices
+    skipped: list          # names of products that are hidden/deleted now
+    price_changes: list    # [(name, old_price, new_price)]
+
+    @property
+    def total(self) -> int:
+        return sum(ln.amount for ln in self.lines)
+
+    @property
+    def unit_count(self) -> int:
+        return sum(ln.qty for ln in self.lines)
+
+    @property
+    def empty(self) -> bool:
+        return not self.lines and not self.skipped
+
+
+def has_draft(conn) -> bool:
+    return conn.execute("SELECT 1 FROM cart_draft LIMIT 1").fetchone() is not None
+
+
+def load_draft(conn) -> DraftRecovery:
+    lines, skipped, changes = [], [], []
+    for r in conn.execute("SELECT product_id, qty, unit_price FROM cart_draft ORDER BY pos").fetchall():
+        p = models.get_product(conn, r["product_id"])
+        if p is None or not p["active"]:
+            skipped.append(p["name"] if p is not None else "(지워진 상품)")
+            continue
+        if r["unit_price"] and r["unit_price"] != p["price"]:
+            changes.append((p["name"], r["unit_price"], p["price"]))
+        lines.append(_line_from_product(conn, p, r["qty"]))
+    return DraftRecovery(lines, skipped, changes)
+
+
+def restore(cart: Cart, rec: DraftRecovery) -> None:
+    cart.lines = list(rec.lines)
+    cart._changed()  # rewrite the draft with current prices / without skipped items
+
+
+def discard_draft(conn) -> None:
+    with transaction(conn):
+        conn.execute("DELETE FROM cart_draft")
+
+
+def recovery_message(rec: DraftRecovery) -> str:
+    msg = (f"지난번에 판매 완료하지 못한 장바구니가 있어요. "
+           f"(상품 {rec.unit_count}개, 합계 {models.won(rec.total)}) 불러올까요?")
+    if rec.skipped:
+        msg += "\n\n지금은 팔지 않는 상품은 빼고 불러와요: " + ", ".join(rec.skipped)
+    if rec.price_changes:
+        msg += "\n\n가격이 바뀐 상품이 있어요. 새 가격으로 불러와요:\n" + "\n".join(
+            f"  {n}: {models.won(a)} → {models.won(b)}" for n, a, b in rec.price_changes)
+    return msg
+
+
+# ------------------------------------------------------------- change ---
+
+def calc_change(total: int, received) -> int | None:
+    """Change to give back. Returns None if ``received`` is not a valid amount.
+    A negative result means not enough money was received."""
+    try:
+        r = models.parse_price(received)
+    except ValueError:
+        return None
+    return r - total
