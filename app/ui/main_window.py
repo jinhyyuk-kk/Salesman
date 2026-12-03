@@ -1,0 +1,274 @@
+"""Main window: navy status bar, tab area, F-key bar (§6-0)."""
+from __future__ import annotations
+
+import datetime as _dt
+import logging
+import sys
+import tkinter as tk
+
+from .. import cart as cart_mod, db, models, paths, worker as worker_mod
+from . import dialogs, retro
+
+log = logging.getLogger("salesslip")
+
+TABS = ("sell", "products", "slips", "report", "settings")
+AUTO_BACKUP_MS = 30 * 60 * 1000
+WEEKDAYS = "월화수목금토일"
+
+
+def set_icon(win) -> None:
+    """Title-bar icon: .ico via iconbitmap on Windows, PNG via iconphoto elsewhere."""
+    if sys.platform == "win32":
+        try:
+            win.iconbitmap(default=paths.resource_path("assets", "icon.ico"))
+            return
+        except tk.TclError:
+            pass
+    try:
+        img = tk.PhotoImage(file=paths.resource_path("assets", "logo_small.png"))
+        win.iconphoto(True, img)
+        win._icon_img = img  # keep a reference
+    except tk.TclError:
+        pass
+
+
+class App:
+    def __init__(self, root: tk.Tk, conn, watchdog=None):
+        self.root = root
+        self.conn = conn
+        self.watchdog = watchdog
+        self.worker = worker_mod.Worker(root.after)
+        self.cart = cart_mod.Cart(conn)
+        self.current = None
+        self._status_token = 0
+        self._last_backup_slip = self._max_slip_id()
+        self.closing = False
+
+        root.title("매출 전표기")
+        root.configure(bg=retro.BG)
+        root.minsize(800, 600)
+        self._build()
+        self.worker.start_polling()
+        self._tick_clock()
+        root.after(AUTO_BACKUP_MS, self._periodic_backup)
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
+
+    # -------------------------------------------------------------- layout
+    def _build(self):
+        root = self.root
+        bar = tk.Frame(root, bg=retro.NAVY, height=34)
+        bar.pack(side="top", fill="x")
+        try:
+            img = tk.PhotoImage(file=paths.resource_path("assets", "logo_small.png")).subsample(2, 2)
+            self._logo = img
+            tk.Label(bar, image=img, bg=retro.NAVY).pack(side="left", padx=(6, 2), pady=1)
+        except tk.TclError:
+            pass
+
+        def sep():
+            tk.Frame(bar, bg="#5050B0", width=2).pack(side="left", fill="y", padx=8, pady=5)
+        tk.Label(bar, text="매출 전표기", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["status"]).pack(side="left")
+        sep()
+        self.shop_label = tk.Label(bar, text=models.shop_name(self.conn), bg=retro.NAVY, fg=retro.WHITE,
+                                   font=retro.F["status"])
+        self.shop_label.pack(side="left")
+        sep()
+        self.clock = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["num_bold"])
+        self.clock.pack(side="left")
+        tk.Label(bar, text="관리자", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["status"]).pack(side="right", padx=10)
+        self.status_label = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["status"])
+        self.status_label.pack(side="right", padx=10)
+
+        # F-key bar (bottom) is packed before the body so it always stays visible
+        fbar = tk.Frame(root, bg=retro.PANEL, relief="raised", bd=2)
+        fbar.pack(side="bottom", fill="x")
+        self.fkeys = {}
+        keys = [("F1", "판매", lambda: self.show_tab("sell")),
+                ("F2", "상품", lambda: self.show_tab("products")),
+                ("F3", "전표", lambda: self.show_tab("slips")),
+                ("F4", "매출", lambda: self.show_tab("report")),
+                ("F5", "설정", lambda: self.show_tab("settings")),
+                ("F8", "수량", self.key_qty),
+                ("F9", "세트", self.key_sets),
+                ("F12", "판매완료", self.key_checkout)]
+        for key, text, fn in keys:
+            b = tk.Button(fbar, text=f"{key} {text}", command=fn, bg=retro.PANEL,
+                          activebackground=retro.darker(retro.PANEL), relief="raised", bd=3,
+                          font=retro.F["fkey"], padx=4, pady=3)
+            b.pack(side="left", fill="x", expand=True, padx=1, pady=2)
+            self.fkeys[key] = b
+            root.bind_all(f"<{key}>", lambda e, fn=fn: (fn(), "break")[1])
+        self.fkeys["F12"].configure(bg="#FFD24D", activebackground=retro.darker("#FFD24D"))
+
+        self.body = tk.Frame(root, bg=retro.BG)
+        self.body.pack(side="top", fill="both", expand=True)
+
+        from .tab_sell import SellTab
+        from .tab_products import ProductsTab
+        from .tab_slips import SlipsTab
+        from .tab_report import ReportTab
+        from .tab_settings import SettingsTab
+        self.tabs = {
+            "sell": SellTab(self, self.body),
+            "products": ProductsTab(self, self.body),
+            "slips": SlipsTab(self, self.body),
+            "report": ReportTab(self, self.body),
+            "settings": SettingsTab(self, self.body),
+        }
+        self.show_tab("sell")
+
+    # ---------------------------------------------------------------- tabs
+    def show_tab(self, name: str):
+        if self.current == name:
+            return
+        if self.current:
+            self.tabs[self.current].frame.pack_forget()
+        self.current = name
+        tab = self.tabs[name]
+        tab.frame.pack(fill="both", expand=True)
+        for i, key in enumerate(("F1", "F2", "F3", "F4", "F5")):
+            self.fkeys[key].configure(relief="sunken" if TABS[i] == name else "raised")
+        tab.on_show()
+
+    def mark_changed(self, *kinds):
+        """Tell tabs that data changed; they reload lazily on next show."""
+        for tab in self.tabs.values():
+            tab.data_changed(set(kinds))
+        if "settings" in kinds:
+            self.shop_label.configure(text=models.shop_name(self.conn))
+        cur = self.tabs.get(self.current)
+        if cur and cur.dirty:
+            cur.on_show()
+
+    def key_qty(self):
+        self.show_tab("sell")
+        self.tabs["sell"].ask_qty()
+
+    def key_sets(self):
+        self.show_tab("products")
+        self.tabs["products"].show_page("set")
+
+    def key_checkout(self):
+        if self.current == "sell":
+            self.tabs["sell"].checkout()
+        else:
+            self.show_tab("sell")
+
+    # -------------------------------------------------------------- status
+    def set_status(self, msg: str) -> int:
+        self._status_token += 1
+        self.status_label.configure(text=msg)
+        return self._status_token
+
+    def clear_status(self, token: int | None = None):
+        if token is None or token == self._status_token:
+            self.status_label.configure(text="")
+
+    def flash_status(self, msg: str, ms: int = 4000):
+        t = self.set_status(msg)
+        self.root.after(ms, lambda: self.clear_status(t))
+
+    def _tick_clock(self):
+        now = _dt.datetime.now()
+        self.clock.configure(text=f"{now:%Y-%m-%d}({WEEKDAYS[now.weekday()]}) {now:%H:%M:%S}")
+        self.root.after(1000, self._tick_clock)
+
+    # ---------------------------------------------------------------- jobs
+    def run_job(self, fn, on_done=None, button=None, status=None, write=False, name="job",
+                on_error=None):
+        """Run ``fn(conn)`` in the background with its own connection.
+        Disables only ``button`` while it runs; shows ``status`` meanwhile."""
+        token = self.set_status(status) if status else None
+        if button is not None:
+            button.configure(state="disabled")
+
+        def finish():
+            if button is not None:
+                try:
+                    button.configure(state="normal")
+                except tk.TclError:
+                    pass
+            if token is not None:
+                self.clear_status(token)
+
+        def done(result):
+            finish()
+            if on_done:
+                on_done(result)
+
+        def failed(err):
+            finish()
+            if on_error:
+                on_error(err)
+            elif isinstance(err, models.UserError):
+                dialogs.error(str(err), self.root)
+            else:
+                from ..guard import USER_ERROR_MSG
+                dialogs.error(USER_ERROR_MSG, self.root)
+
+        return self.worker.run(worker_mod.with_conn(fn, paths.db_path()), done, failed,
+                               write=write, name=name)
+
+    # -------------------------------------------------------------- backup
+    def _max_slip_id(self) -> int:
+        return self.conn.execute("SELECT COALESCE(MAX(id), 0) FROM slips").fetchone()[0]
+
+    def _periodic_backup(self):
+        try:
+            latest = self._max_slip_id()
+            if latest != self._last_backup_slip and not self.closing:
+                self._last_backup_slip = latest
+                self.run_job(lambda c: db.make_backup(c, "auto", keep=10), write=True, name="auto-backup",
+                             on_error=lambda e: log.error("auto backup failed: %s", e))
+        finally:
+            self.root.after(AUTO_BACKUP_MS, self._periodic_backup)
+
+    # --------------------------------------------------------------- close
+    def on_close(self):
+        unsaved = [t for t in self.tabs.values() if t.has_unsaved()]
+        if unsaved and not dialogs.yesno("저장하지 않은 내용이 있어요. 그냥 닫을까요?", self.root):
+            return
+        self.closing = True
+        self.set_status("끝내는 중…")
+        self.root.update_idletasks()
+        if not self.worker.wait_writes(5.0):
+            log.warning("a write job was still running at exit")
+        try:
+            db.make_backup(self.conn, "exit", keep=10)
+        except Exception:
+            log.exception("exit backup failed")
+        try:
+            self.conn.close()
+        except Exception:
+            pass
+        if self.watchdog:
+            self.watchdog.stop()
+        self.root.destroy()
+
+
+class Tab:
+    """Base class: widgets are built once; data loads lazily on first show."""
+
+    def __init__(self, app: App, parent):
+        self.app = app
+        self.conn = app.conn
+        self.frame = tk.Frame(parent, bg=retro.BG)
+        self.dirty = True
+        self.build()
+
+    def build(self):
+        raise NotImplementedError
+
+    def on_show(self):
+        if self.dirty:
+            self.dirty = False
+            self.reload()
+
+    def reload(self):
+        pass
+
+    def data_changed(self, kinds: set):
+        self.dirty = True
+
+    def has_unsaved(self) -> bool:
+        return False

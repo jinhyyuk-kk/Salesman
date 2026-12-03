@@ -1,0 +1,173 @@
+"""Screenshot mode: demo data in a throwaway data dir, real windows, one PNG per screen.
+
+Used by ``main.py --screenshot`` (Windows runner) and ``tools/screenshot.py``
+(Linux, under xvfb-run). Never opens message boxes.
+"""
+from __future__ import annotations
+
+import datetime as _dt
+import os
+import time
+import tkinter as tk
+
+from .. import db, demo, models, paths
+
+ALL_SHOTS = ("01_sell", "02_sell_set", "03_sets", "04_import", "05_report", "07_login", "08_small")
+EXTRA_SHOTS = ("09_products", "10_slips", "11_settings")
+
+
+def _settle(root, secs=0.8):
+    try:  # park the mouse pointer in a corner so no button shows its hover colour
+        root.event_generate("<Motion>", warp=True, x=2, y=2)
+    except tk.TclError:
+        pass
+    end = time.time() + secs
+    while time.time() < end:
+        root.update()
+        time.sleep(0.03)
+
+
+def grab(win, path):
+    from PIL import ImageGrab
+    win.update_idletasks()
+    win.update()
+    x, y = win.winfo_rootx(), win.winfo_rooty()
+    w, h = win.winfo_width(), win.winfo_height()
+    im = ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    im.convert("RGB").save(path, optimize=True)
+    return im
+
+
+def _fresh_db():
+    p = paths.db_path()
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(p + suffix):
+            os.remove(p + suffix)
+    conn = db.connect()
+    ids = demo.seed_products(conn)
+    demo.seed_slips(conn, ids, n=80, days=25)
+    models.set_password(conn, "demo1234")
+    return conn, ids
+
+
+def _make_bad_import(path):
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "상품"
+    ws.append(["상품명", "가격", "분류", "빠른버튼(O/X)"])
+    for row in (["바나나우유", 1300, "음료", "O"], ["콜라", 1800, "음료", "O"], ["새우과자", "천원", "과자", "O"],
+                [None, 900, "과자", "O"], ["딸기우유", "1,300원", "음료", "X"]):
+        ws.append(row)
+    ws2 = wb.create_sheet("세트")
+    ws2.append(["세트이름", "세트가격", "구성상품", "수량"])
+    ws2.append(["우유세트", 2400, "바나나우유", 1])
+    ws2.append(["우유세트", None, "딸기우유", 1])
+    wb.save(path)
+
+
+def run(out_dir: str, only=None) -> int:
+    from . import retro
+    from .login import LoginFrame
+    from .main_window import App, set_icon
+    from .. import importer, report
+
+    wanted = set(only or ALL_SHOTS + EXTRA_SHOTS)
+    conn, ids = _fresh_db()
+    os.makedirs(out_dir, exist_ok=True)
+    root = tk.Tk()
+    root.geometry("1024x768+0+0")
+    retro.init(root)
+    set_icon(root)
+    done = []
+
+    def out(name):
+        return os.path.join(out_dir, name + ".png")
+
+    if "07_login" in wanted:
+        lf = LoginFrame(root, conn, lambda: None)
+        _settle(root, 1.0)
+        grab(root, out("07_login"))
+        done.append("07_login")
+        lf.destroy()
+
+    app = App(root, conn)
+    sell = app.tabs["sell"]
+    _settle(root, 1.0)
+    if "01_sell" in wanted:
+        grab(root, out("01_sell"))
+        done.append("01_sell")
+    if "02_sell_set" in wanted:
+        sell.add(ids["버거세트"])
+        sell.add(ids["콜라"])
+        sell.add(ids["콜라"])
+        sell.add(ids["분식세트"])
+        sell.received.set("20,000")
+        _settle(root)
+        grab(root, out("02_sell_set"))
+        done.append("02_sell_set")
+    if "09_products" in wanted:
+        app.show_tab("products")
+        prod = app.tabs["products"]
+        prod.show_page("normal")
+        prod.ptv.selection_set("0")
+        _settle(root)
+        grab(root, out("09_products"))
+        done.append("09_products")
+    if "03_sets" in wanted:
+        app.show_tab("products")
+        prod = app.tabs["products"]
+        prod.show_page("set")
+        prod.stv.selection_set("0")
+        _settle(root)
+        grab(root, out("03_sets"))
+        done.append("03_sets")
+    if "04_import" in wanted:
+        from .tab_products import ImportPreview
+        bad = os.path.join(paths.data_dir(), "demo_import.xlsx")
+        _make_bad_import(bad)
+        plan = importer.read_file(bad, conn)
+        win = ImportPreview(app.tabs["products"], plan, os.path.basename(bad))
+        win.geometry("760x520+130+120")
+        _settle(root, 1.0)
+        grab(win, out("04_import"))
+        done.append("04_import")
+        win.destroy()
+    if "10_slips" in wanted:
+        app.show_tab("slips")
+        st = app.tabs["slips"]
+        st.set_day(_dt.date.today())
+        if st.slip_ids:
+            st.tv.selection_set("0")
+        _settle(root)
+        grab(root, out("10_slips"))
+        done.append("10_slips")
+    if "05_report" in wanted:
+        app.show_tab("report")
+        rt = app.tabs["report"]
+        rt.set_period(*report.this_month())
+        end = time.time() + 10
+        while rt.data is None and time.time() < end:
+            root.update()
+            time.sleep(0.05)
+        _settle(root)
+        grab(root, out("05_report"))
+        done.append("05_report")
+    if "11_settings" in wanted:
+        app.show_tab("settings")
+        _settle(root)
+        grab(root, out("11_settings"))
+        done.append("11_settings")
+    if "08_small" in wanted:
+        app.show_tab("sell")
+        root.geometry("800x600+0+0")
+        _settle(root, 1.2)
+        grab(root, out("08_small"))
+        done.append("08_small")
+
+    with open(os.path.join(out_dir, "shots.log"), "w", encoding="utf-8") as f:
+        f.write("\n".join(done) + "\n")
+    root.destroy()
+    conn.close()
+    return 0

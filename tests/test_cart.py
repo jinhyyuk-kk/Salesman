@@ -106,3 +106,18 @@ def test_discard(conn, shop):
     (100, "", None)])
 def test_calc_change(total, received, expected):
     assert c.calc_change(total, received) == expected
+
+
+def test_refresh_from_db_after_product_edit(conn, shop):
+    cart = c.Cart(conn)
+    cart.add(shop["콜라"])
+    cart.add(shop["감자칩"])
+    cart.add(shop["버거세트"])
+    m.update_product(conn, shop["콜라"], "콜라", 2000, "음료")
+    m.hide_product(conn, shop["감자칩"])
+    removed = cart.refresh_from_db()
+    assert removed == ["감자칩"]
+    assert [(ln.name, ln.unit_price) for ln in cart.lines] == [("콜라", 2000), ("버거세트", 4000)]
+    assert draft_rows(conn) == [(1, shop["콜라"], 1), (2, shop["버거세트"], 1)]
+    sid, _, total = cart.checkout()
+    assert total == 6000

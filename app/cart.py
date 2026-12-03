@@ -107,6 +107,24 @@ class Cart:
         self.lines = []
         self._changed()
 
+    def refresh_from_db(self) -> list[str]:
+        """Re-read names/prices/set parts after products were edited, so the
+        shown total equals what will be saved. Hidden products are removed;
+        their names are returned."""
+        removed, lines = [], []
+        for ln in self.lines:
+            p = models.get_product(self.conn, ln.product_id)
+            if p is None or not p["active"]:
+                removed.append(ln.name)
+                continue
+            lines.append(_line_from_product(self.conn, p, ln.qty))
+        changed = [(a.name, a.unit_price, a.parts) for a in self.lines] != \
+                  [(b.name, b.unit_price, b.parts) for b in lines] or removed
+        self.lines = lines
+        if changed:
+            self._changed()
+        return removed
+
     def checkout(self, pay_method: str = "현금", memo: str = "",
                  now: _dt.datetime | None = None) -> tuple[int, str, int]:
         """Save the slip; the draft is cleared in the same transaction."""
