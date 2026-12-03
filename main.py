@@ -29,13 +29,13 @@ def run_app() -> int:
     from app import db, guard
     from app.ui import dialogs, retro
     from app.ui.login import LoginFrame
-    from app.ui.main_window import App, set_icon
+    from app.ui.main_window import App, fit_to_screen, set_icon
 
     watchdog = guard.setup()
     root = tk.Tk()
     root.title("매출 전표기")
-    root.geometry("1024x768")
     root.minsize(800, 600)
+    fit_to_screen(root)
     retro.init(root)
     set_icon(root)
     root.report_callback_exception = guard.make_tk_callback_handler(lambda m: dialogs.error(m, root))

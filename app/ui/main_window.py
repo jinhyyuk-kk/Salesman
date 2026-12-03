@@ -32,6 +32,28 @@ def set_icon(win) -> None:
         pass
 
 
+def fit_to_screen(win, width: int = 1024, height: int = 768) -> str:
+    """Start at 1024x768, but on small screens (e.g. a 1024x768 school PC, where
+    the title bar and taskbar take ~80 px) start maximized so the F-key bar
+    stays visible. Returns 'zoomed' or 'normal'."""
+    sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+    if sw <= width + 80 or sh <= height + 80:
+        # a size that already fits even if maximizing is not supported
+        win.geometry(f"{min(width, sw)}x{max(600, min(height, sh - 80))}+0+0")
+        try:
+            win.state("zoomed")          # Windows: maximized inside the work area
+            return "zoomed"
+        except tk.TclError:
+            try:
+                win.attributes("-zoomed", True)   # X11 window managers
+                return "zoomed"
+            except tk.TclError:
+                pass
+        return "normal"
+    win.geometry(f"{width}x{height}+{(sw - width) // 2}+{max(0, (sh - height) // 3)}")
+    return "normal"
+
+
 class App:
     def __init__(self, root: tk.Tk, conn, watchdog=None):
         self.root = root

@@ -70,14 +70,15 @@ def _make_bad_import(path):
 def run(out_dir: str, only=None) -> int:
     from . import retro
     from .login import LoginFrame
-    from .main_window import App, set_icon
+    from .main_window import App, fit_to_screen, set_icon
     from .. import importer, report
 
     wanted = set(only or ALL_SHOTS + EXTRA_SHOTS)
     conn, ids = _fresh_db()
     os.makedirs(out_dir, exist_ok=True)
     root = tk.Tk()
-    root.geometry("1024x768+0+0")
+    root.minsize(800, 600)
+    fit_to_screen(root)        # same start-up sizing as the real app
     retro.init(root)
     set_icon(root)
     done = []
@@ -161,6 +162,10 @@ def run(out_dir: str, only=None) -> int:
         done.append("11_settings")
     if "08_small" in wanted:
         app.show_tab("sell")
+        try:
+            root.state("normal")
+        except tk.TclError:
+            pass
         root.geometry("800x600+0+0")
         _settle(root, 1.2)
         grab(root, out("08_small"))
