@@ -92,7 +92,7 @@ def test_sell_flow(ui):
     total = sell.cart.total  # 1500 + 4000 + 800
     assert total == 6300
     # not enough cash -> red warning, nothing saved
-    sell.received.set("5,000")
+    sell.received.set("50")            # 00 is added: 50 -> 5,000원
     assert "모자람" in sell.change_lbl.cget("text") and sell.total_lbl.cget("fg") == "#FF3030"
     sell.checkout()
     assert calls["warn"] and "모자라요" in calls["warn"][-1]
@@ -101,10 +101,11 @@ def test_sell_flow(ui):
     sell.received.set("")
     sell.add_received(5000)
     sell.add_received(5000)
-    assert sell.received.get() == "10,000"
+    assert sell.received.get() == "100"           # = 10,000원
     assert sell.change_lbl.cget("text") == "3,700원"
     sell.checkout()
-    assert "판매 완료! 전표번호" in calls["info"][-1] and "거스름돈 3,700원" in calls["info"][-1]
+    assert "01번 주문서 번호가 맞는지 확인해주세요!" in calls["info"][-1]
+    assert "받은 돈 10,000원" in calls["info"][-1] and "거스름돈 3,700원" in calls["info"][-1]
     assert sell.cart.is_empty() and not cart_mod.has_draft(app.conn)
     slip = app.conn.execute("SELECT * FROM slips").fetchone()
     assert slip["total"] == 6300 and slip["pay_method"] == "현금"

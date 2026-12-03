@@ -180,7 +180,7 @@ class App:
 
     def key_checkout(self):
         if self.current == "sell":
-            self.tabs["sell"].checkout()
+            self.tabs["sell"].next_step()
         else:
             self.show_tab("sell")
 

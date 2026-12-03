@@ -577,6 +577,14 @@ def next_slip_no(conn, now: _dt.datetime | None = None) -> str:
     return f"{day}-{n:04d}"
 
 
+def order_number(slip_no: str) -> int:
+    """Today's order number (the paper 주문서 number): 20261203-0007 -> 7."""
+    try:
+        return int(str(slip_no).rsplit("-", 1)[1])
+    except (IndexError, ValueError):
+        return 0
+
+
 def save_slip(conn, lines, pay_method: str = "현금", memo: str = "",
               now: _dt.datetime | None = None) -> tuple[int, str, int]:
     """Save one receipt. ``lines`` = [(product_id, qty), ...] or

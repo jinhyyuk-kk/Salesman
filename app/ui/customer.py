@@ -1,7 +1,7 @@
 """Customer screen: runs on a second laptop that faces the customer.
 
-It shows what the cashier is ringing up (items, total, money received,
-change), a thank-you screen after each sale, the menu board while nobody is
+It shows what the cashier is ringing up (items, amount to pay, money received,
+change), the order number to check after each sale, the menu board while nobody is
 being served, and ad photos along the bottom.
 
 Data comes from ``app.link.DisplayLink`` (background thread, sockets only).
@@ -110,6 +110,22 @@ class AdLoader:
 
 # ------------------------------------------------------------- the screen ---
 
+def add_ad_photos(parent, folder: str | None = None) -> int:
+    """Copy photos the user picks into the ads folder. Returns how many."""
+    from tkinter import filedialog
+    folder = folder or ads_dir()
+    files = filedialog.askopenfilenames(parent=parent, title="광고 사진 고르기 (여러 장 골라도 돼요)",
+                                        filetypes=[("사진", " ".join("*" + e for e in AD_EXT))])
+    n = 0
+    for f in files or ():
+        try:
+            shutil.copy2(f, os.path.join(folder, os.path.basename(f)))
+            n += 1
+        except OSError:
+            log.warning("ad copy failed: %s", os.path.basename(f))
+    return n
+
+
 class CustomerScreen:
     def __init__(self, win, link, on_quit=None, ads_folder: str | None = None):
         self.win = win
@@ -143,7 +159,7 @@ class CustomerScreen:
         bar.pack(side="top", fill="x")
         self.shop_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_shop"])
         self.shop_lbl.pack(side="left", padx=12, pady=4)
-        for text, fn in (("끝내기", self.quit), ("전체 화면 F11", self.toggle_full), ("광고 사진 넣기", self.add_ads)):
+        for text, fn in (("끝내기", self.quit), ("전체 화면 F11", self.toggle_full)):
             tk.Button(bar, text=text, command=fn, bg="#202090", fg="#C0C0FF", activebackground="#3030A0",
                       relief="flat", bd=1, font=retro.F["small"], cursor="hand2").pack(side="right", padx=2, pady=4)
         self.status_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"])
@@ -173,12 +189,13 @@ class CustomerScreen:
         right.pack_propagate(False)
         tb = tk.Frame(right, bg=retro.BLACK, relief="sunken", bd=4)
         tb.pack(fill="x", padx=6, pady=(6, 4))
-        tk.Label(tb, text="합계", bg=retro.BLACK, fg=retro.AMBER, font=retro.F["c_mid"]).pack(anchor="w", padx=8)
+        self.total_title = tk.Label(tb, text="합계", bg=retro.BLACK, fg=retro.AMBER, font=retro.F["c_mid"])
+        self.total_title.pack(anchor="w", padx=8)
         self.total_lbl = tk.Label(tb, text="0원", bg=retro.BLACK, fg=retro.GREEN, font=retro.F["c_huge"],
                                   anchor="e", padx=8)
         self.total_lbl.pack(fill="x")
         self.money = {}
-        for key, text in (("pay", "결제"), ("received", "받은 돈"), ("change", "거스름돈")):
+        for key, text in (("pay", "결제"), ("received", "받은 금액"), ("change", "거스름돈")):
             row = tk.Frame(right, bg=retro.BLACK, relief="sunken", bd=3)
             row.pack(fill="x", padx=6, pady=3)
             tk.Label(row, text=text, bg=retro.BLACK, fg=retro.AMBER, font=retro.F["c_part"]).pack(side="left", padx=6)
@@ -207,15 +224,19 @@ class CustomerScreen:
         self.menu_box.pack(fill="both", expand=True, padx=20, pady=6)
         self.pages["idle"] = idle
 
-        # thank-you page
+        # sold: order number to check against the paper slip, then money
         done = tk.Frame(mid, bg=DONE_BG, relief="sunken", bd=3)
         done.grid(row=0, column=0, sticky="nsew")
-        tk.Label(done, text="감사합니다!", bg=DONE_BG, fg=retro.WHITE, font=retro.F["c_big"]).pack(pady=(30, 4))
-        tk.Label(done, text="맛있게 드세요 :)", bg=DONE_BG, fg="#C8FFC8", font=retro.F["c_mid"]).pack()
-        self.done_total = tk.Label(done, text="", bg=DONE_BG, fg=retro.GREEN, font=retro.F["c_huge"])
-        self.done_total.pack(pady=(20, 0))
-        self.done_change = tk.Label(done, text="", bg=DONE_BG, fg=retro.AMBER, font=retro.F["c_big"])
+        self.done_order = tk.Label(done, text="", bg=DONE_BG, fg=retro.AMBER, font=retro.F["c_huge"])
+        self.done_order.pack(pady=(14, 0))
+        tk.Label(done, text="주문서 번호가 맞는지 확인해주세요!", bg=DONE_BG, fg=retro.WHITE,
+                 font=retro.F["c_big"]).pack(pady=(0, 10))
+        self.done_money = tk.Label(done, text="", bg=DONE_BG, fg="#C8FFC8", font=retro.F["c_mid"])
+        self.done_money.pack()
+        self.done_change = tk.Label(done, text="", bg=DONE_BG, fg=retro.GREEN, font=retro.F["c_big"])
         self.done_change.pack(pady=4)
+        tk.Label(done, text="감사합니다! 맛있게 드세요 :)", bg=DONE_BG, fg="#C8FFC8",
+                 font=retro.F["c_part"]).pack(side="bottom", pady=8)
         self.pages["done"] = done
 
         w.bind("<F11>", lambda e: self.toggle_full())
@@ -271,11 +292,25 @@ class CustomerScreen:
         if isinstance(done, dict) and done.get("no") != self._done_no:
             self._done_no = done.get("no")
             self._done_at = time.monotonic()
-            self.done_total.configure(text=f"{int(done.get('total') or 0):,}원")
-            ch = done.get("change")
-            self.done_change.configure(text=f"거스름돈 {int(ch):,}원" if ch else "")
+            self._show_done(done)
         self._render_cart(state)
         self._update_mode()
+
+    def _show_done(self, done: dict):
+        def num(key):
+            try:
+                v = done.get(key)
+                return None if v is None else int(v)
+            except (TypeError, ValueError):
+                return None
+        order = num("order")
+        self.done_order.configure(text=f"{order:02d}번" if order else "")
+        total, rec, ch = num("total") or 0, num("received"), num("change")
+        money = f"합계 {total:,}원"
+        if rec is not None:
+            money += f"   ·   받은 금액 {rec:,}원"
+        self.done_money.configure(text=money)
+        self.done_change.configure(text=f"거스름돈 {ch:,}원" if ch is not None else "")
 
     def _update_mode(self):
         lines = self.state.get("lines") or []
@@ -306,6 +341,7 @@ class CustomerScreen:
                          font=retro.F["c_part"], anchor="w").pack(fill="x")
         total = int(state.get("total") or 0)
         self.total_lbl.configure(text=f"{total:,}원")
+        self.total_title.configure(text="받을 금액" if state.get("stage") == "pay" else "합계")
         self.money["pay"].configure(text=str(state.get("pay") or "-"))
         rec, ch = state.get("received"), state.get("change")
         self.money["received"].configure(text=f"{int(rec):,}원" if rec is not None else "-")
@@ -407,21 +443,6 @@ class CustomerScreen:
         self.ad_lbl.configure(image=photo, text="", bg=AD_BG)
         self.ad_box.configure(bg=AD_BG)
 
-    def add_ads(self):
-        from tkinter import filedialog
-        files = filedialog.askopenfilenames(parent=self.win, title="광고 사진 고르기 (여러 장 골라도 돼요)",
-                                            filetypes=[("사진", " ".join("*" + e for e in AD_EXT))])
-        n = 0
-        for f in files or ():
-            try:
-                shutil.copy2(f, os.path.join(self.ads_folder, os.path.basename(f)))
-                n += 1
-            except OSError:
-                log.warning("ad copy failed: %s", os.path.basename(f))
-        if n:
-            self.reload_ads()
-            self.status_lbl.configure(text=f"사진 {n}장을 넣었어요!")
-
     # -------------------------------------------------------------- window
     def toggle_full(self):
         top = self.win.winfo_toplevel()
@@ -483,21 +504,37 @@ class CustomerSetup(tk.Frame):
         retro.button(row, "손님 화면 시작", self.submit, bg="#FFD24D", font="button", padx=16).pack(side="left", padx=4)
         if on_back:
             retro.button(row, "뒤로", lambda: (self.destroy(), on_back())).pack(side="left", padx=4)
+        ads = tk.Frame(inner, bg=retro.PANEL)
+        ads.pack(pady=(10, 0))
+        retro.button(ads, "광고 사진 넣기", self.pick_ads, font="normal").pack(side="left", padx=4)
+        self.ads_lbl = retro.label(ads, "", font="small")
+        self.ads_lbl.pack(side="left", padx=4)
+        self._count_ads()
         retro.label(inner, "'방화벽' 창이 뜨면 [허용]을 눌러 주세요.", font="small",
                     fg=retro.GREY_TEXT).pack(pady=(8, 0))
         e.bind("<Return>", lambda ev: self.submit())
         e.focus_set()
 
+    def _count_ads(self):
+        n = len(list_ads(ads_dir()))
+        self.ads_lbl.configure(text=f"화면 아래에 나올 사진 {n}장" if n else "사진이 없으면 세트 메뉴 글씨가 나와요")
+
+    def pick_ads(self):
+        n = add_ad_photos(self)
+        self._count_ads()
+        if n:
+            self.msg.configure(text=f"사진 {n}장을 넣었어요!", fg="#006000")
+
     def submit(self):
         code = link_mod.clean_code(self.code.get())
         if self.code.get().strip() and len(code) != 4:
-            self.msg.configure(text="연결 번호는 숫자 4자리예요. (모르면 비워 두기)")
+            self.msg.configure(text="연결 번호는 숫자 4자리예요. (모르면 비워 두기)", fg=retro.ERROR_FG)
             return
         peer = self.peer.get().replace(" ", "")
         if peer:
             bits = peer.split(".")
             if len(bits) != 4 or not all(b.isdigit() and 0 <= int(b) <= 255 for b in bits):
-                self.msg.configure(text="주소는 예: 192.168.137.1 처럼 넣어 주세요.")
+                self.msg.configure(text="주소는 예: 192.168.137.1 처럼 넣어 주세요.", fg=retro.ERROR_FG)
                 return
         save_settings(code=code, peer=peer)
         self.destroy()

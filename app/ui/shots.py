@@ -15,7 +15,7 @@ from .. import db, demo, models, paths
 ALL_SHOTS = ("01_sell", "02_sell_set", "03_sets", "04_import", "05_report", "07_login", "08_small")
 EXTRA_SHOTS = ("09_products", "10_slips", "11_settings", "12_set_menu", "13_categories")
 FESTIVAL_SHOTS = ("14_festival_sell", "15_set_group", "16_customer", "17_customer_idle",
-                  "18_customer_done", "19_link_settings")
+                  "18_customer_done", "19_link_settings", "20_customer_setup")
 
 
 def _settle(root, secs=0.8):
@@ -148,7 +148,7 @@ def run(out_dir: str, only=None) -> int:
         sell.cart.add(ids["콜라"])
         sell.cart.add(ids["분식세트"])
         sell.render_cart(select=2)
-        sell.received.set("20,000")
+        sell.received.set("200")        # 00 is added: 20,000원
         _settle(root)
         grab(root, out("02_sell_set"))
         done.append("02_sell_set")
@@ -342,7 +342,8 @@ def run_festival(out_dir: str, wanted) -> list[str]:
     sell.cart.add(ids["햄치즈 세트"], choices=(ids["햄치즈"], ids["쿨피스"]))
     sell.cart.add(ids["망고주스"])
     sell.render_cart(select=2)
-    sell.received.set("10,000")
+    sell.enter_pay()                # 1st Enter: 받을 금액
+    sell.received.set("100")        # typed "100" + 00 = 10,000원
     wait_for(lambda: (dlink.latest() or (0, {}))[1].get("received") == 10000)
 
     if "14_festival_sell" in wanted:
@@ -376,6 +377,20 @@ def run_festival(out_dir: str, wanted) -> list[str]:
         _settle(root, 0.3)
         grab(root, out("19_link_settings"))
         done.append("19_link_settings")
+
+    if "20_customer_setup" in wanted:
+        from .customer import CustomerSetup
+        swin = tk.Toplevel(root)
+        swin.title("손님 화면 - 매출 전표기")
+        swin.configure(bg=retro.BG)
+        swin.geometry(f"{root.winfo_width()}x{root.winfo_height()}+{root.winfo_x()}+{root.winfo_y()}")
+        f = CustomerSetup(swin, lambda code, peers: None, on_back=lambda: None)
+        f.code.set("2222")
+        f.focus_set()
+        _settle(root, 0.8)
+        grab(swin, out("20_customer_setup"))
+        done.append("20_customer_setup")
+        swin.destroy()
 
     screen.close()
     if app.link is not None:

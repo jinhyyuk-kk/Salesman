@@ -19,7 +19,8 @@ TAB_TO_SHOT = {"sell": "01_sell", "sell_set": "02_sell_set", "sets": "03_sets", 
                "slips": "10_slips", "settings": "11_settings", "set_menu": "12_set_menu",
                "categories": "13_categories", "festival": "14_festival_sell", "set_group": "15_set_group",
                "customer": "16_customer", "customer_idle": "17_customer_idle",
-               "customer_done": "18_customer_done", "link": "19_link_settings"}
+               "customer_done": "18_customer_done", "link": "19_link_settings",
+               "customer_setup": "20_customer_setup"}
 
 
 def main():

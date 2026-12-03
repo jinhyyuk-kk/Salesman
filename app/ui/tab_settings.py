@@ -149,7 +149,7 @@ class SettingsTab(Tab):
     def _build_menu(self, parent):
         box = retro.panel(parent)
         box.pack(fill="x", pady=4)
-        retro.label(box, "메뉴 한 번에 넣기", font="title").pack(anchor="w", padx=8, pady=(6, 2))
+        retro.label(box, "메뉴와 계산 방법", font="title").pack(anchor="w", padx=8, pady=(6, 2))
         retro.label(box, "축제 메뉴: 에그마요 2,500 · 햄치즈 2,000 · 망고주스 1,500 · 쿨피스 1,500\n"
                          "세트: 에그마요+음료 3,500 · 햄치즈+음료 3,000 (음료는 망고주스/쿨피스 중 고르기)",
                     font="small", justify="left").pack(anchor="w", padx=8)
@@ -157,6 +157,10 @@ class SettingsTab(Tab):
         self.group_sets = tk.IntVar()
         tk.Checkbutton(box, text="세트를 버튼 하나로 묶기 (세트 → 메뉴 → 음료 순서로 고르기)",
                        variable=self.group_sets, command=self.toggle_group, bg=retro.PANEL,
+                       activebackground=retro.PANEL, font=retro.F["normal"]).pack(anchor="w", padx=6)
+        self.hundreds = tk.IntVar()
+        tk.Checkbutton(box, text="받은 돈은 00 빼고 쓰기 (15 → 1,500원)",
+                       variable=self.hundreds, command=self.toggle_hundreds, bg=retro.PANEL,
                        activebackground=retro.PANEL, font=retro.F["normal"]).pack(anchor="w", padx=6, pady=(0, 8))
 
     def add_festival(self):
@@ -176,10 +180,18 @@ class SettingsTab(Tab):
         models.set_setting(self.conn, "group_sets", "1" if self.group_sets.get() else "0")
         self.app.mark_changed("products")
 
+    def toggle_hundreds(self):
+        on = bool(self.hundreds.get())
+        models.set_setting(self.conn, "cash_hundreds", "1" if on else "0")
+        sell = self.app.tabs.get("sell")
+        if sell is not None:
+            sell.set_hundreds(on)
+
     def reload(self):
         self.link_on.set(1 if models.get_setting(self.conn, "link_on", "0") == "1" else 0)
         self.peer.set(models.get_setting(self.conn, "link_peer") or "")
         self.group_sets.set(1 if models.get_setting(self.conn, "group_sets", "1") == "1" else 0)
+        self.hundreds.set(1 if models.get_setting(self.conn, "cash_hundreds", "1") == "1" else 0)
         self.update_link_info()
         self.shop.set(models.shop_name(self.conn))
         self._snapshot = self.shop.get()

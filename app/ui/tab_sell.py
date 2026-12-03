@@ -10,6 +10,8 @@ from .main_window import Tab
 BTN_W = 140   # target button cell width (px)
 BTN_H = 66    # button cell height (px)
 QUICK_CASH = (1000, 5000, 10000, 50000)
+NEXT_TEXT = "받을 금액 보기  (Enter / F12)"
+DONE_TEXT = "판매 완료  (Enter / F12)"
 GROUP = -1    # the one "세트" button that holds every set (settings: group_sets)
 
 
@@ -30,6 +32,9 @@ class SellTab(Tab):
         self.cat_buttons: dict[str, tk.Button] = {}
         self._cols = 0
         self._rows = 0
+        self.stage = "pick"         # "pick" products -> Enter -> "pay" (받을 금액) -> Enter -> sold
+        self._pay_total = 0
+        self.hundreds = True        # 받은 돈 is typed without the last "00" (15 -> 1,500원)
 
         # ---- right: cart (packed first so it keeps its width)
         right = retro.panel(self.frame, width=395)
@@ -38,12 +43,13 @@ class SellTab(Tab):
 
         box = tk.Frame(right, bg=retro.BLACK, relief="sunken", bd=4)
         box.pack(fill="x", padx=6, pady=(6, 4))
-        tk.Label(box, text="합계", bg=retro.BLACK, fg=retro.AMBER, font=retro.F["status"]).pack(side="left", padx=(8, 0))
+        self.total_title = tk.Label(box, text="합계", bg=retro.BLACK, fg=retro.AMBER, font=retro.F["status"])
+        self.total_title.pack(side="left", padx=(8, 0))
         self.total_lbl = retro.digital(box, text="0원")
         self.total_lbl.pack(side="right", fill="x", expand=True)
 
         # bottom part of the right panel (packed bottom-up so the tree gets the rest)
-        self.checkout_btn = retro.button(right, "판매 완료  (Enter / F12)", self.checkout, bg="#FFD24D",
+        self.checkout_btn = retro.button(right, NEXT_TEXT, self.next_step, bg="#FFD24D",
                                          font="button", pady=6)
         self.checkout_btn.pack(side="bottom", fill="x", padx=6, pady=(4, 6))
 
@@ -74,7 +80,8 @@ class SellTab(Tab):
         self.received.trace_add("write", lambda *_: self.update_totals())
         self.received_entry = retro.entry(rec, width=12, var=self.received, justify="right", font="num_bold")
         self.received_entry.pack(side="left", fill="x", expand=True, padx=6)
-        retro.label(rec, "원", font="bold").pack(side="left")
+        self.unit_lbl = retro.label(rec, "00원", font="num_bold")
+        self.unit_lbl.pack(side="left")
         self.cash_widgets.append(self.received_entry)
 
         pay = tk.Frame(right, bg=retro.PANEL)
@@ -122,7 +129,7 @@ class SellTab(Tab):
 
         # ---- keys (work only while this tab is shown, never inside dialogs)
         root = self.app.root
-        for n in range(1, 10):
+        for n in range(0, 10):
             root.bind_all(str(n), lambda e, n=n: self._digit(e, n), add="+")
         root.bind_all("<Return>", self._enter, add="+")
         root.bind_all("<KP_Enter>", self._enter, add="+")
@@ -155,6 +162,7 @@ class SellTab(Tab):
             b.configure(command=lambda pid=pid, b=b: self.add(pid, b))
             self.buttons.append((pid, cat, b, text))
         self._menu = [[p["name"], p["price"], p["is_set"]] for p in quick][:20]
+        self.set_hundreds(models.get_setting(self.conn, "cash_hundreds", "1") == "1")
         self._shop = models.shop_name(self.conn)
         self._build_catbar()
         self._cols = 0
@@ -325,6 +333,8 @@ class SellTab(Tab):
         if select is not None and 0 <= select < len(self.cart.lines):
             tv.selection_set(f"L{select}")
             tv.see(f"L{select}")
+        if self.stage == "pay" and (self.cart.is_empty() or self.cart.total != self._pay_total):
+            self.back_to_pick(push=False)     # cart changed: show the new amount first
         self.update_totals()
 
     def _with_selected(self, fn):
@@ -378,15 +388,36 @@ class SellTab(Tab):
             self.render_cart()
 
     # --------------------------------------------------------------- money
-    def add_received(self, amount):
+    def set_hundreds(self, on: bool):
+        """받은 돈 typed without the last 00 (15 -> 1,500원) or as the full amount."""
+        on = bool(on)
+        if on != self.hundreds:
+            self.hundreds = on
+            self.received.set("")
+        self.unit_lbl.configure(text="00원" if on else "원")
+
+    def received_amount(self):
+        """Money received in won, or None if the box is empty / not a number."""
+        text = self.received.get().strip()
+        if not text:
+            return None
         try:
-            cur = models.parse_price(self.received.get()) if self.received.get().strip() else 0
+            n = models.parse_price(text)
         except ValueError:
-            cur = 0
-        self.received.set(f"{cur + amount:,}")
+            return None
+        return n * 100 if self.hundreds else n
+
+    def _show_received(self, won: int):
+        if self.hundreds:
+            self.received.set(str(-(-won // 100)))      # round up to the next 100원
+        else:
+            self.received.set(f"{won:,}")
+
+    def add_received(self, amount):
+        self._show_received((self.received_amount() or 0) + amount)
 
     def exact_received(self):
-        self.received.set(f"{self.cart.total:,}")
+        self._show_received(self.cart.total)
 
     def update_totals(self):
         try:
@@ -394,21 +425,26 @@ class SellTab(Tab):
         finally:
             self.push_display()
 
+    def _change(self):
+        """(received, change) for cash, (None, None) otherwise / when empty.
+        change is None if the box holds something that is not a number."""
+        if self.pay.get() != "현금" or not self.received.get().strip():
+            return None, None
+        rec = self.received_amount()
+        if rec is None:
+            return None, None
+        return rec, cart_mod.calc_change(self.cart.total, rec)
+
     def display_state(self, done=None) -> dict:
         """What the customer screen shows (plain data, sent over the network)."""
-        total = self.cart.total
-        received = change = None
-        if self.pay.get() == "현금" and self.received.get().strip():
-            change = cart_mod.calc_change(total, self.received.get())
-            if change is not None:
-                received = total + change
+        received, change = self._change()
         return {
             "shop": getattr(self, "_shop", None) or models.shop_name(self.conn),
             "lines": [[("[세트] " if ln.is_set else "") + ln.name, ln.qty, ln.amount,
                        [n for n, _ in ln.parts][:4] if ln.is_set else []]
                       for ln in self.cart.lines],
-            "total": total, "pay": self.pay.get(), "received": received, "change": change,
-            "menu": getattr(self, "_menu", []), "done": done,
+            "total": self.cart.total, "pay": self.pay.get(), "received": received, "change": change,
+            "stage": self.stage, "menu": getattr(self, "_menu", []), "done": done,
         }
 
     def push_display(self, done=None):
@@ -425,8 +461,8 @@ class SellTab(Tab):
             self.change_lbl.configure(text="-", fg=retro.GREEN)
             self.total_lbl.configure(fg=retro.GREEN)
             return
-        change = cart_mod.calc_change(total, self.received.get())
-        if change is None:
+        _, change = self._change()
+        if self.received_amount() is None:
             self.change_lbl.configure(text="숫자만", fg=retro.RED)
             self.total_lbl.configure(fg=retro.GREEN)
         elif change < 0:
@@ -436,29 +472,67 @@ class SellTab(Tab):
             self.change_lbl.configure(text=retro.won(change), fg=retro.GREEN)
             self.total_lbl.configure(fg=retro.GREEN)
 
+    # ------------------------------------------------- Enter, Enter = sold
+    def next_step(self):
+        """Enter / F12 / the yellow button: first show 받을 금액, then sell."""
+        if self.cart.is_empty():
+            self.app.flash_status("장바구니가 비어 있어요.")
+            return
+        if self.stage == "pick":
+            self.enter_pay()
+        else:
+            self.checkout()
+
+    def enter_pay(self):
+        self.stage = "pay"
+        self._pay_total = self.cart.total
+        self.total_title.configure(text="받을 금액")
+        self.checkout_btn.configure(text=DONE_TEXT)
+        if self.pay.get() == "현금":
+            self.received_entry.configure(bg="#FFFFC0")
+            self.received_entry.focus_set()
+            tip = "받은 돈 15 → 1,500원" if self.hundreds else "받은 돈을 넣고"
+            self.app.flash_status(tip + " · Enter = 판매 완료", 6000)
+        self.update_totals()
+
+    def back_to_pick(self, push: bool = True):
+        self.stage = "pick"
+        self.total_title.configure(text="합계")
+        self.checkout_btn.configure(text=NEXT_TEXT)
+        self.received_entry.configure(bg=retro.WHITE)
+        if self.app.root.focus_get() is self.received_entry:
+            self.frame.focus_set()     # number keys pick products again
+        if push:
+            self.update_totals()
+
     def checkout(self):
         if self.cart.is_empty():
             self.app.flash_status("장바구니가 비어 있어요.")
             return
         pay = self.pay.get()
-        change = None
+        received, change = None, None
         if pay == "현금" and self.received.get().strip():
-            change = cart_mod.calc_change(self.cart.total, self.received.get())
-            if change is None:
-                dialogs.warn("받은 돈에는 숫자만 넣어 주세요. (예: 10000)", self.app.root)
+            received, change = self._change()
+            if received is None:
+                ex = "15" if self.hundreds else "1500"
+                dialogs.warn(f"받은 돈에는 숫자만 넣어 주세요. (예: {ex})", self.app.root)
                 return
             if change < 0:
                 dialogs.warn(f"받은 돈이 {(-change):,}원 모자라요.", self.app.root)
                 return
         slip_id, slip_no, total = self.cart.checkout(pay)
+        order = models.order_number(slip_no)
         self.received.set("")
         self.pay.set("현금")
+        self.back_to_pick(push=False)
         self.render_cart()
         self.app.mark_changed("slips")
-        self.push_display(done={"no": slip_no, "total": total, "change": change})
-        msg = f"판매 완료! 전표번호 {slip_no}\n합계 {retro.won(total)}"
+        self.push_display(done={"no": slip_no, "order": order, "total": total,
+                                "received": received, "change": change})
+        msg = f"{order:02d}번 주문서 번호가 맞는지 확인해주세요!\n\n합계 {retro.won(total)}"
         if change is not None:
-            msg += f"\n거스름돈 {retro.won(change)}"
+            msg += f"\n받은 돈 {retro.won(received)}\n거스름돈 {retro.won(change)}"
+        msg += f"\n\n(전표번호 {slip_no})"
         dialogs.info(msg, self.app.root)
 
     # ---------------------------------------------------------------- keys
@@ -468,16 +542,25 @@ class SellTab(Tab):
     def _digit(self, event, n):
         if not self._active(event) or isinstance(event.widget, (tk.Entry,)):
             return
+        if self.stage == "pay":       # numbers are money now, not products
+            if self.pay.get() == "현금":
+                self.received_entry.focus_set()
+                self.received_entry.insert("end", str(n))
+            return
         shown = getattr(self, "_shown", [])
-        if n <= len(shown):
+        if 1 <= n <= len(shown):
             self.add(shown[n - 1][0], shown[n - 1][2])
 
     def _enter(self, event):
         if self._active(event) and not isinstance(event.widget, tk.Button):
-            self.checkout()
+            self.next_step()
 
     def _escape(self, event):
-        if self._active(event):
+        if not self._active(event):
+            return
+        if self.stage == "pay":
+            self.back_to_pick()
+        else:
             self.clear()
 
     # ------------------------------------------------------------ recovery

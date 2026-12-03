@@ -1,5 +1,6 @@
 """Festival menu (지혜's 22), the one 세트 button with number keys, and the
 customer screen on a second laptop (network link + screen)."""
+import os
 import time
 
 import pytest
@@ -296,7 +297,7 @@ def test_customer_screen_follows_the_cashier(fest, tmp_path):
         sell.cart.add(ids["에그마요 세트"], choices=(ids["에그마요"], ids["쿨피스"]))
         sell.cart.add(ids["망고주스"])
         sell.render_cart()
-        sell.received.set("10000")
+        sell.received.set("100")       # 00 is added: 10,000원
         end = time.time() + 5
         while screen.money["change"].cget("text") != "5,000원" and time.time() < end:
             pump(app.root, 0.05)
@@ -311,6 +312,8 @@ def test_customer_screen_follows_the_cashier(fest, tmp_path):
         while screen._mode != "done" and time.time() < end:
             pump(app.root, 0.05)
         assert screen._mode == "done" and screen.done_change.cget("text") == "거스름돈 5,000원"
+        assert screen.done_order.cget("text") == "01번"
+        assert screen.done_money.cget("text") == "합계 5,000원   ·   받은 금액 10,000원"
         # the ad photo loads in the background; the broken file is skipped
         end = time.time() + 8
         while screen._ad_img is None and time.time() < end:
@@ -358,3 +361,187 @@ def test_login_offers_customer_screen(fest):
     btn[0].invoke()
     assert hit == [1]
     win.destroy()
+
+
+# ---------------------------------------------- Enter → 받을 금액 → Enter → sold
+
+class Ev:
+    def __init__(self, widget):
+        self.widget = widget
+
+
+def test_order_number():
+    assert m.order_number("20261203-0007") == 7
+    assert m.order_number("20261203-0123") == 123
+    assert m.order_number("엉터리") == 0
+
+
+def test_enter_twice_sells_with_hundreds(fest):
+    """Pick 에그마요 세트 (3,500원) + 쿨피스 (1,500원) → Enter shows 받을 금액,
+    typing 6 (= 600원) is not enough, 60 = 6,000원 → Enter → 거스름돈 1,000원."""
+    app, ids, calls, answers = fest
+    sell = app.tabs["sell"]
+    app.show_tab("sell")
+    root = app.root
+    sell.cart.add(ids["에그마요 세트"], choices=(ids["에그마요"], ids["망고주스"]))
+    sell._digit(Ev(root), 4)                              # 4 = 쿨피스
+    assert sell.cart.total == 5000 and sell.stage == "pick"
+    assert sell.unit_lbl.cget("text") == "00원"
+    sell._enter(Ev(root))                                  # 1st Enter
+    assert sell.stage == "pay" and sell.total_title.cget("text") == "받을 금액"
+    assert sell.checkout_btn.cget("text").startswith("판매 완료")
+    assert not app.conn.execute("SELECT COUNT(*) FROM slips").fetchone()[0]
+    # number keys are money now (even if focus is not in the box), not products
+    sell._digit(Ev(root), 6)
+    assert sell.received.get() == "6" and len(sell.cart.lines) == 2
+    assert sell.received_amount() == 600
+    assert sell.change_lbl.cget("text") == "4,400원 모자람"
+    sell._enter(Ev(root))                                  # not enough: nothing saved
+    assert "4,400원 모자라요" in calls["warn"][-1] and sell.stage == "pay"
+    assert not app.conn.execute("SELECT COUNT(*) FROM slips").fetchone()[0]
+    sell._digit(Ev(root), 0)                               # 60 → 6,000원
+    assert sell.received_amount() == 6000 and sell.change_lbl.cget("text") == "1,000원"
+    st = sell.display_state()
+    assert (st["stage"], st["total"], st["received"], st["change"]) == ("pay", 5000, 6000, 1000)
+    sell._enter(Ev(root))                                  # 2nd Enter = sold
+    slip = app.conn.execute("SELECT * FROM slips").fetchone()
+    assert slip["total"] == 5000 and slip["slip_no"].endswith("-0001")
+    msg = calls["info"][-1]
+    assert msg.startswith("01번 주문서 번호가 맞는지 확인해주세요!")
+    assert "받을" not in msg and "받은 돈 6,000원" in msg and "거스름돈 1,000원" in msg
+    assert sell.stage == "pick" and sell.cart.is_empty() and sell.received.get() == ""
+    assert sell.total_title.cget("text") == "합계"
+
+
+def test_pay_step_esc_and_cart_change(fest):
+    app, ids, calls, answers = fest
+    sell = app.tabs["sell"]
+    app.show_tab("sell")
+    root = app.root
+    sell._enter(Ev(root))                                  # empty cart: nothing happens
+    assert sell.stage == "pick"
+    sell._digit(Ev(root), 2)                               # 햄치즈
+    sell._enter(Ev(root))
+    assert sell.stage == "pay"
+    sell._escape(Ev(root))                                 # Esc = back, cart kept
+    assert sell.stage == "pick" and len(sell.cart.lines) == 1
+    sell._enter(Ev(root))
+    sell.add(ids["망고주스"])                               # cart changed → show new amount first
+    assert sell.stage == "pick" and sell.cart.total == 3500
+    sell._enter(Ev(root))
+    sell._enter(Ev(root))                                  # empty box = paid exactly, no change line
+    msg = calls["info"][-1]
+    assert msg.startswith("01번") and "거스름돈" not in msg
+    # F12 / the yellow button do the same two steps
+    sell.add(ids["쿨피스"])
+    app.key_checkout()
+    assert sell.stage == "pay"
+    sell.pay.set("카드")
+    sell.checkout_btn.invoke()
+    assert calls["info"][-1].startswith("02번")
+    assert [r["pay_method"] for r in app.conn.execute("SELECT pay_method FROM slips ORDER BY id")] == ["현금", "카드"]
+
+
+def test_quick_cash_buttons_and_full_amount_mode(fest):
+    app, ids, calls, answers = fest
+    sell = app.tabs["sell"]
+    sell.add(ids["에그마요"])
+    sell.add(ids["쿨피스"])                                 # 4,000원
+    sell.add_received(5000)
+    assert sell.received.get() == "50" and sell.change_lbl.cget("text") == "1,000원"
+    sell.exact_received()
+    assert sell.received.get() == "40" and sell.received_amount() == 4000
+    # settings: type the full amount instead
+    st = app.tabs["settings"]
+    app.show_tab("settings")
+    assert st.hundreds.get() == 1
+    st.hundreds.set(0)
+    st.toggle_hundreds()
+    assert m.get_setting(app.conn, "cash_hundreds") == "0"
+    assert sell.unit_lbl.cget("text") == "원" and sell.received.get() == ""
+    sell.received.set("4500")
+    assert sell.received_amount() == 4500 and sell.change_lbl.cget("text") == "500원"
+    sell.received.set("")
+    sell.add_received(5000)
+    assert sell.received.get() == "5,000"
+    # reload (e.g. after a restart) keeps the choice
+    app.mark_changed("products")
+    app.show_tab("sell")
+    assert sell.hundreds is False
+
+
+def test_hundreds_rounds_odd_totals_up(fest):
+    app, ids, calls, answers = fest
+    sell = app.tabs["sell"]
+    pid = m.add_product(app.conn, "떡", 1250, "음식")
+    sell.add(pid)
+    sell.exact_received()
+    assert sell.received.get() == "13" and sell.change_lbl.cget("text") == "50원"
+
+
+def test_customer_screen_pay_step_and_order(fest, tmp_path):
+    from app.ui.customer import CustomerScreen
+    app, ids, calls, answers = fest
+    win = tk.Toplevel(app.root)
+    win.geometry("1024x768+0+0")
+    screen = CustomerScreen(win, link.DisplayLink("", (), listen_port=0, send_port=0,
+                                                  use_broadcast=False), ads_folder=str(tmp_path))
+    try:
+        # the ad button is gone from the customer's screen
+        texts = []
+
+        def walk(w):
+            for ch in w.winfo_children():
+                if isinstance(ch, tk.Button):
+                    texts.append(ch.cget("text"))
+                walk(ch)
+        walk(win)
+        assert not any("광고" in t for t in texts) and "끝내기" in texts
+        sell = app.tabs["sell"]
+        sell.add(ids["햄치즈"])
+        screen.apply(sell.display_state())
+        assert screen._mode == "cart" and screen.total_title.cget("text") == "합계"
+        sell.next_step()
+        sell.received.set("25")
+        screen.apply(sell.display_state())
+        assert screen.total_title.cget("text") == "받을 금액"
+        assert screen.total_lbl.cget("text") == "2,000원"
+        assert screen.money["received"].cget("text") == "2,500원"
+        assert screen.money["change"].cget("text") == "500원"
+        sent = []
+        app.push_display = sent.append
+        app.link = object()                 # pretend the link is on
+        try:
+            sell.next_step()
+        finally:
+            app.link = None
+        done = sent[-1]["done"]
+        assert done["order"] == 1 and done["received"] == 2500 and done["change"] == 500
+        screen.apply(sent[-1])
+        pump(app.root, 0.1)
+        assert screen._mode == "done"
+        assert screen.done_order.cget("text") == "01번"
+        assert screen.done_money.cget("text") == "합계 2,000원   ·   받은 금액 2,500원"
+        assert screen.done_change.cget("text") == "거스름돈 500원"
+    finally:
+        screen.close()
+        win.destroy()
+
+
+def test_customer_setup_has_ad_button(fest, monkeypatch, tmp_path):
+    app, ids, calls, answers = fest
+    from app.ui import customer
+    src = tmp_path / "광고.png"
+    from PIL import Image
+    Image.new("RGB", (40, 20), "red").save(src)
+    monkeypatch.setattr("tkinter.filedialog.askopenfilenames", lambda **kw: (str(src),))
+    win = tk.Toplevel(app.root)
+    f = customer.CustomerSetup(win, lambda code, peers: None)
+    try:
+        assert "세트 메뉴 글씨" in f.ads_lbl.cget("text")
+        f.pick_ads()
+        assert os.path.exists(os.path.join(customer.ads_dir(), "광고.png"))
+        assert f.ads_lbl.cget("text") == "화면 아래에 나올 사진 1장"
+        assert f.msg.cget("text") == "사진 1장을 넣었어요!"
+    finally:
+        win.destroy()
