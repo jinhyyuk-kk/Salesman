@@ -149,6 +149,21 @@ def by_set(conn, start, end):
         GROUP BY i.product_name ORDER BY amount DESC, name""", (a, b)))
 
 
+def compute_all(conn, start, end) -> dict:
+    """Everything the tab can show, both set views (runs in the worker)."""
+    return {
+        "summary": summary(conn, start, end),
+        "date": by_date(conn, start, end),
+        "product:set": by_product(conn, start, end, "set"),
+        "product:unpack": by_product(conn, start, end, "unpack"),
+        "category:set": by_category(conn, start, end, "set"),
+        "category:unpack": by_category(conn, start, end, "unpack"),
+        "payment": by_payment(conn, start, end),
+        "hour": by_hour(conn, start, end),
+        "set": by_set(conn, start, end),
+    }
+
+
 # ------------------------------------------------------ detail (export) ---
 
 def slips_in_range(conn, start, end):

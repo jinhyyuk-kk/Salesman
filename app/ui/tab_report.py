@@ -18,21 +18,6 @@ VIEWS = (("date", "날짜별"), ("product", "상품별"), ("category", "분류�
          ("payment", "결제방법별"), ("hour", "시간대별"), ("set", "세트별"))
 
 
-def compute(conn, start, end) -> dict:
-    """Everything the tab can show, both set views (runs in the worker)."""
-    return {
-        "summary": report.summary(conn, start, end),
-        "date": report.by_date(conn, start, end),
-        "product:set": report.by_product(conn, start, end, "set"),
-        "product:unpack": report.by_product(conn, start, end, "unpack"),
-        "category:set": report.by_category(conn, start, end, "set"),
-        "category:unpack": report.by_category(conn, start, end, "unpack"),
-        "payment": report.by_payment(conn, start, end),
-        "hour": report.by_hour(conn, start, end),
-        "set": report.by_set(conn, start, end),
-    }
-
-
 class ReportTab(Tab):
     def build(self):
         self.start, self.end = report.today()
@@ -125,7 +110,7 @@ class ReportTab(Tab):
             if seq == self._job_seq:   # ignore results of an older request
                 self.data = data
                 self.render()
-        self.app.run_job(lambda c: compute(c, start, end), on_done=done, button=self.go_btn,
+        self.app.run_job(lambda c: report.compute_all(c, start, end), on_done=done, button=self.go_btn,
                          status="정리하는 중…", name="report")
 
     # -------------------------------------------------------------- render

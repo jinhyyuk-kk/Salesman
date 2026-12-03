@@ -1,4 +1,10 @@
-"""Excel (.xlsx) export with openpyxl (imported lazily)."""
+"""Excel (.xlsx) export with openpyxl (imported lazily).
+
+Uses openpyxl's write-only mode: rows are streamed to disk instead of kept
+in memory, so a month with 100,000+ item lines still exports on a 4 GB PC.
+(Checked in openpyxl 3.1.5: write-only sheets support column widths,
+freeze_panes, add_image and styled WriteOnlyCell values.)
+"""
 from __future__ import annotations
 
 import datetime as _dt
@@ -10,19 +16,18 @@ from .report import Report, WEEKDAYS
 
 SHEETS = ("요약", "전표목록", "품목상세", "상품별", "구성품별")
 MONEY = "#,##0"
+PART_PREFIX = "   └ "
 
 
 def _disp_len(v) -> int:
+    """Display width; a Korean (wide) character counts as 2 columns."""
     if v is None:
         return 0
-    if isinstance(v, int):
-        s = f"{v:,}"
-    else:
-        s = str(v)
+    s = f"{v:,}" if isinstance(v, int) else str(v)
     return sum(2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1 for ch in s)
 
 
-class _Styler:
+class _Styles:
     def __init__(self):
         from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
         thin = Side(style="thin", color="808080")
@@ -31,58 +36,77 @@ class _Styler:
         self.head_fill = PatternFill("solid", fgColor="DDE6F5")
         self.total_fill = PatternFill("solid", fgColor="FFF2CC")
         self.center = Alignment(horizontal="center", vertical="center")
-        self.right = Alignment(horizontal="right")
         self.grey = Font(color="707070")
         self.bold = Font(bold=True)
         self.title = Font(bold=True, size=16)
 
-    def table(self, ws, headers, rows, money_cols=(), pct_cols=(), sum_cols=(),
-              start_row=1, total_label="합계"):
-        """Write a header + rows table. ``sum_cols`` get a SUM formula total row.
-        Returns the total row number (or None)."""
-        from openpyxl.utils import get_column_letter
-        for c, h in enumerate(headers, start=1):
-            cell = ws.cell(row=start_row, column=c, value=h)
-            cell.font, cell.fill, cell.border, cell.alignment = (
-                self.head_font, self.head_fill, self.border, self.center)
-        r = start_row
-        for r_i, row in enumerate(rows, start=start_row + 1):
-            r = r_i
-            for c, v in enumerate(row, start=1):
-                cell = ws.cell(row=r, column=c, value=v)
-                cell.border = self.border
-                if c in money_cols:
-                    cell.number_format = MONEY
-                if c in pct_cols:
-                    cell.number_format = "0.0%"
-        first, last = start_row + 1, r
-        total_row = None
-        if sum_cols:
-            total_row = last + 1
-            ws.cell(row=total_row, column=1, value=total_label)
-            for c in range(1, len(headers) + 1):
-                cell = ws.cell(row=total_row, column=c)
-                cell.border, cell.fill, cell.font = self.border, self.total_fill, self.bold
-                if c in sum_cols:
-                    col = get_column_letter(c)
-                    cell.value = f"=SUM({col}{first}:{col}{last})" if last >= first else 0
-                    cell.number_format = MONEY
-        ws.freeze_panes = ws.cell(row=start_row + 1, column=1).coordinate
-        self.autowidth(ws)
-        return total_row
 
-    @staticmethod
-    def autowidth(ws, min_w=6, max_w=60):
-        from openpyxl.utils import get_column_letter
-        widths: dict[int, int] = {}
-        for row in ws.iter_rows():
-            for cell in row:
-                v = cell.value
-                if isinstance(v, str) and v.startswith("="):
-                    v = "0000000000"
-                widths[cell.column] = max(widths.get(cell.column, 0), _disp_len(v))
-        for col, w in widths.items():
-            ws.column_dimensions[get_column_letter(col)].width = max(min_w, min(max_w, w + 2))
+def _cell(ws, value, font=None, fill=None, border=None, fmt=None, align=None):
+    from openpyxl.cell import WriteOnlyCell
+    c = WriteOnlyCell(ws, value=value)
+    if font is not None:
+        c.font = font
+    if fill is not None:
+        c.fill = fill
+    if border is not None:
+        c.border = border
+    if fmt:
+        c.number_format = fmt
+    if align is not None:
+        c.alignment = align
+    return c
+
+
+def write_table(ws, st: _Styles, headers, rows, money_cols=(), pct_cols=(), sum_cols=(),
+                share_col=None, amount_col=None, grey_rows=(), start_row=1, widths_extra=None):
+    """Stream a header + rows (+ SUM total row) into a write-only sheet.
+
+    Column numbers are 1-based. ``share_col`` gets an amount/total formula.
+    Must be called before anything else is appended below ``start_row``.
+    Returns the total row number (or None).
+    """
+    from openpyxl.utils import get_column_letter
+    n = len(headers)
+    first, last = start_row + 1, start_row + len(rows)
+    total_row = last + 1 if sum_cols else None
+
+    widths = [_disp_len(h) for h in headers]
+    for row in rows:
+        for i, v in enumerate(row[:n]):
+            widths[i] = max(widths[i], _disp_len(v))
+    for i in range(n):
+        if (i + 1) in sum_cols or (i + 1) in money_cols:
+            widths[i] = max(widths[i], 12)
+        w = max(6, min(60, widths[i] + 2))
+        if widths_extra and i in widths_extra:
+            w = max(w, widths_extra[i])
+        ws.column_dimensions[get_column_letter(i + 1)].width = w
+    ws.freeze_panes = f"A{start_row + 1}"
+
+    ws.append([_cell(ws, h, st.head_font, st.head_fill, st.border, align=st.center) for h in headers])
+    grey = set(grey_rows)
+    amt_letter = get_column_letter(amount_col) if amount_col else None
+    for r_i, row in enumerate(rows):
+        excel_row = first + r_i
+        out = []
+        for c, v in enumerate(row[:n], start=1):
+            if share_col and c == share_col and amt_letter:
+                v = (f"=IF(${amt_letter}${total_row}=0,0,{amt_letter}{excel_row}/${amt_letter}${total_row})")
+            fmt = MONEY if c in money_cols else ("0.0%" if c in pct_cols else None)
+            out.append(_cell(ws, v, st.grey if r_i in grey else None, None, st.border, fmt))
+        ws.append(out)
+    if total_row:
+        out = []
+        for c in range(1, n + 1):
+            v = "합계" if c == 1 else None
+            fmt = None
+            if c in sum_cols:
+                col = get_column_letter(c)
+                v = f"=SUM({col}{first}:{col}{last})" if last >= first else 0
+                fmt = MONEY
+            out.append(_cell(ws, v, st.bold, st.total_fill, st.border, fmt))
+        ws.append(out)
+    return total_row
 
 
 def _time_text(created_at: str) -> str:
@@ -100,125 +124,114 @@ def _add_logo(ws, anchor="A1"):
         return False
 
 
-def _share_rows(rows, name_key, with_category=True):
-    """rows -> [[name, (category), qty, amount, None(share formula later)]]"""
-    out = []
-    for x in rows:
-        r = [x[name_key]]
-        if with_category:
-            r.append(x.get("category", ""))
-        r += [x["qty"], x["amount"], None]
-        out.append(r)
-    return out
-
-
-def _fill_share(ws, n_rows, amount_col_letter, share_col, total_row, start_row=1):
-    for r in range(start_row + 1, start_row + 1 + n_rows):
-        cell = ws.cell(row=r, column=share_col)
-        cell.value = f"=IF(${amount_col_letter}${total_row}=0,0,{amount_col_letter}{r}/${amount_col_letter}${total_row})"
-        cell.number_format = "0.0%"
+def _blank_rows(ws, n):
+    for _ in range(n):
+        ws.append([])
 
 
 def build_workbook(rep: Report):
     from openpyxl import Workbook
-    st = _Styler()
-    wb = Workbook()
+    st = _Styles()
+    wb = Workbook(write_only=True)
 
-    # 1. 요약
-    ws = wb.active
-    ws.title = "요약"
+    # 1. 요약: logo (rows 1-3), title (row 4), info table (rows 6-11)
+    ws = wb.create_sheet("요약")
     _add_logo(ws, "A1")
-    ws.row_dimensions[1].height = 20
-    ws.row_dimensions[2].height = 20
-    ws["A4"] = f"{rep.shop} 매출 보고서"
-    ws["A4"].font = st.title
-    s = rep.summary
-    info = [
-        ("기간", rep.period),
-        ("총 매출", s["total"]),
-        ("판매 건수", s["count"]),
-        ("평균 판매액", s["avg"]),
-        ("가장 많이 팔린 상품", f"{s['best']} ({s['best_qty']:,}개)" if s["count"] else "-"),
-        ("저장한 때", rep.created.strftime("%Y-%m-%d %H:%M")),
-    ]
-    for i, (k, v) in enumerate(info, start=6):
-        a, b = ws.cell(row=i, column=1, value=k), ws.cell(row=i, column=2, value=v)
-        a.font, a.fill = st.head_font, st.head_fill
-        a.border = b.border = st.border
-        if isinstance(v, int):
-            b.number_format = '#,##0"건"' if k == "판매 건수" else '#,##0"원"'
     ws.column_dimensions["A"].width = 22
     ws.column_dimensions["B"].width = 40
+    _blank_rows(ws, 3)
+    ws.append([_cell(ws, f"{rep.shop} 매출 보고서", st.title)])
+    ws.append([])
+    s = rep.summary
+    info = [
+        ("기간", rep.period, None),
+        ("총 매출", s["total"], '#,##0"원"'),
+        ("판매 건수", s["count"], '#,##0"건"'),
+        ("평균 판매액", s["avg"], '#,##0"원"'),
+        ("가장 많이 팔린 상품", f"{s['best']} ({s['best_qty']:,}개)" if s["count"] else "-", None),
+        ("저장한 때", rep.created.strftime("%Y-%m-%d %H:%M"), None),
+    ]
+    for k, v, fmt in info:
+        ws.append([_cell(ws, k, st.head_font, st.head_fill, st.border),
+                   _cell(ws, v, None, None, st.border, fmt)])
 
     # 2. 전표목록
     ws = wb.create_sheet("전표목록")
     rows = [[x["slip_no"], _time_text(x["created_at"]), x["pay_method"], x["total"], x["memo"] or ""]
             for x in rep.slips]
-    st.table(ws, ["전표번호", "시간", "결제방법", "합계", "메모"], rows, money_cols=(4,), sum_cols=(4,))
+    write_table(ws, st, ["전표번호", "시간", "결제방법", "합계", "메모"], rows, money_cols=(4,), sum_cols=(4,))
 
-    # 3. 품목상세 (set parts indented, their amount left empty)
+    # 3. 품목상세 (set parts indented, their amount left empty so totals are not doubled)
     ws = wb.create_sheet("품목상세")
-    rows = []
+    rows, grey = [], []
     for it in rep.items:
         name = ("[세트] " if it["is_set"] else "") + it["name"]
         rows.append([it["slip_no"], _time_text(it["created_at"]), name, it["unit_price"], it["qty"], it["amount"]])
         for p in it["parts"]:
-            rows.append(["", "", f"   └ {p['name']}", None, p["qty"], None])
-    total_row = st.table(ws, ["전표번호", "시간", "상품", "단가", "수량", "금액"], rows,
-                         money_cols=(4, 6), sum_cols=(6,))
-    for r in range(2, total_row):
-        if str(ws.cell(row=r, column=3).value or "").startswith("   └"):
-            for c in range(3, 6):
-                ws.cell(row=r, column=c).font = st.grey
+            grey.append(len(rows))
+            rows.append(["", "", PART_PREFIX + p["name"], None, p["qty"], None])
+    write_table(ws, st, ["전표번호", "시간", "상품", "단가", "수량", "금액"], rows,
+                money_cols=(4, 6), sum_cols=(6,), grey_rows=grey)
 
     # 4. 상품별 (set view)   5. 구성품별 (unpacked view)
     for title, data, amount_head in (("상품별", rep.by_product, "매출"),
                                      ("구성품별", rep.by_component, "배분 매출")):
         ws = wb.create_sheet(title)
-        rows = _share_rows(data, "name")
-        tr = st.table(ws, ["상품", "분류", "판매 수량", amount_head, "비율"], rows,
-                      money_cols=(4,), pct_cols=(5,), sum_cols=(3, 4))
-        ws.cell(row=tr, column=3).number_format = "#,##0"
-        _fill_share(ws, len(rows), "D", 5, tr)
+        rows = [[x["name"], x.get("category", ""), x["qty"], x["amount"], None] for x in data]
+        write_table(ws, st, ["상품", "분류", "판매 수량", amount_head, "비율"], rows,
+                    money_cols=(3, 4), pct_cols=(5,), sum_cols=(3, 4), share_col=5, amount_col=4)
     return wb
 
 
+def _save(wb, path: str) -> str:
+    try:
+        return atomic_write(path, wb.save)
+    except BaseException:
+        # a write-only sheet keeps an open stream until saved: close it cleanly
+        for ws in wb.worksheets:
+            try:
+                ws.close()
+            except Exception:
+                pass
+        raise
+
+
 def export_report(rep: Report, path: str) -> str:
-    wb = build_workbook(rep)
-    return atomic_write(path, wb.save)
+    return _save(build_workbook(rep), path)
 
 
 def export_slip(conn, slip_id: int, path: str) -> str:
     from openpyxl import Workbook
-    st = _Styler()
+    st = _Styles()
     slip = models.get_slip(conn, slip_id)
     if slip is None:
         raise models.UserError("전표를 찾을 수 없어요.")
     items = models.get_slip_items(conn, slip_id)
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "전표"
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet("전표")
     _add_logo(ws, "A1")
-    ws["A4"] = f"{models.shop_name(conn)} 전표"
-    ws["A4"].font = st.title
     created = _dt.datetime.strptime(slip["created_at"], "%Y-%m-%d %H:%M:%S")
     info = [("전표번호", slip["slip_no"]),
             ("시간", f"{created:%Y-%m-%d}({WEEKDAYS[created.weekday()]}) {created:%H:%M:%S}"),
             ("결제방법", slip["pay_method"])]
     if slip["canceled"]:
         info.append(("상태", "취소된 전표"))
-    for i, (k, v) in enumerate(info, start=5):
-        ws.cell(row=i, column=1, value=k).font = st.head_font
-        ws.cell(row=i, column=2, value=v)
-    start = 6 + len(info)
-    rows = []
+    rows, grey = [], []
     for it in items:
         rows.append([("[세트] " if it["is_set"] else "") + it["product_name"], it["unit_price"], it["qty"], it["amount"]])
         for p in it["parts"]:
-            rows.append([f"   └ {p['product_name']}", None, p["qty"], None])
-    st.table(ws, ["상품", "단가", "수량", "금액"], rows, money_cols=(2, 4), sum_cols=(4,), start_row=start)
-    ws.column_dimensions["A"].width = max(ws.column_dimensions["A"].width or 0, 16)
-    return atomic_write(path, wb.save)
+            grey.append(len(rows))
+            rows.append([PART_PREFIX + p["product_name"], None, p["qty"], None])
+    start = 6 + len(info)
+    # header block first (rows 1..start-1), then the table
+    _blank_rows(ws, 3)
+    ws.append([_cell(ws, f"{models.shop_name(conn)} 전표", st.title)])
+    for k, v in info:
+        ws.append([_cell(ws, k, st.head_font), v])
+    _blank_rows(ws, start - 1 - (4 + len(info)))
+    write_table(ws, st, ["상품", "단가", "수량", "금액"], rows, money_cols=(2, 4), sum_cols=(4,),
+                grey_rows=grey, start_row=start, widths_extra={0: 16})
+    return _save(wb, path)
 
 
 def default_filename(shop: str, kind: str, ext: str, when: _dt.datetime | None = None) -> str:
