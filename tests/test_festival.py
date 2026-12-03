@@ -765,7 +765,10 @@ def test_pay_window_opens_on_enter(fest):
     d.press("0")                                           # 30 → 3,000원
     assert d.change_lbl.cget("text") == "500원"
     assert sell.display_state()["received"] == 3000        # customer screen sees it too
-    d.event_generate("<Escape>")                           # Esc = back to picking
+    d.entry.focus_force()
+    pump(root, 0.2)
+    assert d.focus_get() is d.entry                        # typing goes into the money box
+    d.entry.event_generate("<Escape>")                     # Esc = back to picking
     pump(root, 0.1)
     assert sell.stage == "pick" and sell.pay_dialog is None and not d.winfo_exists()
     sell._enter(Ev(root))                                  # open again: typed money kept

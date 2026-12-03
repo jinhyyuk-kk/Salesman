@@ -81,7 +81,8 @@ class PayDialog(tk.Toplevel):
         self._trace = sell.received.trace_add("write", lambda *_: self.refresh())
         self.refresh()
         self._place()
-        self.entry.focus_set()
+        self.lift()
+        self.entry.focus_force()   # keys (numbers, Enter, Esc) must come here, not the sell screen
         self.entry.icursor("end")
         try:
             self.grab_set()        # the cart can't be changed by a stray tap while paying
