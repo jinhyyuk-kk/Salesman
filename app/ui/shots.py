@@ -138,7 +138,8 @@ def run(out_dir: str, only=None) -> int:
     if "10_slips" in wanted:
         app.show_tab("slips")
         st = app.tabs["slips"]
-        st.set_day(_dt.date.today())
+        last = conn.execute("SELECT substr(MAX(created_at), 1, 10) FROM slips WHERE canceled = 0").fetchone()[0]
+        st.set_day(_dt.date.fromisoformat(last) if last else _dt.date.today())   # newest day with sales
         if st.slip_ids:
             st.tv.selection_set("0")
         _settle(root)
