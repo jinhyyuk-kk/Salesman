@@ -181,7 +181,12 @@ def init_db(conn: sqlite3.Connection) -> None:
 
 @contextlib.contextmanager
 def transaction(conn: sqlite3.Connection):
-    """All-or-nothing block. Uses BEGIN IMMEDIATE so the write lock is taken up front."""
+    """All-or-nothing block. Uses BEGIN IMMEDIATE so the write lock is taken up front.
+    Inside an already open transaction it joins it (the outer block commits or
+    rolls back everything)."""
+    if conn.in_transaction:
+        yield conn
+        return
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield conn

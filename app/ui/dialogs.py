@@ -149,3 +149,209 @@ def choose_set_menu(parent, title, slots, below=None):
     # take the keyboard so Enter / Esc work right away (without a click first)
     d.after(30, lambda: d.winfo_exists() and d.focus_force())
     return d.run(below=below)
+
+
+def assign_keys(items, preferred, taken=()):
+    """Number keys 1-9 for items. ``preferred``: {item: digit} (e.g. the number
+    the product already has on the Sell screen); clashes and missing ones get
+    the smallest free digit. Returns {item: digit} (items past 9 get none)."""
+    used = set(taken)
+    out = {}
+    for it in items:
+        d = preferred.get(it)
+        if d and d not in used and 1 <= d <= 9:
+            out[it] = d
+            used.add(d)
+    for it in items:
+        if it in out:
+            continue
+        free = next((d for d in range(1, 10) if d not in used), None)
+        if free is None:
+            break
+        out[it] = free
+        used.add(free)
+    return out
+
+
+def choose_set_group(parent, sets, quick_keys=None, below=None, title="[세트] 세트 메뉴"):
+    """One button for all sets: ① pick the set (e.g. 에그마요 / 햄치즈) with the
+    same number key the item has on the Sell screen, ② pick the drink the same
+    way; the final price shows as soon as the set is picked.
+
+    sets: [{"id", "name", "price", "main": product id or None,
+            "slots": [(qty, [(pid, name, price), ...]), ...],
+            "labels": {slot index: "음료 고르기"} (optional)}, ...]
+    quick_keys: {product id: number on the Sell screen}
+    Returns (set_id, choices) or None when canceled.
+    """
+    quick_keys = quick_keys or {}
+    d = _Modal(parent, title)
+    retro.label(d, title, font="title", bg=retro.PANEL).pack(padx=14, pady=(10, 2), anchor="w")
+    retro.label(d, "숫자 키나 버튼으로 고르고 Enter 를 누르면 담겨요.", bg=retro.PANEL,
+                fg=retro.GREY_TEXT).pack(padx=14, anchor="w")
+
+    set_by_id = {s["id"]: s for s in sets}
+    set_keys = assign_keys([s["id"] for s in sets],
+                           {s["id"]: quick_keys.get(s["main"]) for s in sets if s.get("main")})
+    state = {"set": None, "picks": {}, "opt_keys": {}}   # opt_keys: digit -> (slot index, pid)
+
+    box1 = tk.Frame(d, bg=retro.PANEL, relief="groove", bd=2)
+    box1.pack(fill="x", padx=12, pady=4)
+    retro.label(box1, "① 어떤 세트?", bg=retro.PANEL, font="bold", fg=retro.NAVY).pack(anchor="w", padx=8, pady=(4, 2))
+    row1 = tk.Frame(box1, bg=retro.PANEL)
+    row1.pack(fill="x", padx=6, pady=(0, 6))
+    set_var = tk.IntVar(value=0)
+    for i, s in enumerate(sets):
+        k = set_keys.get(s["id"])
+        text = (f"{k}. " if k else "") + f"{s['name']}\n{s['price']:,}원"
+        color = retro.category_color("세트")
+        tk.Radiobutton(row1, text=text, value=s["id"], variable=set_var, indicatoron=0, bd=3, width=14,
+                       font=retro.F["button"], bg=color, selectcolor="#9FC5FF",
+                       activebackground=retro.darker(color), padx=4, pady=4,
+                       command=lambda sid=s["id"]: pick_set(sid)
+                       ).grid(row=i // 3, column=i % 3, padx=2, pady=2, sticky="nsew")
+
+    box2 = tk.Frame(d, bg=retro.PANEL, relief="groove", bd=2)
+    box2.pack(fill="x", padx=12, pady=4)
+
+    final = tk.Frame(d, bg=retro.BLACK, relief="sunken", bd=4)
+    final.pack(fill="x", padx=12, pady=(6, 2))
+    tk.Label(final, text="최종 가격", bg=retro.BLACK, fg=retro.AMBER, font=retro.F["bold"]).pack(side="left", padx=8)
+    price_lbl = retro.digital(final, font="change", text="-")
+    price_lbl.pack(side="right", fill="x", expand=True)
+    what_lbl = retro.label(d, "", bg=retro.PANEL, font="bold", justify="left", wraplength=460)
+    what_lbl.pack(fill="x", padx=14, pady=(2, 0))
+
+    def choice_slots(s):
+        return [(i, qty, opts) for i, (qty, opts) in enumerate(s["slots"]) if len(opts) > 1]
+
+    def render_options():
+        for w in box2.winfo_children():
+            w.destroy()
+        s = set_by_id.get(state["set"])
+        state["opt_keys"] = {}
+        if s is None:
+            retro.label(box2, "② 고르기  (먼저 세트를 골라 주세요)", bg=retro.PANEL, font="bold",
+                        fg=retro.GREY_TEXT).pack(anchor="w", padx=8, pady=6)
+            return
+        fixed = [f"{opts[0][1]} ×{qty}" for qty, opts in s["slots"] if len(opts) == 1]
+        if fixed:
+            retro.label(box2, "들어가는 것: " + ", ".join(fixed), bg=retro.PANEL,
+                        font="normal").pack(anchor="w", padx=8, pady=(4, 0))
+        slots = choice_slots(s)
+        if not slots:
+            retro.label(box2, "② 고를 메뉴가 없는 세트예요.", bg=retro.PANEL, font="bold",
+                        fg=retro.GREY_TEXT).pack(anchor="w", padx=8, pady=6)
+            return
+        taken = set(set_keys.values())
+        for n, (si, qty, opts) in enumerate(slots, start=1):
+            label = "② " + slot_label(s, si) + (f" {n}" if len(slots) > 1 else "")
+            retro.label(box2, f"{label} (×{qty})", bg=retro.PANEL, font="bold",
+                        fg=retro.NAVY).pack(anchor="w", padx=8, pady=(4, 2))
+            row = tk.Frame(box2, bg=retro.PANEL)
+            row.pack(fill="x", padx=6, pady=(0, 6))
+            keys = assign_keys([o[0] for o in opts], {o[0]: quick_keys.get(o[0]) for o in opts}, taken)
+            taken |= set(keys.values())
+            var = tk.IntVar(value=state["picks"].get(si, 0))
+            for j, (pid, name, price) in enumerate(opts):
+                k = keys.get(pid)
+                if k:
+                    state["opt_keys"][k] = (si, pid)
+                tk.Radiobutton(row, text=(f"{k}. " if k else "") + f"{name}\n{price:,}원", value=pid,
+                               variable=var, indicatoron=0, bd=3, width=12, font=retro.F["button"],
+                               bg="#FFFFFF", selectcolor="#9FC5FF", activebackground=retro.darker("#FFFFFF"),
+                               padx=4, pady=4, command=lambda si=si, pid=pid: pick_option(si, pid)
+                               ).grid(row=j // 4, column=j % 4, padx=2, pady=2, sticky="nsew")
+            state.setdefault("vars", {})[si] = var
+
+    def slot_label(s, si):
+        return (s.get("labels") or {}).get(si, "메뉴 고르기")
+
+    def missing():
+        s = set_by_id.get(state["set"])
+        if s is None:
+            return ["세트"]
+        return [opts for i, _, opts in choice_slots(s) if state["picks"].get(i) is None]
+
+    def render_price(warn=False):
+        s = set_by_id.get(state["set"])
+        if s is None:
+            price_lbl.configure(text="-", fg=retro.GREEN)
+            what_lbl.configure(text="세트를 골라 주세요." if warn else "", fg=retro.ERROR_FG)
+            return
+        price_lbl.configure(text=f"{s['price']:,}원", fg=retro.GREEN)
+        names = []
+        for i, (qty, opts) in enumerate(s["slots"]):
+            if len(opts) == 1:
+                names.append(opts[0][1])
+            else:
+                pid = state["picks"].get(i)
+                names.append(next((o[1] for o in opts if o[0] == pid), "?"))
+        text = s["name"] + " = " + " + ".join(names)
+        need = [slot_label(s, i).replace(" 고르기", "") for i, _, _ in choice_slots(s)
+                if state["picks"].get(i) is None]
+        if need:
+            text += f"\n{', '.join(dict.fromkeys(need))}를 골라 주세요."
+            what_lbl.configure(text=text, fg=retro.ERROR_FG if warn else "#000000")
+        else:
+            what_lbl.configure(text=text + "\nEnter 를 누르면 담겨요.", fg="#000000")
+
+    def pick_set(sid):
+        if state["set"] != sid:
+            state["set"] = sid
+            old = state["picks"]
+            s = set_by_id[sid]
+            # keep the drink when switching 에그마요 <-> 햄치즈 if the new set has it too
+            state["picks"] = {i: old[i] for i, _, opts in choice_slots(s)
+                              if i in old and any(o[0] == old[i] for o in opts)}
+            state.pop("vars", None)
+        set_var.set(sid)
+        render_options()
+        render_price()
+
+    def pick_option(si, pid):
+        state["picks"][si] = pid
+        var = state.get("vars", {}).get(si)
+        if var is not None:
+            var.set(pid)
+        render_price()
+
+    def ok(_=None):
+        if missing():
+            render_price(warn=True)
+            return
+        s = set_by_id[state["set"]]
+        choices = tuple(opts[0][0] if len(opts) == 1 else state["picks"][i]
+                        for i, (qty, opts) in enumerate(s["slots"]))
+        d.result = (s["id"], choices)
+        d.destroy()
+
+    def key(event):
+        ch = event.char or ""
+        if not ch.isdigit():                  # number pad / generated events: use the key name
+            ch = (event.keysym or "").replace("KP_", "")
+        if len(ch) != 1 or not ch.isdigit():
+            return None
+        n = int(ch)
+        sid = next((sid for sid, k in set_keys.items() if k == n), None)
+        if sid is not None:
+            pick_set(sid)
+        elif n in state["opt_keys"]:
+            pick_option(*state["opt_keys"][n])
+        return "break"
+
+    btns = tk.Frame(d, bg=retro.PANEL)
+    btns.pack(fill="x", padx=12, pady=(6, 10))
+    retro.button(btns, "담기 (Enter)", ok, bg="#FFD24D", font="button", width=12).pack(side="left", padx=4)
+    retro.button(btns, "취소 (Esc)", d.cancel, width=10).pack(side="right", padx=4)
+    d.bind("<Return>", ok)
+    d.bind("<KP_Enter>", ok)
+    d.bind("<Key>", key)
+    d.pick_set, d.pick_option, d.ok = pick_set, pick_option, ok    # for tests / screenshots
+    if len(sets) == 1:
+        pick_set(sets[0]["id"])
+    else:
+        render_options()
+        render_price()
+    d.after(30, lambda: d.winfo_exists() and d.focus_force())
+    return d.run(below=below)

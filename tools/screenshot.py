@@ -17,7 +17,9 @@ sys.path.insert(0, ROOT)
 TAB_TO_SHOT = {"sell": "01_sell", "sell_set": "02_sell_set", "sets": "03_sets", "import": "04_import",
                "report": "05_report", "login": "07_login", "small": "08_small", "products": "09_products",
                "slips": "10_slips", "settings": "11_settings", "set_menu": "12_set_menu",
-               "categories": "13_categories"}
+               "categories": "13_categories", "festival": "14_festival_sell", "set_group": "15_set_group",
+               "customer": "16_customer", "customer_idle": "17_customer_idle",
+               "customer_done": "18_customer_done", "link": "19_link_settings"}
 
 
 def main():
@@ -33,7 +35,8 @@ def main():
     try:
         paths.set_data_dir(os.path.join(tmp, "data"))   # never the real data/
         if a.all:
-            return shots.run(a.out_dir, list(shots.ALL_SHOTS) + ["12_set_menu", "13_categories"])
+            return shots.run(a.out_dir, list(shots.ALL_SHOTS) + ["12_set_menu", "13_categories"]
+                             + list(shots.FESTIVAL_SHOTS))
         name = TAB_TO_SHOT[a.tab]
         work = os.path.join(tmp, "png")
         rc = shots.run(work, [name])

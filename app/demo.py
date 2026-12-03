@@ -30,6 +30,7 @@ def seed_products(conn) -> dict[str, int]:
             conn, name, price,
             [(ids[n], q) if "/" not in n else ([ids[x] for x in n.split("/")], q) for n, q in comps])
     models.set_setting(conn, "shop_name", DEMO_SHOP)
+    models.set_setting(conn, "group_sets", "0")    # the demo shows every set as its own button
     return ids
 
 

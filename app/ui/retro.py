@@ -50,6 +50,7 @@ def category_color(cat: str) -> str:
 F: dict[str, tkfont.Font] = {}
 FAMILY = "TkDefaultFont"
 FIXED = "TkFixedFont"
+_ROOT = None
 
 _PROP = ["굴림", "Gulim", "돋움", "Dotum", "맑은 고딕", "Malgun Gothic", "NanumGothic", "나눔고딕",
          "NanumBarunGothic"]
@@ -66,9 +67,11 @@ def _pick(candidates, families, default):
 
 def init(root: tk.Misc) -> None:
     """Choose fonts once, create cached Font objects and the ttk styles."""
-    global FAMILY, FIXED
-    if F:
+    global FAMILY, FIXED, _ROOT
+    if F and _ROOT is root:
         return
+    F.clear()           # a new Tk root (fonts belong to one Tk interpreter)
+    _ROOT = root
     families = set(tkfont.families(root))
     FAMILY = _pick(_PROP, families, tkfont.nametofont("TkDefaultFont").actual("family"))
     FIXED = _pick(_MONO, families, tkfont.nametofont("TkFixedFont").actual("family"))
@@ -89,6 +92,14 @@ def init(root: tk.Misc) -> None:
     mk("change", FIXED, 18, "bold")
     mk("card", FIXED, 16, "bold")
     mk("big", FAMILY, 18, "bold")
+    # customer screen (another laptop facing the customer): big and easy to read
+    mk("c_shop", FAMILY, 22, "bold")
+    mk("c_huge", FIXED, 50, "bold")
+    mk("c_big", FAMILY, 30, "bold")
+    mk("c_mid", FAMILY, 20, "bold")
+    mk("c_row", FAMILY, 18, "bold")
+    mk("c_num", FIXED, 18, "bold")
+    mk("c_part", FAMILY, 13)
     root.option_add("*Font", F["normal"])
     root.option_add("*Background", BG)
     root.option_add("*Entry.Background", WHITE)

@@ -14,6 +14,8 @@ from .. import db, demo, models, paths
 
 ALL_SHOTS = ("01_sell", "02_sell_set", "03_sets", "04_import", "05_report", "07_login", "08_small")
 EXTRA_SHOTS = ("09_products", "10_slips", "11_settings", "12_set_menu", "13_categories")
+FESTIVAL_SHOTS = ("14_festival_sell", "15_set_group", "16_customer", "17_customer_idle",
+                  "18_customer_done", "19_link_settings")
 
 
 def _settle(root, secs=0.8):
@@ -34,6 +36,22 @@ def grab(win, path):
     x, y = win.winfo_rootx(), win.winfo_rooty()
     w, h = win.winfo_width(), win.winfo_height()
     im = ImageGrab.grab(bbox=(x, y, x + w, y + h), all_screens=True)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    im.convert("RGB").save(path, optimize=True)
+    return im
+
+
+def grab_union(wins, path):
+    """One picture of several windows (e.g. a dialog that hangs below the main window)."""
+    from PIL import ImageGrab
+    for w in wins:
+        w.update_idletasks()
+        w.update()
+    x0 = min(w.winfo_rootx() for w in wins)
+    y0 = min(w.winfo_rooty() for w in wins)
+    x1 = max(w.winfo_rootx() + w.winfo_width() for w in wins)
+    y1 = max(w.winfo_rooty() + w.winfo_height() for w in wins)
+    im = ImageGrab.grab(bbox=(x0, y0, x1, y1), all_screens=True)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     im.convert("RGB").save(path, optimize=True)
     return im
@@ -74,7 +92,7 @@ def run(out_dir: str, only=None) -> int:
     from .main_window import App, fit_to_screen, set_icon
     from .. import importer, report
 
-    wanted = set(only or ALL_SHOTS + EXTRA_SHOTS)
+    wanted = set(only or ALL_SHOTS + EXTRA_SHOTS + FESTIVAL_SHOTS)
     conn, ids = _fresh_db()
     os.makedirs(out_dir, exist_ok=True)
     root = tk.Tk()
@@ -88,7 +106,7 @@ def run(out_dir: str, only=None) -> int:
         return os.path.join(out_dir, name + ".png")
 
     if "07_login" in wanted:
-        lf = LoginFrame(root, conn, lambda: None)
+        lf = LoginFrame(root, conn, lambda: None, lambda: None)   # shows the 손님 화면 button
         _settle(root, 1.0)
         grab(root, out("07_login"))
         done.append("07_login")
@@ -208,8 +226,160 @@ def run(out_dir: str, only=None) -> int:
         grab(root, out("08_small"))
         done.append("08_small")
 
-    with open(os.path.join(out_dir, "shots.log"), "w", encoding="utf-8") as f:
-        f.write("\n".join(done) + "\n")
     root.destroy()
     conn.close()
+    if wanted & set(FESTIVAL_SHOTS):
+        done += run_festival(out_dir, wanted)
+    with open(os.path.join(out_dir, "shots.log"), "w", encoding="utf-8") as f:
+        f.write("\n".join(done) + "\n")
     return 0
+
+
+def make_demo_ads(folder):
+    """Two simple ad banners for the customer-screen screenshots."""
+    from PIL import Image, ImageDraw, ImageFont
+    os.makedirs(folder, exist_ok=True)
+    font_path = paths.resource_path("assets", "fonts", "NanumGothicBold.ttf")
+    big, small = ImageFont.truetype(font_path, 64), ImageFont.truetype(font_path, 36)
+    for i, (bg, fg, l1, l2) in enumerate((("#B0306A", "#FFFFFF", "에그마요 세트 3,500원", "음료는 망고주스·쿨피스 중 골라요!"),
+                                          ("#1F6FB2", "#FFF27A", "시원한 망고주스 1,500원", "지혜's 22 에서 만나요"))):
+        im = Image.new("RGB", (1200, 260), bg)
+        dr = ImageDraw.Draw(im)
+        dr.rounded_rectangle((14, 14, 1186, 246), radius=30, outline=fg, width=6)
+        dr.text((600, 100), l1, font=big, fill=fg, anchor="mm")
+        dr.text((600, 188), l2, font=small, fill="#FFFFFF", anchor="mm")
+        im.save(os.path.join(folder, f"ad{i + 1}.png"))
+
+
+def run_festival(out_dir: str, wanted) -> list[str]:
+    """The festival menu (지혜's 22) on the cashier laptop and the customer
+    screen of the second laptop, linked over the network (here: loopback)."""
+    from . import retro
+    from .customer import CustomerScreen
+    from .main_window import App, fit_to_screen, set_icon
+    from .. import link, presets
+
+    done = []
+    data = paths.data_dir()
+    p = os.path.join(data, "festival.db")
+    for suffix in ("", "-wal", "-shm"):
+        if os.path.exists(p + suffix):
+            os.remove(p + suffix)
+    conn = db.connect(p)
+    presets.apply_festival_menu(conn)
+    models.set_password(conn, "demo1234")
+    models.set_setting(conn, "link_on", "1")
+    models.set_setting(conn, "link_code", "2222")
+    ids = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM products")}
+    link.CASHIER_PORT, link.DISPLAY_PORT = 47681, 47682     # never clash with a real copy
+
+    root = tk.Tk()
+    root.minsize(800, 600)
+    fit_to_screen(root)
+    retro.init(root)
+    set_icon(root)
+    app = App(root, conn)
+    sell = app.tabs["sell"]
+
+    # the second laptop's window (same process here, real network code)
+    cwin = tk.Toplevel(root)
+    cwin.title("손님 화면 - 매출 전표기")
+    cwin.geometry(f"{root.winfo_width() or 1024}x{root.winfo_height() or 768}+0+0")
+    ads = os.path.join(data, "ads_demo")
+    make_demo_ads(ads)
+    dlink = link.DisplayLink("2222", ["127.0.0.1"], listen_port=link.DISPLAY_PORT,
+                             send_port=link.CASHIER_PORT, use_broadcast=False, name="손님노트북")
+    dlink.start()
+    screen = CustomerScreen(cwin, dlink, ads_folder=ads)
+    cwin.withdraw()
+
+    def out(name):
+        return os.path.join(out_dir, name + ".png")
+
+    def wait_for(cond, secs=6):
+        end = time.time() + secs
+        while not cond() and time.time() < end:
+            root.update()
+            time.sleep(0.03)
+
+    def show_customer():
+        cwin.deiconify()
+        cwin.geometry(f"{root.winfo_width()}x{root.winfo_height()}+{root.winfo_rootx()}+{root.winfo_rooty()}")
+        cwin.lift()
+        _settle(root, 0.5)
+
+    _settle(root, 1.0)
+    wait_for(lambda: app.link_displays() and dlink.connected())
+
+    if "17_customer_idle" in wanted:
+        show_customer()
+        wait_for(lambda: screen._ad_img is not None, 8)      # first ad photo on screen
+        _settle(root, 0.8)
+        grab(cwin, out("17_customer_idle"))
+        done.append("17_customer_idle")
+        cwin.withdraw()
+
+    if "15_set_group" in wanted:
+        btn = next(b for pid, _, b, _ in sell.buttons if pid == -1)
+
+        def shoot():
+            top = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel) and w is not cwin][-1]
+            # same as pressing 1 (에그마요) then 3 (망고주스); called directly so a
+            # window without keyboard focus (CI desktop) can never hang here
+            top.pick_set(ids["에그마요 세트"])
+            _settle(root, 0.2)
+            top.pick_option(1, ids["망고주스"])
+            _settle(root, 0.6)
+            grab_union((root, top), out("15_set_group"))
+            done.append("15_set_group")
+            top.ok()
+        root.after(700, shoot)
+        sell.add(-1, btn)
+        _settle(root, 0.3)
+
+    if not sell.cart.lines:     # (the set picked above is already in the cart)
+        sell.cart.add(ids["에그마요 세트"], choices=(ids["에그마요"], ids["망고주스"]))
+    sell.cart.add(ids["햄치즈 세트"], choices=(ids["햄치즈"], ids["쿨피스"]))
+    sell.cart.add(ids["망고주스"])
+    sell.render_cart(select=2)
+    sell.received.set("10,000")
+    wait_for(lambda: (dlink.latest() or (0, {}))[1].get("received") == 10000)
+
+    if "14_festival_sell" in wanted:
+        _settle(root, 0.6)
+        grab(root, out("14_festival_sell"))
+        done.append("14_festival_sell")
+    if "16_customer" in wanted:
+        show_customer()
+        _settle(root, 0.6)
+        grab(cwin, out("16_customer"))
+        done.append("16_customer")
+        cwin.withdraw()
+    if "18_customer_done" in wanted:
+        from . import dialogs
+        real_info = dialogs.info
+        dialogs.info = lambda msg, parent=None: None      # no message box in screenshot mode
+        try:
+            sell.checkout()
+        finally:
+            dialogs.info = real_info
+        wait_for(lambda: screen._mode == "done")
+        show_customer()
+        _settle(root, 0.6)
+        grab(cwin, out("18_customer_done"))
+        done.append("18_customer_done")
+        cwin.withdraw()
+    if "19_link_settings" in wanted:
+        app.show_tab("settings")
+        _settle(root, 2.5)
+        app.tabs["settings"].update_link_info()
+        _settle(root, 0.3)
+        grab(root, out("19_link_settings"))
+        done.append("19_link_settings")
+
+    screen.close()
+    if app.link is not None:
+        app.link.stop()
+    root.destroy()
+    conn.close()
+    return done

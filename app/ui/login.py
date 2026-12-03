@@ -8,7 +8,7 @@ from . import retro
 
 
 class LoginFrame(tk.Frame):
-    def __init__(self, root, conn, on_success):
+    def __init__(self, root, conn, on_success, on_customer=None):
         super().__init__(root, bg=retro.BG)
         self.conn = conn
         self.on_success = on_success
@@ -37,6 +37,9 @@ class LoginFrame(tk.Frame):
         if self.first_run:
             retro.label(inner, "처음 오셨네요! 관리자 비밀번호를 만들어 주세요.\n(4글자 이상, 꼭 기억해 두세요)",
                         font="normal", justify="center").pack(before=form, pady=(6, 0))
+            if not self.shop.get():
+                from ..presets import FESTIVAL_SHOP
+                self.shop.set(FESTIVAL_SHOP)
             rows = (("가게 / 행사 이름", self.shop, ""), ("새 비밀번호", self.pw, "*"),
                     ("비밀번호 한 번 더", self.pw2, "*"))
             btn_text = "만들고 시작하기"
@@ -55,6 +58,12 @@ class LoginFrame(tk.Frame):
         self.msg = retro.label(inner, "", font="bold", fg=retro.ERROR_FG)
         self.msg.pack(pady=(2, 2))
         retro.button(inner, btn_text, self.submit, bg="#FFD24D", font="button", padx=16).pack(pady=(4, 0))
+        if on_customer is not None:
+            tk.Frame(inner, bg=retro.GREY_TEXT, height=1).pack(fill="x", pady=(14, 6))
+            retro.label(inner, "이 노트북은 손님에게 보여 주는 화면인가요?", font="small",
+                        fg=retro.GREY_TEXT).pack()
+            retro.button(inner, "손님 화면으로 쓰기 (다른 노트북)",
+                         lambda: (self.destroy(), on_customer()), bg="#BFE3FF").pack(pady=(4, 0))
         if first_entry is not None:
             first_entry.focus_set()
 

@@ -1,0 +1,518 @@
+"""Customer screen: runs on a second laptop that faces the customer.
+
+It shows what the cashier is ringing up (items, total, money received,
+change), a thank-you screen after each sale, the menu board while nobody is
+being served, and ad photos along the bottom.
+
+Data comes from ``app.link.DisplayLink`` (background thread, sockets only).
+This module polls it with ``after()`` on the main thread, so tkinter is only
+ever touched from the main thread. Ad photos are decoded and resized in a
+background thread too; only ``ImageTk.PhotoImage`` is made on the main thread.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import queue
+import shutil
+import threading
+import time
+import tkinter as tk
+
+from .. import link as link_mod, paths
+from . import retro
+
+log = logging.getLogger("salesslip")
+
+POLL_MS = 100
+AD_EVERY_MS = 6000
+DONE_SECS = 10
+AD_EXT = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp")
+AD_BG = "#1A1A40"
+DONE_BG = "#003300"
+
+
+# ------------------------------------------------------------ settings ---
+
+def _settings_path() -> str:
+    return os.path.join(paths.data_dir(), "customer_screen.json")
+
+
+def load_settings() -> dict:
+    try:
+        with open(_settings_path(), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(**kw) -> None:
+    d = load_settings()
+    d.update(kw)
+    try:
+        with open(_settings_path(), "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
+    except OSError:
+        log.warning("customer screen settings not saved")
+
+
+def ads_dir() -> str:
+    d = os.path.join(paths.data_dir(), "ads")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def list_ads(folder: str | None = None) -> list[str]:
+    folder = folder or ads_dir()
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.lower().endswith(AD_EXT))
+    except OSError:
+        return []
+    return [os.path.join(folder, n) for n in names]
+
+
+# ------------------------------------------------------------ ad loader ---
+
+class AdLoader:
+    """Decode + resize photos in a background thread (Pillow only, no tkinter)."""
+
+    def __init__(self):
+        self.requests: queue.Queue = queue.Queue()
+        self.results: queue.Queue = queue.Queue()
+        self._t = threading.Thread(target=self._run, name="ad-loader", daemon=True)
+        self._t.start()
+
+    def request(self, path: str, w: int, h: int) -> None:
+        self.requests.put((path, w, h))
+
+    def stop(self) -> None:
+        self.requests.put(None)
+
+    def _run(self):
+        from PIL import Image
+        while True:
+            job = self.requests.get()
+            if job is None:
+                return
+            path, w, h = job
+            try:
+                with Image.open(path) as im:
+                    im.draft("RGB", (w, h))          # fast JPEG downscale while decoding
+                    im = im.convert("RGB")
+                    im.thumbnail((w, h), Image.LANCZOS)
+                    self.results.put((path, w, h, im.copy()))
+            except Exception:   # a broken photo is skipped, never stops the screen
+                log.warning("ad photo skipped: %s", os.path.basename(path))
+                self.results.put((path, w, h, None))
+
+
+# ------------------------------------------------------------- the screen ---
+
+class CustomerScreen:
+    def __init__(self, win, link, on_quit=None, ads_folder: str | None = None):
+        self.win = win
+        self.link = link
+        self.on_quit = on_quit
+        self.ads_folder = ads_folder or ads_dir()
+        self.state: dict = {}
+        self._last_json = ""
+        self._last_seq = None
+        self._done_no = None
+        self._done_at = 0.0
+        self._mode = None
+        self._ads: list[str] = []
+        self._ad_i = -1
+        self._ad_img = None
+        self._ad_cache: dict = {}
+        self._ad_size = (0, 0)
+        self.loader = AdLoader()
+        self.closed = False
+        self._build()
+        self.reload_ads()
+        self._poll()
+        self.win.after(500, self._next_ad)
+
+    # -------------------------------------------------------------- layout
+    def _build(self):
+        w = self.win
+        self.frame = tk.Frame(w, bg=retro.BG)
+        self.frame.pack(fill="both", expand=True)
+        bar = tk.Frame(self.frame, bg=retro.NAVY)
+        bar.pack(side="top", fill="x")
+        self.shop_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_shop"])
+        self.shop_lbl.pack(side="left", padx=12, pady=4)
+        for text, fn in (("끝내기", self.quit), ("전체 화면 F11", self.toggle_full), ("광고 사진 넣기", self.add_ads)):
+            tk.Button(bar, text=text, command=fn, bg="#202090", fg="#C0C0FF", activebackground="#3030A0",
+                      relief="flat", bd=1, font=retro.F["small"], cursor="hand2").pack(side="right", padx=2, pady=4)
+        self.status_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"])
+        self.status_lbl.pack(side="right", padx=10)
+
+        # ads along the bottom
+        self.ad_box = tk.Frame(self.frame, bg=AD_BG, height=220, relief="sunken", bd=3)
+        self.ad_box.pack(side="bottom", fill="x", padx=6, pady=(2, 6))
+        self.ad_box.pack_propagate(False)
+        self.ad_lbl = tk.Label(self.ad_box, bg=AD_BG, fg=retro.WHITE, font=retro.F["c_big"],
+                               justify="center", wraplength=900)
+        self.ad_lbl.pack(fill="both", expand=True)
+        self.ad_box.bind("<Configure>", self._on_ad_resize)
+
+        # middle: one of three pages
+        mid = tk.Frame(self.frame, bg=retro.BG)
+        mid.pack(side="top", fill="both", expand=True, padx=6, pady=4)
+        mid.rowconfigure(0, weight=1)
+        mid.columnconfigure(0, weight=1)
+        self.pages = {}
+
+        # cart page
+        cart = tk.Frame(mid, bg=retro.BG)
+        cart.grid(row=0, column=0, sticky="nsew")
+        right = retro.panel(cart, width=400)
+        right.pack(side="right", fill="y", padx=(4, 0))
+        right.pack_propagate(False)
+        tb = tk.Frame(right, bg=retro.BLACK, relief="sunken", bd=4)
+        tb.pack(fill="x", padx=6, pady=(6, 4))
+        tk.Label(tb, text="합계", bg=retro.BLACK, fg=retro.AMBER, font=retro.F["c_mid"]).pack(anchor="w", padx=8)
+        self.total_lbl = tk.Label(tb, text="0원", bg=retro.BLACK, fg=retro.GREEN, font=retro.F["c_huge"],
+                                  anchor="e", padx=8)
+        self.total_lbl.pack(fill="x")
+        self.money = {}
+        for key, text in (("pay", "결제"), ("received", "받은 돈"), ("change", "거스름돈")):
+            row = tk.Frame(right, bg=retro.BLACK, relief="sunken", bd=3)
+            row.pack(fill="x", padx=6, pady=3)
+            tk.Label(row, text=text, bg=retro.BLACK, fg=retro.AMBER, font=retro.F["c_part"]).pack(side="left", padx=6)
+            lbl = tk.Label(row, text="-", bg=retro.BLACK, fg=retro.GREEN, font=retro.F["c_num"], anchor="e", padx=6)
+            lbl.pack(side="right", fill="x", expand=True)
+            self.money[key] = lbl
+        self.more_lbl = retro.label(right, "", font="c_part", fg=retro.GREY_TEXT)
+        self.more_lbl.pack(side="bottom", pady=6)
+        left = retro.panel(cart, relief="sunken", bg=retro.WHITE)
+        left.pack(side="left", fill="both", expand=True)
+        head = tk.Frame(left, bg=retro.PANEL)
+        head.pack(fill="x")
+        tk.Label(head, text="금액", bg=retro.PANEL, font=retro.F["c_part"], anchor="e", width=12).pack(side="right", padx=8)
+        tk.Label(head, text="수량", bg=retro.PANEL, font=retro.F["c_part"], anchor="e", width=5).pack(side="right")
+        tk.Label(head, text="상품", bg=retro.PANEL, font=retro.F["c_part"], anchor="w").pack(side="left", padx=8)
+        self.rows = tk.Frame(left, bg=retro.WHITE)
+        self.rows.pack(fill="both", expand=True)
+        self.pages["cart"] = cart
+
+        # idle page: welcome + menu board
+        idle = retro.panel(mid, relief="sunken", bg="#FFF8E0")
+        idle.grid(row=0, column=0, sticky="nsew")
+        self.welcome = tk.Label(idle, text="어서 오세요!", bg="#FFF8E0", fg=retro.NAVY, font=retro.F["c_big"])
+        self.welcome.pack(pady=(12, 4))
+        self.menu_box = tk.Frame(idle, bg="#FFF8E0")
+        self.menu_box.pack(fill="both", expand=True, padx=20, pady=6)
+        self.pages["idle"] = idle
+
+        # thank-you page
+        done = tk.Frame(mid, bg=DONE_BG, relief="sunken", bd=3)
+        done.grid(row=0, column=0, sticky="nsew")
+        tk.Label(done, text="감사합니다!", bg=DONE_BG, fg=retro.WHITE, font=retro.F["c_big"]).pack(pady=(30, 4))
+        tk.Label(done, text="맛있게 드세요 :)", bg=DONE_BG, fg="#C8FFC8", font=retro.F["c_mid"]).pack()
+        self.done_total = tk.Label(done, text="", bg=DONE_BG, fg=retro.GREEN, font=retro.F["c_huge"])
+        self.done_total.pack(pady=(20, 0))
+        self.done_change = tk.Label(done, text="", bg=DONE_BG, fg=retro.AMBER, font=retro.F["c_big"])
+        self.done_change.pack(pady=4)
+        self.pages["done"] = done
+
+        w.bind("<F11>", lambda e: self.toggle_full())
+        w.bind("<Escape>", lambda e: self._leave_full())
+        self.show_page("idle")
+
+    def show_page(self, name):
+        if self._mode != name:
+            self._mode = name
+            self.pages[name].tkraise()
+
+    # ------------------------------------------------------------- updates
+    def _poll(self):
+        if self.closed:
+            return
+        try:
+            got = self.link.latest()
+            if got is not None and got[0] != self._last_seq:
+                self._last_seq = got[0]
+                self.apply(got[1])
+            self._update_status()
+            self._update_mode()
+        finally:
+            self.win.after(POLL_MS, self._poll)
+
+    def _update_status(self):
+        if self.link.connected():
+            text, fg = "● 계산대와 연결됨", retro.GREEN
+        else:
+            code = self.link.code or "아무 번호"
+            text, fg = f"○ 계산대를 찾는 중… (연결 번호 {code})", retro.AMBER
+        if self.status_lbl.cget("text") != text:
+            self.status_lbl.configure(text=text, fg=fg)
+
+    def apply(self, state: dict) -> None:
+        """Show a new screen state (only redraws what changed)."""
+        js = json.dumps(state, sort_keys=True, ensure_ascii=False)
+        if js == self._last_json:
+            return
+        self._last_json = js
+        old_menu = self.state.get("menu")
+        old_shop = self.state.get("shop")
+        self.state = state
+        shop = str(state.get("shop") or "")
+        if shop != old_shop:
+            self.shop_lbl.configure(text=shop)
+            self.welcome.configure(text=f"어서 오세요! {shop}" if shop else "어서 오세요!")
+        if state.get("menu") != old_menu:
+            self._render_menu(state.get("menu") or [])
+            if not self._ads:
+                self._show_text_ad()
+        done = state.get("done")
+        if isinstance(done, dict) and done.get("no") != self._done_no:
+            self._done_no = done.get("no")
+            self._done_at = time.monotonic()
+            self.done_total.configure(text=f"{int(done.get('total') or 0):,}원")
+            ch = done.get("change")
+            self.done_change.configure(text=f"거스름돈 {int(ch):,}원" if ch else "")
+        self._render_cart(state)
+        self._update_mode()
+
+    def _update_mode(self):
+        lines = self.state.get("lines") or []
+        if lines:
+            self.show_page("cart")
+        elif self._done_no is not None and time.monotonic() - self._done_at < DONE_SECS:
+            self.show_page("done")
+        else:
+            self.show_page("idle")
+
+    def _render_cart(self, state):
+        for w in self.rows.winfo_children():
+            w.destroy()
+        lines = state.get("lines") or []
+        for i, ln in enumerate(lines):
+            try:
+                name, qty, amount, parts = ln[0], int(ln[1]), int(ln[2]), ln[3] if len(ln) > 3 else []
+            except (TypeError, ValueError, IndexError):
+                continue
+            bg = retro.WHITE if i % 2 == 0 else retro.STRIPE
+            row = tk.Frame(self.rows, bg=bg)
+            row.pack(fill="x")
+            tk.Label(row, text=f"{amount:,}원", bg=bg, font=retro.F["c_num"], anchor="e", width=10).pack(side="right", padx=8)
+            tk.Label(row, text=f"×{qty}", bg=bg, font=retro.F["c_num"], anchor="e", width=4).pack(side="right")
+            tk.Label(row, text=str(name), bg=bg, font=retro.F["c_row"], anchor="w").pack(side="left", padx=8, pady=3)
+            if parts:
+                tk.Label(self.rows, text="    └ " + " + ".join(map(str, parts)), bg=bg, fg="#505050",
+                         font=retro.F["c_part"], anchor="w").pack(fill="x")
+        total = int(state.get("total") or 0)
+        self.total_lbl.configure(text=f"{total:,}원")
+        self.money["pay"].configure(text=str(state.get("pay") or "-"))
+        rec, ch = state.get("received"), state.get("change")
+        self.money["received"].configure(text=f"{int(rec):,}원" if rec is not None else "-")
+        self.money["change"].configure(text=f"{int(ch):,}원" if ch is not None else "-")
+        more = int(state.get("more") or 0)
+        self.more_lbl.configure(text=f"(위에 {more}줄 더 있어요)" if more else "")
+
+    def _render_menu(self, menu):
+        for w in self.menu_box.winfo_children():
+            w.destroy()
+        singles = [m for m in menu if not (len(m) > 2 and m[2])]
+        sets = [m for m in menu if len(m) > 2 and m[2]]
+        col = 0
+        for title, items in (("단품", singles), ("세트 (음료 하나 고르기)", sets)):
+            if not items:
+                continue
+            box = tk.Frame(self.menu_box, bg="#FFF8E0")
+            box.grid(row=0, column=col, sticky="nw", padx=24)
+            col += 1
+            tk.Label(box, text=title, bg="#FFF8E0", fg="#A03000", font=retro.F["c_mid"]).pack(anchor="w", pady=(0, 6))
+            for m in items[:10]:
+                r = tk.Frame(box, bg="#FFF8E0")
+                r.pack(fill="x", pady=2)
+                tk.Label(r, text=str(m[0]), bg="#FFF8E0", font=retro.F["c_row"], anchor="w", width=12).pack(side="left")
+                tk.Label(r, text=f"{int(m[1]):,}원", bg="#FFF8E0", font=retro.F["c_num"], anchor="e").pack(side="left", padx=8)
+        for c in range(col):
+            self.menu_box.columnconfigure(c, weight=1)
+
+    # ----------------------------------------------------------------- ads
+    def reload_ads(self):
+        self._ads = list_ads(self.ads_folder)
+        self._ad_i = -1
+        self._ad_cache.clear()
+        if not self._ads:
+            self._show_text_ad()
+
+    def _show_text_ad(self):
+        sets = [m for m in (self.state.get("menu") or []) if len(m) > 2 and m[2]]
+        if sets:
+            text = "세트 메뉴\n" + "   ·   ".join(f"{m[0]} {int(m[1]):,}원" for m in sets[:3])
+        else:
+            text = str(self.state.get("shop") or "맛있게 드세요!")
+        self._ad_img = None
+        self.ad_lbl.configure(image="", text=text, bg="#B0306A", fg=retro.WHITE)
+        self.ad_box.configure(bg="#B0306A")
+
+    def _on_ad_resize(self, event):
+        size = (max(50, event.width - 10), max(50, event.height - 10))
+        if abs(size[0] - self._ad_size[0]) > 20 or abs(size[1] - self._ad_size[1]) > 20:
+            self._ad_size = size
+            self._ad_cache.clear()
+            self.ad_lbl.configure(wraplength=size[0] - 20)
+
+    def _next_ad(self):
+        if self.closed:
+            return
+        try:
+            if self._ads and self._ad_size[0] > 0:
+                self._ad_i = (self._ad_i + 1) % len(self._ads)
+                path = self._ads[self._ad_i]
+                key = (path, *self._ad_size)
+                if key in self._ad_cache:
+                    self._show_photo(self._ad_cache[key])
+                else:
+                    self.loader.request(path, *self._ad_size)
+                    self._wait_ad(key, time.monotonic())
+                    return
+        except tk.TclError:
+            return
+        self.win.after(AD_EVERY_MS, self._next_ad)
+
+    def _wait_ad(self, key, started):
+        """Pick up a photo the loader finished (main thread)."""
+        if self.closed:
+            return
+        try:
+            while True:
+                path, w, h, im = self.loader.results.get_nowait()
+                if im is None:
+                    continue
+                from PIL import ImageTk
+                photo = ImageTk.PhotoImage(im)
+                self._ad_cache[(path, w, h)] = photo
+                if len(self._ad_cache) > 8:
+                    self._ad_cache.pop(next(iter(self._ad_cache)))
+        except queue.Empty:
+            pass
+        if key in self._ad_cache:
+            self._show_photo(self._ad_cache[key])
+        elif time.monotonic() - started < 10:
+            self.win.after(POLL_MS, lambda: self._wait_ad(key, started))
+            return
+        self.win.after(AD_EVERY_MS, self._next_ad)
+
+    def _show_photo(self, photo):
+        self._ad_img = photo
+        self.ad_lbl.configure(image=photo, text="", bg=AD_BG)
+        self.ad_box.configure(bg=AD_BG)
+
+    def add_ads(self):
+        from tkinter import filedialog
+        files = filedialog.askopenfilenames(parent=self.win, title="광고 사진 고르기 (여러 장 골라도 돼요)",
+                                            filetypes=[("사진", " ".join("*" + e for e in AD_EXT))])
+        n = 0
+        for f in files or ():
+            try:
+                shutil.copy2(f, os.path.join(self.ads_folder, os.path.basename(f)))
+                n += 1
+            except OSError:
+                log.warning("ad copy failed: %s", os.path.basename(f))
+        if n:
+            self.reload_ads()
+            self.status_lbl.configure(text=f"사진 {n}장을 넣었어요!")
+
+    # -------------------------------------------------------------- window
+    def toggle_full(self):
+        top = self.win.winfo_toplevel()
+        try:
+            top.attributes("-fullscreen", not bool(top.attributes("-fullscreen")))
+        except tk.TclError:
+            pass
+
+    def _leave_full(self):
+        try:
+            self.win.winfo_toplevel().attributes("-fullscreen", False)
+        except tk.TclError:
+            pass
+
+    def quit(self):
+        self.close()
+        if self.on_quit:
+            self.on_quit()
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        self.loader.stop()
+        self.link.stop()
+
+
+class CustomerSetup(tk.Frame):
+    """Ask for the link number (and, rarely, the cashier laptop's address)."""
+
+    def __init__(self, root, on_start, on_back=None):
+        super().__init__(root, bg=retro.BG)
+        self.on_start = on_start
+        self.pack(fill="both", expand=True)
+        cfg = load_settings()
+        box = retro.panel(self, bd=3)
+        box.place(relx=0.5, rely=0.45, anchor="center")
+        tk.Label(box, text=" 손님 화면 준비", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["bold"],
+                 anchor="w").pack(fill="x")
+        inner = tk.Frame(box, bg=retro.PANEL)
+        inner.pack(padx=30, pady=16)
+        retro.label(inner, "손님 화면", font="big").pack()
+        retro.label(inner, "계산대 노트북과 같은 와이파이(또는 핫스팟)에 연결해 주세요.\n"
+                           "계산대 [F5 설정 → 손님 화면]에 나온 연결 번호를 넣어 주세요.",
+                    justify="center").pack(pady=(6, 8))
+        form = tk.Frame(inner, bg=retro.PANEL)
+        form.pack()
+        self.code = tk.StringVar(value=cfg.get("code", ""))
+        self.peer = tk.StringVar(value=cfg.get("peer", ""))
+        retro.label(form, "연결 번호 (4자리)", font="bold").grid(row=0, column=0, sticky="e", padx=4, pady=3)
+        e = retro.entry(form, width=8, var=self.code, font="num_bold", justify="center")
+        e.grid(row=0, column=1, sticky="w", pady=3)
+        retro.label(form, "계산대 주소 (모르면 비워 두기)", font="small").grid(row=1, column=0, sticky="e", padx=4, pady=3)
+        retro.entry(form, width=16, var=self.peer).grid(row=1, column=1, sticky="w", pady=3)
+        self.msg = retro.label(inner, "", font="bold", fg=retro.ERROR_FG)
+        self.msg.pack(pady=2)
+        row = tk.Frame(inner, bg=retro.PANEL)
+        row.pack(pady=(4, 0))
+        retro.button(row, "손님 화면 시작", self.submit, bg="#FFD24D", font="button", padx=16).pack(side="left", padx=4)
+        if on_back:
+            retro.button(row, "뒤로", lambda: (self.destroy(), on_back())).pack(side="left", padx=4)
+        retro.label(inner, "'방화벽' 창이 뜨면 [허용]을 눌러 주세요.", font="small",
+                    fg=retro.GREY_TEXT).pack(pady=(8, 0))
+        e.bind("<Return>", lambda ev: self.submit())
+        e.focus_set()
+
+    def submit(self):
+        code = link_mod.clean_code(self.code.get())
+        if self.code.get().strip() and len(code) != 4:
+            self.msg.configure(text="연결 번호는 숫자 4자리예요. (모르면 비워 두기)")
+            return
+        peer = self.peer.get().replace(" ", "")
+        if peer:
+            bits = peer.split(".")
+            if len(bits) != 4 or not all(b.isdigit() and 0 <= int(b) <= 255 for b in bits):
+                self.msg.configure(text="주소는 예: 192.168.137.1 처럼 넣어 주세요.")
+                return
+        save_settings(code=code, peer=peer)
+        self.destroy()
+        self.on_start(code, [peer] if peer else [])
+
+
+def start(root, on_back=None):
+    """Setup page, then the customer screen in the same window."""
+    def go(code, peers):
+        lk = link_mod.DisplayLink(code, peers, listen_port=link_mod.DISPLAY_PORT, send_port=link_mod.CASHIER_PORT)
+        if not lk.start():
+            from . import dialogs
+            dialogs.error("손님 화면을 준비하지 못했어요. 프로그램이 두 번 켜져 있는지 확인해 주세요.", root)
+            root.destroy()
+            return
+        root.title("손님 화면 - 매출 전표기")
+        screen = CustomerScreen(root, lk, on_quit=root.destroy)
+        root.protocol("WM_DELETE_WINDOW", screen.quit)
+        root._customer_screen = screen
+    CustomerSetup(root, go, on_back)

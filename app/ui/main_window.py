@@ -65,6 +65,8 @@ class App:
         self._status_token = 0
         self._last_backup_slip = self._max_slip_id()
         self.closing = False
+        self.link = None            # customer screen on another laptop (app/link.py)
+        self.link_error = ""
 
         root.title("매출 전표기")
         root.configure(bg=retro.BG)
@@ -72,6 +74,8 @@ class App:
         self._build()
         self.worker.start_polling()
         self._tick_clock()
+        self.restart_link()
+        self._tick_link()
         root.after(AUTO_BACKUP_MS, self._periodic_backup)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
 
@@ -98,6 +102,10 @@ class App:
         self.clock = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["num_bold"])
         self.clock.pack(side="left")
         tk.Label(bar, text="관리자", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["status"]).pack(side="right", padx=10)
+        self.link_label = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"],
+                                   cursor="hand2")
+        self.link_label.pack(side="right", padx=4)
+        self.link_label.bind("<Button-1>", lambda e: self.show_tab("settings"))
         self.status_label = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["status"])
         self.status_label.pack(side="right", padx=10)
 
@@ -175,6 +183,55 @@ class App:
             self.tabs["sell"].checkout()
         else:
             self.show_tab("sell")
+
+    # ------------------------------------------------------ customer screen
+    def link_code(self) -> str:
+        from .. import link
+        code = link.clean_code(models.get_setting(self.conn, "link_code"))
+        if len(code) != 4:
+            code = link.new_code()
+            models.set_setting(self.conn, "link_code", code)
+        return code
+
+    def restart_link(self):
+        """Start/stop sending the cart to the customer screen (settings: link_on)."""
+        from .. import link
+        if self.link is not None:
+            self.link.stop()
+            self.link = None
+        self.link_error = ""
+        if models.get_setting(self.conn, "link_on", "0") == "1":
+            peers = (models.get_setting(self.conn, "link_peer") or "").replace(" ", "").split(",")
+            lk = link.CashierLink(self.link_code(), [p for p in peers if p],
+                                  listen_port=link.CASHIER_PORT, send_port=link.DISPLAY_PORT)
+            if lk.start():
+                self.link = lk
+                self.tabs["sell"].push_display()
+            else:
+                self.link_error = lk.error
+        self.update_link_label()
+
+    def push_display(self, state: dict):
+        if self.link is not None:
+            self.link.update(state)
+
+    def link_displays(self):
+        return self.link.displays() if self.link is not None else []
+
+    def update_link_label(self):
+        if self.link is None:
+            text, fg = ("손님 화면 ✖ 준비 실패", retro.RED) if self.link_error else ("", retro.AMBER)
+        elif self.link_displays():
+            text, fg = f"손님 화면 ● 연결됨 ({self.link.code})", retro.GREEN
+        else:
+            text, fg = f"손님 화면 ○ 기다리는 중 ({self.link.code})", retro.AMBER
+        if self.link_label.cget("text") != text:
+            self.link_label.configure(text=text, fg=fg)
+
+    def _tick_link(self):
+        if not self.closing:
+            self.update_link_label()
+            self.root.after(2000, self._tick_link)
 
     # -------------------------------------------------------------- status
     def set_status(self, msg: str) -> int:
@@ -263,6 +320,9 @@ class App:
             self.conn.close()
         except Exception:
             pass
+        if self.link is not None:
+            self.link.stop()
+            self.link = None
         if self.watchdog:
             self.watchdog.stop()
         self.root.destroy()

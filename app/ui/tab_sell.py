@@ -10,6 +10,7 @@ from .main_window import Tab
 BTN_W = 140   # target button cell width (px)
 BTN_H = 66    # button cell height (px)
 QUICK_CASH = (1000, 5000, 10000, 50000)
+GROUP = -1    # the one "세트" button that holds every set (settings: group_sets)
 
 
 def _is_root_event(app, event) -> bool:
@@ -134,13 +135,27 @@ class SellTab(Tab):
         for _, _, b, _ in self.buttons:
             b.destroy()
         self.buttons = []
-        for p in models.quick_products(self.conn):
-            text = ("[세트] " if p["is_set"] else "") + p["name"] + f"\n{p['price']:,}원"
-            color = retro.category_color(p["category"])
+        quick = list(models.quick_products(self.conn))
+        sets = [p for p in quick if p["is_set"]]
+        group = len(sets) >= 2 and models.get_setting(self.conn, "group_sets", "1") == "1"
+        self.group_sets = sets if group else []
+        for p in quick:
+            if group and p["is_set"]:
+                if p["id"] != sets[0]["id"]:
+                    continue        # every set lives in the one 세트 button
+                lo, hi = min(x["price"] for x in sets), max(x["price"] for x in sets)
+                price = f"{lo:,}원" if lo == hi else f"{lo:,}~{hi:,}원"
+                pid, cat, text = GROUP, models.SET_CATEGORY, f"세트 메뉴\n{price}"
+            else:
+                pid, cat = p["id"], p["category"]
+                text = ("[세트] " if p["is_set"] else "") + p["name"] + f"\n{p['price']:,}원"
+            color = retro.category_color(cat)
             b = tk.Button(self.grid, text=text, bg=color, activebackground=retro.darker(color),
                           relief="raised", bd=3, font=retro.F["button"], wraplength=BTN_W - 16)
-            b.configure(command=lambda pid=p["id"], b=b: self.add(pid, b))
-            self.buttons.append((p["id"], p["category"], b, text))
+            b.configure(command=lambda pid=pid, b=b: self.add(pid, b))
+            self.buttons.append((pid, cat, b, text))
+        self._menu = [[p["name"], p["price"], p["is_set"]] for p in quick][:20]
+        self._shop = models.shop_name(self.conn)
         self._build_catbar()
         self._cols = 0
         self.layout()
@@ -220,6 +235,18 @@ class SellTab(Tab):
     def add(self, pid, button=None):
         """One click = add 1. A set with menus to pick (e.g. drink) first opens
         a small window under its button."""
+        if pid == GROUP:
+            picked = self.pick_set_group(button)
+            if picked is None:
+                return
+            pid, choices = picked
+            try:
+                idx = self.cart.add(pid, choices=choices or None)
+            except models.UserError as e:
+                dialogs.warn(str(e), self.app.root)
+                return
+            self.render_cart(select=idx)
+            return
         choices = None
         p = models.get_product(self.conn, pid)
         if p is not None and p["is_set"] and models.set_has_choice(self.conn, pid):
@@ -244,6 +271,33 @@ class SellTab(Tab):
             slots.append((s["qty"], opts))
         return dialogs.choose_set_menu(self.app.root, f"[세트] {p['name']}  {p['price']:,}원", slots,
                                        below=button)
+
+    def pick_set_group(self, button=None):
+        """The 세트 button: pick the set, then its drink, with the number keys the
+        items already have on screen. Returns (set_id, choices) or None."""
+        sets = []
+        for p in self.group_sets:
+            slots, labels, main = [], {}, None
+            for i, s in enumerate(models.get_set_slots(self.conn, p["id"])):
+                opts = [(o["product_id"], o["name"], o["price"]) for o in s["options"] if o["active"]]
+                if not opts:
+                    break           # cannot be sold right now
+                if len(opts) == 1 and main is None:
+                    main = opts[0][0]
+                if len(opts) > 1 and all(o["category"] == "음료" for o in s["options"] if o["active"]):
+                    labels[i] = "음료 고르기"
+                slots.append((s["qty"], opts))
+            else:
+                if slots:
+                    sets.append({"id": p["id"], "name": p["name"], "price": p["price"], "main": main,
+                                 "slots": slots, "labels": labels})
+        if not sets:
+            dialogs.warn("지금 팔 수 있는 세트가 없어요.", self.app.root)
+            return None
+        # the numbers the items show on screen right now (1. 에그마요, 3. 망고주스 ...)
+        shown = getattr(self, "_shown", [])[:9]
+        keys = {pid: i + 1 for i, (pid, *_rest) in enumerate(shown) if pid != GROUP}
+        return dialogs.choose_set_group(self.app.root, sets, keys, below=button)
 
     def selected_index(self):
         sel = self.tv.selection()
@@ -335,6 +389,33 @@ class SellTab(Tab):
         self.received.set(f"{self.cart.total:,}")
 
     def update_totals(self):
+        try:
+            self._update_totals()
+        finally:
+            self.push_display()
+
+    def display_state(self, done=None) -> dict:
+        """What the customer screen shows (plain data, sent over the network)."""
+        total = self.cart.total
+        received = change = None
+        if self.pay.get() == "현금" and self.received.get().strip():
+            change = cart_mod.calc_change(total, self.received.get())
+            if change is not None:
+                received = total + change
+        return {
+            "shop": getattr(self, "_shop", None) or models.shop_name(self.conn),
+            "lines": [[("[세트] " if ln.is_set else "") + ln.name, ln.qty, ln.amount,
+                       [n for n, _ in ln.parts][:4] if ln.is_set else []]
+                      for ln in self.cart.lines],
+            "total": total, "pay": self.pay.get(), "received": received, "change": change,
+            "menu": getattr(self, "_menu", []), "done": done,
+        }
+
+    def push_display(self, done=None):
+        if getattr(self.app, "link", None) is not None:
+            self.app.push_display(self.display_state(done))
+
+    def _update_totals(self):
         total = self.cart.total
         self.total_lbl.configure(text=retro.won(total))
         cash = self.pay.get() == "현금"
@@ -374,6 +455,7 @@ class SellTab(Tab):
         self.pay.set("현금")
         self.render_cart()
         self.app.mark_changed("slips")
+        self.push_display(done={"no": slip_no, "total": total, "change": change})
         msg = f"판매 완료! 전표번호 {slip_no}\n합계 {retro.won(total)}"
         if change is not None:
             msg += f"\n거스름돈 {retro.won(change)}"

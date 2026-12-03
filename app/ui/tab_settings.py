@@ -12,8 +12,14 @@ from .main_window import Tab
 
 class SettingsTab(Tab):
     def build(self):
-        wrap = tk.Frame(self.frame, bg=retro.BG)
-        wrap.pack(fill="both", expand=True, padx=8, pady=6)
+        outer = tk.Frame(self.frame, bg=retro.BG)
+        outer.pack(fill="both", expand=True, padx=8, pady=6)
+        wrap = tk.Frame(outer, bg=retro.BG)
+        wrap.pack(side="left", fill="both", expand=True, padx=(0, 4))
+        side = tk.Frame(outer, bg=retro.BG)
+        side.pack(side="left", fill="both", expand=True, padx=(4, 0))
+        self._build_link(side)
+        self._build_menu(side)
 
         # shop name
         box = retro.panel(wrap)
@@ -54,7 +60,127 @@ class SettingsTab(Tab):
                     font="small", justify="left").pack(anchor="w", padx=8, pady=(0, 8))
         self._snapshot = ""
 
+    # ------------------------------------------------- customer screen (link)
+    def _build_link(self, parent):
+        box = retro.panel(parent)
+        box.pack(fill="x", pady=4)
+        retro.label(box, "손님 화면 (다른 노트북)", font="title").pack(anchor="w", padx=8, pady=(6, 2))
+        retro.label(box, "같은 와이파이(또는 핫스팟)에 있는 다른 노트북에 손님이 보는 화면을\n"
+                         "띄워요. 인터넷이나 서버는 필요 없어요.", font="small", justify="left").pack(anchor="w", padx=8)
+        self.link_on = tk.IntVar()
+        tk.Checkbutton(box, text="손님 화면으로 보내기 켜기", variable=self.link_on, command=self.toggle_link,
+                       bg=retro.PANEL, activebackground=retro.PANEL, font=retro.F["bold"]).pack(anchor="w", padx=6, pady=(4, 0))
+        row = tk.Frame(box, bg=retro.PANEL)
+        row.pack(fill="x", padx=8, pady=4)
+        retro.label(row, "연결 번호", font="bold").pack(side="left")
+        self.code_lbl = tk.Label(row, text="----", bg=retro.BLACK, fg=retro.GREEN, font=retro.F["change"],
+                                 relief="sunken", bd=3, padx=10)
+        self.code_lbl.pack(side="left", padx=6)
+        retro.button(row, "번호 바꾸기", self.new_code, font="small").pack(side="left", padx=2)
+        row = tk.Frame(box, bg=retro.PANEL)
+        row.pack(fill="x", padx=8, pady=2)
+        retro.label(row, "손님 노트북 주소 (보통 비워 두기)", font="small").pack(side="left")
+        self.peer = tk.StringVar()
+        retro.entry(row, width=16, var=self.peer).pack(side="left", padx=4)
+        retro.button(row, "저장", self.save_peer, font="small").pack(side="left")
+        self.link_info = retro.label(box, "", font="bold", justify="left")
+        self.link_info.pack(anchor="w", padx=8, pady=(2, 2))
+        retro.label(box, "손님 노트북: 프로그램을 켜고 [손님 화면으로 쓰기]를 누른 뒤\n"
+                         "위 연결 번호를 넣어요. '방화벽' 창이 뜨면 [허용]을 눌러요.",
+                    font="small", justify="left", fg=retro.GREY_TEXT).pack(anchor="w", padx=8, pady=(0, 8))
+
+    def toggle_link(self):
+        models.set_setting(self.conn, "link_on", "1" if self.link_on.get() else "0")
+        self.app.restart_link()
+        self.update_link_info()
+
+    def new_code(self):
+        from .. import link
+        if not dialogs.yesno("연결 번호를 바꾸면 손님 노트북에도 새 번호를 넣어야 해요.\n바꿀까요?", self.app.root):
+            return
+        models.set_setting(self.conn, "link_code", link.new_code())
+        self.app.restart_link()
+        self.update_link_info()
+
+    def save_peer(self):
+        text = self.peer.get().replace(" ", "")
+        for part in filter(None, text.split(",")):
+            bits = part.split(".")
+            if len(bits) != 4 or not all(b.isdigit() and 0 <= int(b) <= 255 for b in bits):
+                dialogs.warn("주소는 숫자 4개를 점으로 이어서 넣어 주세요. (예: 192.168.137.25)\n"
+                             "모르면 비워 두면 돼요.", self.app.root)
+                return
+        models.set_setting(self.conn, "link_peer", text)
+        self.app.restart_link()
+        self.update_link_info()
+        self.app.flash_status("주소를 저장했어요.")
+
+    def update_link_info(self):
+        from .. import link
+        self.code_lbl.configure(text=self.app.link_code())
+        if self.app.link is None:
+            text = self.app.link_error or "꺼져 있어요."
+        else:
+            seen = self.app.link_displays()
+            if seen:
+                text = "● 연결됨: " + ", ".join(name or ip for ip, name in seen)
+            else:
+                ips = ", ".join(link.local_ipv4()) or "없음 (와이파이를 켜 주세요)"
+                text = f"○ 손님 화면을 기다리는 중…\n이 노트북 주소: {ips}"
+        self.link_info.configure(text=text)
+
+    def on_show(self):
+        super().on_show()
+        self.update_link_info()
+        if not getattr(self, "_ticking", False):
+            self._ticking = True
+            self.app.root.after(2000, self._link_info_tick)
+
+    def _link_info_tick(self):
+        if self.app.current == "settings" and not self.app.closing:
+            try:
+                self.update_link_info()
+            finally:
+                self.app.root.after(2000, self._link_info_tick)
+        else:
+            self._ticking = False
+
+    # ---------------------------------------------------------- ready menu
+    def _build_menu(self, parent):
+        box = retro.panel(parent)
+        box.pack(fill="x", pady=4)
+        retro.label(box, "메뉴 한 번에 넣기", font="title").pack(anchor="w", padx=8, pady=(6, 2))
+        retro.label(box, "축제 메뉴: 에그마요 2,500 · 햄치즈 2,000 · 망고주스 1,500 · 쿨피스 1,500\n"
+                         "세트: 에그마요+음료 3,500 · 햄치즈+음료 3,000 (음료는 망고주스/쿨피스 중 고르기)",
+                    font="small", justify="left").pack(anchor="w", padx=8)
+        retro.button(box, "축제 메뉴 넣기", self.add_festival, bg="#CFF2C2").pack(anchor="w", padx=8, pady=4)
+        self.group_sets = tk.IntVar()
+        tk.Checkbutton(box, text="세트를 버튼 하나로 묶기 (세트 → 메뉴 → 음료 순서로 고르기)",
+                       variable=self.group_sets, command=self.toggle_group, bg=retro.PANEL,
+                       activebackground=retro.PANEL, font=retro.F["normal"]).pack(anchor="w", padx=6, pady=(0, 8))
+
+    def add_festival(self):
+        from .. import presets
+        if not dialogs.yesno("축제 메뉴(상품 4개, 세트 2개)를 넣을까요?\n이미 같은 이름이 있는 상품은 그대로 둬요.",
+                             self.app.root):
+            return
+        res = presets.apply_festival_menu(self.conn)
+        self.group_sets.set(1)
+        self.app.mark_changed("products")
+        msg = f"축제 메뉴 {res['added']}개를 넣었어요!"
+        if res["skipped"]:
+            msg += "\n이미 있어서 그대로 둔 것: " + ", ".join(res["skipped"])
+        dialogs.info(msg, self.app.root)
+
+    def toggle_group(self):
+        models.set_setting(self.conn, "group_sets", "1" if self.group_sets.get() else "0")
+        self.app.mark_changed("products")
+
     def reload(self):
+        self.link_on.set(1 if models.get_setting(self.conn, "link_on", "0") == "1" else 0)
+        self.peer.set(models.get_setting(self.conn, "link_peer") or "")
+        self.group_sets.set(1 if models.get_setting(self.conn, "group_sets", "1") == "1" else 0)
+        self.update_link_info()
         self.shop.set(models.shop_name(self.conn))
         self._snapshot = self.shop.get()
         files = db.list_backups()

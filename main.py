@@ -4,6 +4,7 @@
     SalesSlip.exe --data-dir DIR          use DIR instead of data/ next to the exe
     SalesSlip.exe --selftest --data-dir DIR    no window: sell, export, check; exit 0/1
     SalesSlip.exe --screenshot --data-dir DIR --out OUT   demo data, one PNG per screen
+    SalesSlip.exe --customer                  start as the customer screen (2nd laptop)
 
 Heavy libraries (openpyxl, reportlab, hwpx) are imported lazily inside the
 export/import functions so the password window appears quickly.
@@ -19,12 +20,13 @@ def parse_args(argv=None):
     p.add_argument("--data-dir", default=None)
     p.add_argument("--selftest", action="store_true")
     p.add_argument("--screenshot", action="store_true")
+    p.add_argument("--customer", action="store_true", help="start as the customer screen")
     p.add_argument("--out", default="screenshots")
     p.add_argument("--shots", default="all", help="comma separated shot names (screenshot mode)")
     return p.parse_args(argv)
 
 
-def run_app() -> int:
+def run_app(customer_mode: bool = False) -> int:
     import tkinter as tk
     from app import db, guard
     from app.ui import dialogs, retro
@@ -48,11 +50,24 @@ def run_app() -> int:
         return 1
 
     def start():
+        from app import presets
+        if not presets.has_products(conn):      # first run: the festival menu is ready to sell
+            try:
+                presets.apply_festival_menu(conn)
+            except Exception:
+                guard.log.exception("festival menu not added")
         app = App(root, conn, watchdog)
         app.worker.extra_pollers.append(lambda: guard.drain_messages(lambda m: dialogs.error(m, root)))
         root.after(200, app.tabs["sell"].offer_recovery)
 
-    LoginFrame(root, conn, start)
+    def customer():
+        from app.ui import customer as customer_mod
+        customer_mod.start(root, on_back=lambda: LoginFrame(root, conn, start, customer))
+
+    if customer_mode:
+        customer()
+    else:
+        LoginFrame(root, conn, start, customer)
     root.mainloop()
     return 0
 
@@ -67,7 +82,7 @@ def main(argv=None) -> int:
     if args.screenshot:
         from app.ui import shots
         return shots.run(args.out, None if args.shots == "all" else args.shots.split(","))
-    return run_app()
+    return run_app(customer_mode=args.customer)
 
 
 if __name__ == "__main__":

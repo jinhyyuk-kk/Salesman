@@ -1,0 +1,355 @@
+"""Festival menu (지혜's 22), the one 세트 button with number keys, and the
+customer screen on a second laptop (network link + screen)."""
+import time
+
+import pytest
+
+from conftest import new_tk_root  # noqa: E402
+
+from app import cart as cart_mod, db, link, models as m, presets
+
+
+# ------------------------------------------------------------ the menu ---
+
+def _names(conn):
+    return {r["name"]: r for r in conn.execute("SELECT * FROM products")}
+
+
+def test_festival_menu_matches_the_board(conn):
+    res = presets.apply_festival_menu(conn)
+    assert res == {"added": 6, "skipped": []}
+    p = _names(conn)
+    assert [(n, p[n]["price"]) for n in ("에그마요", "햄치즈", "망고주스", "쿨피스")] == \
+        [("에그마요", 2500), ("햄치즈", 2000), ("망고주스", 1500), ("쿨피스", 1500)]
+    assert p["에그마요 세트"]["price"] == 3500 and p["햄치즈 세트"]["price"] == 3000
+    for set_name, main in (("에그마요 세트", "에그마요"), ("햄치즈 세트", "햄치즈")):
+        slots = m.get_set_slots(conn, p[set_name]["id"])
+        assert [[o["name"] for o in s["options"]] for s in slots] == [[main], ["망고주스", "쿨피스"]]
+    # quick-button order = number keys 1..4, then the sets (one 세트 button = 5)
+    assert [r["name"] for r in m.quick_products(conn)] == \
+        ["에그마요", "햄치즈", "망고주스", "쿨피스", "에그마요 세트", "햄치즈 세트"]
+    assert m.shop_name(conn) == "지혜's 22" and m.get_setting(conn, "group_sets") == "1"
+    # running it again adds nothing and keeps what is there
+    m.update_product(conn, p["쿨피스"]["id"], "쿨피스", 1700, "음료")
+    res = presets.apply_festival_menu(conn)
+    assert res["added"] == 0 and len(res["skipped"]) == 6
+    assert _names(conn)["쿨피스"]["price"] == 1700
+
+
+def test_festival_set_sale_records_the_drink(conn):
+    presets.apply_festival_menu(conn)
+    p = _names(conn)
+    k = cart_mod.Cart(conn)
+    k.add(p["에그마요 세트"]["id"], choices=(p["에그마요"]["id"], p["쿨피스"]["id"]))
+    k.add(p["햄치즈 세트"]["id"], choices=(p["햄치즈"]["id"], p["망고주스"]["id"]))
+    assert k.total == 6500
+    slip_id, _, total = k.checkout("현금")
+    items = m.get_slip_items(conn, slip_id)
+    assert total == 6500
+    assert [[x["product_name"] for x in it["parts"]] for it in items] == [["에그마요", "쿨피스"], ["햄치즈", "망고주스"]]
+    for it in items:   # 3,500 split 2,500 : 1,500 -> 2,188 + 1,312 (exact sum)
+        assert sum(x["alloc_amount"] for x in it["parts"]) == it["amount"]
+
+
+def test_festival_menu_is_all_or_nothing(conn, monkeypatch):
+    real = m.create_set
+    monkeypatch.setattr(m, "create_set", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    with pytest.raises(RuntimeError):
+        presets.apply_festival_menu(conn)
+    monkeypatch.setattr(m, "create_set", real)
+    assert not presets.has_products(conn)
+
+
+def test_nested_transaction_joins_outer(conn):
+    with pytest.raises(ValueError):
+        with db.transaction(conn):
+            m.add_product(conn, "가", 100)          # has its own transaction inside
+            raise ValueError
+    assert m.get_product_by_name(conn, "가") is None
+
+
+def test_assign_keys():
+    from app.ui.dialogs import assign_keys
+    assert assign_keys(["egg", "ham"], {"egg": 1, "ham": 2}) == {"egg": 1, "ham": 2}
+    # drinks keep 3 / 4 even though the sets took 1 / 2
+    assert assign_keys(["mango", "cool"], {"mango": 3, "cool": 4}, taken={1, 2}) == {"mango": 3, "cool": 4}
+    # clash or unknown -> smallest free number
+    assert assign_keys(["a", "b", "c"], {"a": 1, "b": 1}, taken={2}) == {"a": 1, "b": 3, "c": 4}
+    assert len(assign_keys(list(range(12)), {})) == 9
+
+
+# ---------------------------------------------------------------- link ---
+
+def _pair(code_c="1234", code_d="1234", base=47700):
+    c = link.CashierLink(code_c, listen_port=base, send_port=base + 1, use_broadcast=False)
+    d = link.DisplayLink(code_d, ["127.0.0.1"], listen_port=base + 1, send_port=base, use_broadcast=False,
+                         name="손님PC")
+    assert c.start() and d.start()
+    return c, d
+
+
+def _until(cond, secs=5):
+    end = time.time() + secs
+    while not cond() and time.time() < end:
+        time.sleep(0.02)
+    return cond()
+
+
+def test_link_sends_cart_to_customer_screen():
+    c, d = _pair(base=47710)
+    try:
+        c.update({"total": 3500, "lines": [["[세트] 에그마요 세트", 1, 3500, ["에그마요", "망고주스"]]]})
+        assert _until(d.connected)
+        seq, state = d.latest()
+        assert state["total"] == 3500 and state["lines"][0][3] == ["에그마요", "망고주스"]
+        assert _until(lambda: c.displays() == [("127.0.0.1", "손님PC")])
+        c.update({"total": 0, "lines": []})
+        assert _until(lambda: d.latest()[0] > seq and d.latest()[1]["total"] == 0)
+    finally:
+        c.stop()
+        d.stop()
+
+
+def test_link_number_keeps_booths_apart():
+    c, d = _pair("1111", "2222", base=47720)
+    try:
+        c.update({"total": 1})
+        time.sleep(1.5)
+        assert d.latest() is None and c.displays() == []
+    finally:
+        c.stop()
+        d.stop()
+
+
+def test_link_packets():
+    assert link.decode(b"\xff\xfe") is None and link.decode(b'{"m":"x"}') is None
+    assert link.decode(link.encode("hello", "12", name="a"))["name"] == "a"
+    big = {"lines": [[f"상품{i}" * 30, 1, 1000, []] for i in range(200)], "total": 1}
+    fitted = link.fit_state(big)
+    assert len(link.encode("state", "1234", s=fitted)) <= link.MAX_PACKET
+    assert fitted["more"] + len(fitted["lines"]) == 200 and fitted["lines"][-1] == big["lines"][-1]
+    assert link.clean_code(" 12a34 5") == "1234"
+    # a second copy on the same port fails cleanly (no crash, Korean reason)
+    c = link.CashierLink("1", listen_port=47730, send_port=47731, use_broadcast=False)
+    c2 = link.CashierLink("1", listen_port=47730, send_port=47731, use_broadcast=False)
+    try:
+        assert c.start() and not c2.start() and "두 번" in c2.error
+    finally:
+        c.stop()
+
+
+# ------------------------------------------------------------------ UI ---
+
+tk = pytest.importorskip("tkinter")
+
+
+def pump(root, secs=0.3):
+    end = time.time() + secs
+    while time.time() < end:
+        root.update()
+        time.sleep(0.01)
+
+
+@pytest.fixture
+def fest(data_dir, monkeypatch):
+    from app import paths
+    from app.ui import dialogs, retro
+    root = new_tk_root()
+    calls = {"info": [], "warn": [], "group": []}
+    answers = {}
+    monkeypatch.setattr(dialogs, "info", lambda msg, parent=None: calls["info"].append(msg))
+    monkeypatch.setattr(dialogs, "warn", lambda msg, parent=None: calls["warn"].append(msg))
+    monkeypatch.setattr(dialogs, "yesno", lambda msg, parent=None: True)
+    real_group = dialogs.choose_set_group
+
+    def fake_group(parent, sets, quick_keys=None, below=None, **kw):
+        calls["group"].append((sets, quick_keys, below))
+        if "group" in answers:
+            return answers["group"]
+        return real_group(parent, sets, quick_keys, below, **kw)
+    monkeypatch.setattr(dialogs, "choose_set_group", fake_group)
+    monkeypatch.setattr(link, "CASHIER_PORT", 47740)
+    monkeypatch.setattr(link, "DISPLAY_PORT", 47741)
+    root.geometry("1024x768+0+0")
+    retro.init(root)
+    conn = db.connect(paths.db_path())
+    presets.apply_festival_menu(conn)
+    m.set_password(conn, "pass1234")
+    from app.ui.main_window import App
+    app = App(root, conn)
+    pump(root)
+    ids = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM products")}
+    yield app, ids, calls, answers
+    if app.link is not None:
+        app.link.stop()
+    try:
+        root.destroy()
+    except tk.TclError:
+        pass
+    conn.close()
+
+
+def test_one_set_button_is_key_5(fest):
+    app, ids, calls, answers = fest
+    sell = app.tabs["sell"]
+    texts = [b.cget("text") for _, _, b, _ in sell._shown]
+    assert texts == ["1. 에그마요\n2,500원", "2. 햄치즈\n2,000원", "3. 망고주스\n1,500원",
+                     "4. 쿨피스\n1,500원", "5. 세트 메뉴\n3,000~3,500원"]
+    answers["group"] = (ids["햄치즈 세트"], (ids["햄치즈"], ids["쿨피스"]))
+    sell._digit(type("E", (), {"widget": app.root})(), 5)      # the 5 key on the Sell screen
+    sets, keys, below = calls["group"][-1]
+    assert below is sell._shown[4][2]
+    assert [(s["name"], s["price"], s["main"]) for s in sets] == \
+        [("에그마요 세트", 3500, ids["에그마요"]), ("햄치즈 세트", 3000, ids["햄치즈"])]
+    assert keys == {ids["에그마요"]: 1, ids["햄치즈"]: 2, ids["망고주스"]: 3, ids["쿨피스"]: 4}
+    assert sets[0]["labels"] == {1: "음료 고르기"}
+    ln = sell.cart.lines[0]
+    assert (ln.name, ln.unit_price, ln.parts) == ("햄치즈 세트", 3000, [("햄치즈", 1), ("쿨피스", 1)])
+    answers["group"] = None                                   # Esc adds nothing
+    sell._digit(type("E", (), {"widget": app.root})(), 5)
+    assert len(sell.cart.lines) == 1
+    # switching it off shows each set as its own button again
+    m.set_setting(app.conn, "group_sets", "0")
+    app.mark_changed("products")
+    assert [t.split("\n")[0] for t in (b.cget("text") for _, _, b, _ in sell._shown)][4:] == \
+        ["5. [세트] 에그마요 세트", "6. [세트] 햄치즈 세트"]
+
+
+def test_real_set_group_window_keys(fest):
+    """5 -> 1 (에그마요) shows the final price; Enter waits for the drink;
+    3 (망고주스) + Enter puts it in the cart."""
+    app, ids, calls, answers = fest
+    sell = app.tabs["sell"]
+    seen = {}
+
+    def drive():
+        top = [w for w in app.root.winfo_children() if isinstance(w, tk.Toplevel)][-1]
+        labels = []
+
+        def walk(w):
+            for ch in w.winfo_children():
+                if isinstance(ch, tk.Label):
+                    labels.append(ch)
+                walk(ch)
+        top.focus_force()                  # key events go to the focused window
+        pump(app.root, 0.2)
+        top.event_generate("<Key>", keysym="1")
+        pump(app.root, 0.1)
+        walk(top)
+        seen["after_1"] = [lb.cget("text") for lb in labels]
+        top.event_generate("<Return>")                       # no drink yet -> stays open
+        pump(app.root, 0.1)
+        seen["open"] = top.winfo_exists()
+        top.event_generate("<Key>", keysym="3")
+        pump(app.root, 0.1)
+        labels.clear()
+        walk(top)
+        seen["after_3"] = [lb.cget("text") for lb in labels]
+        top.event_generate("<Return>")
+    app.root.after(300, drive)
+    sell.add(-1, sell._shown[4][2])
+    assert "3,500원" in seen["after_1"]
+    assert any("음료를 골라 주세요" in t for t in seen["after_1"])
+    assert seen["open"]
+    assert any(t.startswith("에그마요 세트 = 에그마요 + 망고주스") for t in seen["after_3"])
+    ln = sell.cart.lines[0]
+    assert (ln.name, ln.unit_price, ln.choices) == ("에그마요 세트", 3500, (ids["에그마요"], ids["망고주스"]))
+    assert app.tabs["sell"].total_lbl.cget("text") == "3,500원"
+
+
+def test_customer_screen_follows_the_cashier(fest, tmp_path):
+    app, ids, calls, answers = fest
+    from app.ui.customer import CustomerScreen
+    from PIL import Image
+    ads = tmp_path / "ads"
+    ads.mkdir()
+    Image.new("RGB", (800, 200), "red").save(ads / "a.png")
+    (ads / "broken.jpg").write_bytes(b"not a photo")
+    app.show_tab("settings")
+    stt = app.tabs["settings"]
+    stt.link_on.set(1)
+    stt.toggle_link()
+    assert app.link is not None and m.get_setting(app.conn, "link_on") == "1"
+    code = app.link.code
+    assert len(code) == 4 and stt.code_lbl.cget("text") == code
+    win = tk.Toplevel(app.root)
+    win.geometry("1024x768+0+0")
+    d = link.DisplayLink(code, ["127.0.0.1"], listen_port=47741, send_port=47740, use_broadcast=False, name="손님")
+    assert d.start()
+    screen = CustomerScreen(win, d, ads_folder=str(ads))
+    try:
+        end = time.time() + 6
+        while not (d.connected() and app.link_displays()) and time.time() < end:
+            pump(app.root, 0.05)
+        assert d.connected() and app.link_displays() == [("127.0.0.1", "손님")]
+        pump(app.root, 0.3)
+        assert screen._mode == "idle" and "지혜's 22" in screen.welcome.cget("text")
+        app.update_link_label()
+        assert "연결됨" in app.link_label.cget("text")
+        sell = app.tabs["sell"]
+        app.show_tab("sell")
+        sell.cart.add(ids["에그마요 세트"], choices=(ids["에그마요"], ids["쿨피스"]))
+        sell.cart.add(ids["망고주스"])
+        sell.render_cart()
+        sell.received.set("10000")
+        end = time.time() + 5
+        while screen.money["change"].cget("text") != "5,000원" and time.time() < end:
+            pump(app.root, 0.05)
+        assert screen._mode == "cart" and screen.total_lbl.cget("text") == "5,000원"
+        assert screen.money["change"].cget("text") == "5,000원"
+        assert screen.money["received"].cget("text") == "10,000원"
+        rows = [w.cget("text") for f in screen.rows.winfo_children()
+                for w in ([f] if isinstance(f, tk.Label) else f.winfo_children())]
+        assert "[세트] 에그마요 세트" in rows and "    └ 에그마요 + 쿨피스" in rows
+        sell.checkout()
+        end = time.time() + 5
+        while screen._mode != "done" and time.time() < end:
+            pump(app.root, 0.05)
+        assert screen._mode == "done" and screen.done_change.cget("text") == "거스름돈 5,000원"
+        # the ad photo loads in the background; the broken file is skipped
+        end = time.time() + 8
+        while screen._ad_img is None and time.time() < end:
+            pump(app.root, 0.05)
+        assert screen._ad_img is not None
+    finally:
+        screen.close()
+        win.destroy()
+
+
+def test_customer_setup_checks_the_number(fest):
+    app, ids, calls, answers = fest
+    from app.ui import customer
+    got = []
+    win = tk.Toplevel(app.root)
+    f = customer.CustomerSetup(win, lambda code, peers: got.append((code, peers)))
+    f.code.set("12")
+    f.submit()
+    assert "4자리" in f.msg.cget("text") and not got
+    f.code.set("2468")
+    f.peer.set("192.168.137.300")
+    f.submit()
+    assert "192.168.137.1" in f.msg.cget("text") and not got
+    f.peer.set("192.168.137.1")
+    f.submit()
+    assert got == [("2468", ["192.168.137.1"])]
+    assert customer.load_settings() == {"code": "2468", "peer": "192.168.137.1"}
+    win.destroy()
+
+
+def test_login_offers_customer_screen(fest):
+    app, ids, calls, answers = fest
+    from app.ui.login import LoginFrame
+    win = tk.Toplevel(app.root)
+    hit = []
+    lf = LoginFrame(win, app.conn, lambda: None, lambda: hit.append(1))
+    btn = []
+
+    def walk(w):
+        for ch in w.winfo_children():
+            if isinstance(ch, tk.Button) and "손님 화면" in ch.cget("text"):
+                btn.append(ch)
+            walk(ch)
+    walk(lf)
+    btn[0].invoke()
+    assert hit == [1]
+    win.destroy()
