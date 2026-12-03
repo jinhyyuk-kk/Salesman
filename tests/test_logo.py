@@ -29,7 +29,9 @@ def test_icon_16_is_not_a_blob():
     ico = Image.open(os.path.join(ASSETS, "icon.ico"))
     ico.size = (16, 16)
     im = ico.convert("RGBA")
-    colours = {px[:3] for px in im.getdata() if px[3] > 200}
+    px_access = im.load()
+    pixels = [px_access[x, y] for y in range(16) for x in range(16)]
+    colours = {px[:3] for px in pixels if px[3] > 200}
     white = sum(1 for c in colours if min(c) > 220)
     amber = sum(1 for c in colours if c[0] > 220 and 140 < c[1] < 200 and c[2] < 80)
     assert white >= 1 and amber >= 1
