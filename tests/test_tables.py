@@ -96,9 +96,13 @@ def test_old_file_gets_the_table_column(data_dir):
 
 def test_wire_format(conn, shop):
     _sell(conn, shop)
-    w = tables.wire(conn, {1: "abc"})
-    assert len(w) == 8 and w[0][:4] == [1, 1, 1, "12:00"] and w[1] == [2, 0, 0, "", "", "", []]
-    assert w[0][5] == "abc" and w[0][6] == [["콜라", 1, ""]]
+    w = tables.wire(conn, {1: "abc"}, {1: "토끼"})
+    assert len(w) == 8 and w[0][:4] == [1, 1, 1, "12:00"] and w[1] == [2, 0, 0, "", "", "", [], ""]
+    assert w[0][5] == "abc" and w[0][6] == [["콜라", 1, ""]] and w[0][7] == "토끼"
+    from app.ui import table_ui
+    assert table_ui.from_wire(w)[0]["name"] == "토끼"
+    # a packet from an older cashier (7 items per table) still works
+    assert table_ui.from_wire([w[0][:7]])[0]["name"] == ""
 
 
 def test_items_and_recent_orders(conn, shop):
@@ -542,3 +546,85 @@ def test_login_offers_table_manager(tapp):
     found[0].invoke()
     assert hit == ["t"]
     win.destroy()
+
+
+def test_character_limit_and_names(conn, tmp_path):
+    from app import table_chars
+    srcs = []
+    for i in range(table_chars.MAX + 1):
+        p = tmp_path / f"c{i:02d}.png"
+        p.write_bytes(_png((10 * i, 100, 200, 255), 40))
+        srcs.append(p)
+    for p in srcs[:table_chars.MAX]:
+        table_chars.add(str(p))
+    assert len(table_chars.library()) == table_chars.MAX == 15 and table_chars.room() == 0
+    with pytest.raises(m.UserError, match="15개까지"):
+        table_chars.add(str(srcs[-1]))
+    assert len(table_chars.library()) == 15
+    # names: default is the file name, can be changed, trimmed, reset
+    assert table_chars.name_of(conn, "c03.png") == "c03"
+    assert table_chars.rename(conn, "c03.png", "  하얀   토끼 ") == "하얀 토끼"
+    assert table_chars.name_of(conn, "c03.png") == "하얀 토끼"
+    with pytest.raises(m.UserError, match="10글자"):
+        table_chars.rename(conn, "c03.png", "가" * 11)
+    assert table_chars.rename(conn, "c03.png", "가" * 10) == "가" * 10
+    with pytest.raises(m.UserError):
+        table_chars.rename(conn, "없는.png", "곰")
+    table_chars.assign(conn, 2, "c03.png")
+    assert table_chars.wire_names(conn) == {2: "가" * 10}
+    assert table_chars.rename(conn, "c03.png", "") == "c03"
+    table_chars.rename(conn, "c04.png", "곰")
+    table_chars.remove(conn, "c04.png")       # name goes with the picture
+    assert "c04.png" not in table_chars._load(conn, "table_char_names")
+    assert table_chars.room() == 1
+    table_chars.add(str(srcs[-1]))
+    assert table_chars.room() == 0
+
+
+def test_picker_names_and_limit_in_the_window(tapp, tmp_path, monkeypatch):
+    app, ids, said, answers = tapp
+    from app import table_chars
+    from app.ui import dialogs, filepick, table_ui
+    srcs = []
+    for i in range(17):
+        p = tmp_path / f"p{i:02d}.png"
+        p.write_bytes(_png((200, 10 * i, 120, 255), 60))
+        srcs.append(str(p))
+    monkeypatch.setattr(filepick, "ask_open", lambda *a, **k: srcs)
+    warned = []
+    monkeypatch.setattr(dialogs, "warn", lambda msg, parent=None: warned.append(msg))
+    monkeypatch.setattr(dialogs, "ask_text", lambda parent, prompt, **kw: "꼬마 곰")
+    tables.set_on(app.conn, True)
+    seen = {}
+
+    def go():
+        pk = table_ui.CharacterPicker(app.root, app.conn, 3)
+        pk.add()                                   # 17 chosen: 15 go in, 2 are left out
+        seen["count"] = len(table_chars.library())
+        seen["warn"] = list(warned)
+        seen["add_state"] = str(pk.add_btn.cget("state"))
+        seen["cells"] = len(pk.grid_box.winfo_children())
+        seen["page"] = pk.page_lbl.cget("text")
+        pk.rename("p05.png")
+        seen["name"] = table_chars.name_of(app.conn, "p05.png")
+        labels = [w.cget("text") for c in pk.grid_box.winfo_children() for w in c.winfo_children()
+                  if isinstance(w, tk.Label)]
+        seen["label"] = "꼬마 곰" in labels
+        pk.update_idletasks()
+        seen["fits"] = pk.winfo_reqheight() <= 728
+        pk.choose("p05.png")
+    app.root.after(100, go)
+    pump(app.root, 1.0)
+    assert seen["count"] == 15 and seen["cells"] == 15
+    assert seen["warn"] and "2장은 넣지 못했어요" in seen["warn"][0]
+    assert seen["add_state"] == "disabled" and seen["page"] == "그림 15 / 15개"
+    assert seen["name"] == "꼬마 곰" and seen["label"] and seen["fits"]
+    # the name shows under the picture on a free table tile
+    table_chars.assign(app.conn, 3, "p05.png")
+    d = table_ui.TablesDialog(app)
+    try:
+        t = d.board.tiles[3]
+        assert t["name"].cget("text") == "꼬마 곰" and t["name"].winfo_manager() == "pack"
+        assert d.board.tiles[4]["name"].winfo_manager() == ""
+    finally:
+        d.destroy()

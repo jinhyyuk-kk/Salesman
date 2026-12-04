@@ -469,8 +469,10 @@ def run_festival(out_dir: str, wanted) -> list[str]:
         app.show_tab("sell")
         tables.set_on(conn, True)
         # demo pictures: the app's own 전표콩 and logo (users put in their own pictures)
-        for i, asset in enumerate(("mascot.png", "mascot_cheer.png", "logo.png")):
+        for i, (asset, label) in enumerate((("mascot.png", "전표콩"), ("mascot_cheer.png", "신난 전표콩"),
+                                            ("logo.png", "로고"))):
             name = table_chars.add(paths.resource_path("assets", asset))
+            table_chars.rename(conn, name, label)
             for no in (i + 1, i + 4):
                 table_chars.assign(conn, no, name)
         egg, ham = ids["에그마요 세트"], ids["햄치즈 세트"]

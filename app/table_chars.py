@@ -2,7 +2,8 @@
 
 Pictures live in data/characters/tables (a separate folder, so they never
 replace the 인사/축하 pictures). Which picture belongs to which table is kept
-in settings ('table_chars', JSON {"3": "file.png"}).
+in settings ('table_chars', JSON {"3": "file.png"}). At most MAX pictures;
+each can have a short name ('table_char_names', JSON {"file.png": "토끼"}).
 
 Small PNG thumbnails (made with Pillow) go over the network so the
 table-manager laptops show the same pictures without copying any files.
@@ -23,6 +24,8 @@ log = logging.getLogger("salesslip")
 
 EXTS = (".png", ".gif", ".jpg", ".jpeg", ".bmp", ".webp")
 THUMB = 88                 # px, square, transparent background
+MAX = 15                   # pictures in the library
+NAME_MAX = 10              # characters in a picture's name
 _cache: dict = {}          # (path, mtime, size) -> png bytes
 
 
@@ -39,11 +42,18 @@ def library() -> list[str]:
                   if n.lower().endswith(EXTS) and os.path.isfile(os.path.join(d, n)))
 
 
+def room() -> int:
+    """How many more pictures fit in the library."""
+    return max(0, MAX - len(library()))
+
+
 def add(src: str) -> str:
     """Copy a picture into the library. Returns its file name (made unique)."""
     base, ext = os.path.splitext(os.path.basename(src))
     if ext.lower() not in EXTS:
         raise models.UserError("그림 파일(png, jpg, gif, bmp, webp)만 넣을 수 있어요.")
+    if room() <= 0:
+        raise models.UserError(f"캐릭터는 {MAX}개까지 넣을 수 있어요.\n안 쓰는 그림을 빼고 넣어 주세요.")
     name, n = base + ext.lower(), 2
     while os.path.exists(os.path.join(folder(), name)):
         name = f"{base} ({n}){ext.lower()}"
@@ -60,14 +70,45 @@ def remove(conn, name: str) -> None:
     chosen = _load(conn)
     chosen = {k: v for k, v in chosen.items() if v != name}
     models.set_setting(conn, "table_chars", json.dumps(chosen, ensure_ascii=False))
+    named = _load(conn, "table_char_names")
+    if named.pop(os.path.basename(name), None) is not None:
+        models.set_setting(conn, "table_char_names", json.dumps(named, ensure_ascii=False))
 
 
-def _load(conn) -> dict:
+def _load(conn, key: str = "table_chars") -> dict:
     try:
-        d = json.loads(models.get_setting(conn, "table_chars", "{}") or "{}")
+        d = json.loads(models.get_setting(conn, key, "{}") or "{}")
         return {str(k): str(v) for k, v in d.items()} if isinstance(d, dict) else {}
     except ValueError:
         return {}
+
+
+def name_of(conn, file: str) -> str:
+    """The name the user gave a picture, else its file name without the ending."""
+    return _load(conn, "table_char_names").get(file) or os.path.splitext(file)[0]
+
+
+def rename(conn, file: str, name: str) -> str:
+    """Give a picture a name (spaces trimmed, at most NAME_MAX characters).
+    An empty name goes back to the file name. Returns the name now shown."""
+    file = os.path.basename(file)
+    if file not in library():
+        raise models.UserError("그 그림을 찾을 수 없어요.")
+    name = " ".join((name or "").split())
+    if len(name) > NAME_MAX:
+        raise models.UserError(f"이름은 {NAME_MAX}글자까지 쓸 수 있어요.")
+    d = _load(conn, "table_char_names")
+    if name:
+        d[file] = name
+    else:
+        d.pop(file, None)
+    models.set_setting(conn, "table_char_names", json.dumps(d, ensure_ascii=False))
+    return name_of(conn, file)
+
+
+def wire_names(conn) -> dict[int, str]:
+    """{table no: character name} for tables that have a picture."""
+    return {no: name_of(conn, f) for no, f in assigned(conn).items()}
 
 
 def assigned(conn) -> dict[int, str]:

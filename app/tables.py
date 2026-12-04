@@ -156,10 +156,11 @@ def recent_orders(conn, n: int = 8, now=None) -> list[list]:
              items_of(conn, r["slip_no"])] for r in reversed(rows)]
 
 
-def wire(conn, pics: dict | None = None) -> list[list]:
+def wire(conn, pics: dict | None = None, names: dict | None = None) -> list[list]:
     """Small list for the network:
-    [[no, busy, order, 'HH:MM', slip_no, picture id, items], ...]."""
-    pics = pics or {}
+    [[no, busy, order, 'HH:MM', slip_no, picture id, items, character name], ...]."""
+    pics, names = pics or {}, names or {}
     return [[t["no"], 1 if t["busy"] else 0, t["order"], t["since"][11:16], t["slip_no"],
-             pics.get(t["no"], ""), items_of(conn, t["slip_no"]) if t["slip_no"] else []]
+             pics.get(t["no"], ""), items_of(conn, t["slip_no"]) if t["slip_no"] else [],
+             names.get(t["no"], "")]
             for t in states(conn)]

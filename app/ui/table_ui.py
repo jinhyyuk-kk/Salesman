@@ -64,14 +64,16 @@ def _items(rows):
 
 
 def from_wire(rows) -> list[dict]:
-    """[[no, busy, order, 'HH:MM', slip, pic, items], ...] -> list of dicts."""
+    """[[no, busy, order, 'HH:MM', slip, pic, items, name], ...] -> list of dicts
+    (older, shorter rows still work)."""
     out = []
     for r in rows or ():
         try:
             out.append({"no": int(r[0]), "busy": bool(r[1]), "order": int(r[2] or 0),
                         "since": str(r[3] or ""), "slip": str(r[4] or "") if len(r) > 4 else "",
                         "pic": str(r[5] or "") if len(r) > 5 else "",
-                        "items": _items(r[6]) if len(r) > 6 else []})
+                        "items": _items(r[6]) if len(r) > 6 else [],
+                        "name": str(r[7] or "")[:12] if len(r) > 7 else ""})
         except (TypeError, ValueError, IndexError):
             continue
     return out
@@ -164,11 +166,13 @@ class FloorBoard(tk.Frame):
         s = tk.Label(head, text="", bg=FREE_BG, fg=retro.BLACK, font=retro.F[f_state])
         s.pack(side="right")
         pic = tk.Label(tile, bg=FREE_BG, bd=0)
+        cname = tk.Label(tile, text="", bg=FREE_BG, fg=retro.GREY_TEXT, font=retro.F[f_state])
         items = tk.Label(tile, text="", bg=FREE_BG, fg=retro.BLACK, font=retro.F[f_items],
                          justify="left", anchor="nw")
         items.pack(side="bottom", fill="x", padx=5, pady=(0, 3))
         tile.bind("<Configure>", lambda e, lb=items: lb.configure(wraplength=max(40, e.width - 12)))
-        parts = {"tile": tile, "head": head, "no": n, "state": s, "pic": pic, "items": items}
+        parts = {"tile": tile, "head": head, "no": n, "state": s, "pic": pic, "name": cname,
+                 "items": items}
         for wdg in parts.values():
             wdg.bind("<Button-1>", lambda e, k=no: self._tap(k))
         self.tiles[no] = parts
@@ -212,7 +216,7 @@ class FloorBoard(tk.Frame):
                 text = "\n".join(x for x in (" · ".join(head), body) if x) or "손님 있음"
             else:
                 text = ""
-            for k in ("tile", "head", "no", "state", "pic", "items"):
+            for k in ("tile", "head", "no", "state", "pic", "name", "items"):
                 p[k].configure(bg=bg)
             p["tile"].configure(highlightbackground=retro.darker(bg, 0.8))
             p["state"].configure(text=state, fg=fg)
@@ -225,6 +229,13 @@ class FloorBoard(tk.Frame):
                     p["pic"].pack(side="top", before=p["items"], pady=(0, 2))
             elif p["pic"].winfo_manager():
                 p["pic"].pack_forget()
+            # the character's name under its picture (busy tiles need the room for the order)
+            cname = t.get("name", "") if img is not None and not t["busy"] else ""
+            p["name"].configure(text=cname)
+            if cname and not p["name"].winfo_manager():
+                p["name"].pack(side="top", after=p["pic"])
+            elif not cname and p["name"].winfo_manager():
+                p["name"].pack_forget()
 
 
 # ------------------------------------------------- cashier: F7 테이블 window
@@ -264,7 +275,7 @@ class TablesDialog(dialogs._Modal):
         ids, pics = table_chars.wire_pics(self.app.conn)
         self._pics.clear()
         self._pics.update(pics)
-        st = from_wire(tables.wire(self.app.conn, ids))
+        st = from_wire(tables.wire(self.app.conn, ids, table_chars.wire_names(self.app.conn)))
         self.board.show(st)
         free = sum(1 for t in st if not t["busy"])
         self.count_lbl.configure(text=f"빈 테이블 {free} / {len(st)}",
@@ -296,9 +307,10 @@ class TablesDialog(dialogs._Modal):
 
 
 class CharacterPicker(dialogs._Modal):
-    """Choose the picture for one table from the character library, add new
-    pictures, or take one out. Returns the file name, '' (no picture) or None."""
-    COLS, ROWS = 5, 2
+    """Choose the picture for one table from the character library (at most
+    15 pictures, all on one page), add new pictures, name them, or take one
+    out. Returns the file name, '' (no picture) or None."""
+    COLS, ROWS = 5, 3
 
     def __init__(self, parent, conn, no: int):
         super().__init__(parent, f"{no}번 테이블 캐릭터")
@@ -309,7 +321,8 @@ class CharacterPicker(dialogs._Modal):
         top = tk.Frame(self, bg=retro.PANEL)
         top.pack(fill="x", padx=14, pady=(10, 4))
         retro.label(top, f"{no}번 테이블에 쓸 그림을 골라 주세요.", font="big").pack(side="left")
-        retro.button(top, "새 그림 넣기", self.add, bg=retro.OK_BG).pack(side="right", padx=2)
+        self.add_btn = retro.button(top, "새 그림 넣기", self.add, bg=retro.OK_BG)
+        self.add_btn.pack(side="right", padx=2)
         retro.button(top, "그림 없이", lambda: self.choose(""), bg=retro.BTN).pack(side="right", padx=2)
         self.grid_box = tk.Frame(self, bg=retro.PANEL)
         self.grid_box.pack(padx=12, pady=4)
@@ -349,18 +362,32 @@ class CharacterPicker(dialogs._Modal):
             cell.grid(row=r, column=c, padx=4, pady=4)
             img = self._imgs.get(name)
             b = tk.Button(cell, image=img, text="" if img else "그림 오류", compound="center",
-                          width=96, height=96, relief="flat", bd=0, cursor="hand2", bg=cell.cget("bg"),
+                          width=88, height=88, relief="flat", bd=0, cursor="hand2", bg=cell.cget("bg"),
                           activebackground=retro.SELECT, command=lambda n=name: self.choose(n))
             b.image = img
             b.pack(padx=4, pady=(4, 0))
-            short = os.path.splitext(name)[0]
+            short = table_chars.name_of(self.conn, name)
             tk.Label(cell, text=short[:8] + ("…" if len(short) > 8 else ""), bg=cell.cget("bg"),
-                     fg=retro.GREY_TEXT, font=retro.F["small"]).pack()
-            retro.button(cell, "빼기", lambda n=name: self.remove(n), font="small", pady=2).pack(
-                fill="x", padx=4, pady=(0, 4))
-        self.page_lbl.configure(text=f"{self.page + 1} / {pages} 쪽 · 그림 {len(names)}개")
+                     fg=retro.BLACK, font=retro.F["bold"]).pack()
+            btns = tk.Frame(cell, bg=cell.cget("bg"))
+            btns.pack(fill="x", padx=4, pady=(0, 4))
+            retro.button(btns, "이름", lambda n=name: self.rename(n), font="small", pady=2,
+                         bg=retro.WHITE).pack(side="left", fill="x", expand=True)
+            retro.button(btns, "빼기", lambda n=name: self.remove(n), font="small", pady=2).pack(
+                side="left", fill="x", expand=True, padx=(2, 0))
+        self.page_lbl.configure(text=f"그림 {len(names)} / {table_chars.MAX}개"
+                                     + (f"  ({self.page + 1} / {pages} 쪽)" if pages > 1 else ""))
+        self.add_btn.configure(state="normal" if len(names) < table_chars.MAX else "disabled")
         self.prev_btn.configure(state="normal" if self.page > 0 else "disabled")
         self.next_btn.configure(state="normal" if self.page < pages - 1 else "disabled")
+        for b in (self.prev_btn, self.next_btn):      # 15 pictures fit on one page
+            if pages > 1 and not b.winfo_manager():
+                if b is self.prev_btn:
+                    b.pack(side="left", before=self.page_lbl)
+                else:
+                    b.pack(side="left", after=self.page_lbl)
+            elif pages <= 1 and b.winfo_manager():
+                b.pack_forget()
 
     def turn(self, step):
         self.page += step
@@ -371,8 +398,9 @@ class CharacterPicker(dialogs._Modal):
         from .. import models, table_chars
         files = filepick.ask_open(self, "캐릭터 그림 고르기 (여러 장 골라도 돼요)", table_chars.EXTS, "그림",
                                   initialdir=filepick._home("Pictures"), multiple=True)
-        added = 0
-        for f in files or ():
+        files = list(files or ())
+        added, left_out = 0, max(0, len(files) - table_chars.room())
+        for f in files[:table_chars.room()]:
             try:
                 table_chars.add(f)
                 added += 1
@@ -381,10 +409,27 @@ class CharacterPicker(dialogs._Modal):
         if added:
             self.page = 10 ** 6         # last page shows the new pictures
             self.render()
+        if left_out:
+            dialogs.warn(f"캐릭터는 {table_chars.MAX}개까지 넣을 수 있어요.\n"
+                         f"{left_out}장은 넣지 못했어요. 안 쓰는 그림을 빼고 다시 넣어 주세요.", self)
+
+    def rename(self, name):
+        from .. import models, table_chars
+        new = dialogs.ask_text(self, f"이 캐릭터의 이름을 써 주세요. ({table_chars.NAME_MAX}글자까지)\n"
+                                     "비워 두면 파일 이름으로 보여요.",
+                               initial=table_chars.name_of(self.conn, name), title="캐릭터 이름")
+        if new is None:
+            return
+        try:
+            table_chars.rename(self.conn, name, new)
+        except models.UserError as e:
+            dialogs.warn(str(e), self)
+            return
+        self.render()
 
     def remove(self, name):
         from .. import table_chars
-        if dialogs.yesno(f"'{os.path.splitext(name)[0]}' 그림을 뺄까요?\n이 그림을 쓰던 테이블은 그림이 없어져요.",
+        if dialogs.yesno(f"'{table_chars.name_of(self.conn, name)}' 그림을 뺄까요?\n이 그림을 쓰던 테이블은 그림이 없어져요.",
                          self):
             table_chars.remove(self.conn, name)
             self.render()

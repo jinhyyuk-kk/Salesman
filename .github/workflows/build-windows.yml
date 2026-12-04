@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write    # the last step commits dist/SalesSlip.exe back to the branch
+  contents: write    # the last step commits dist/SalesSlip.exe and SalesSlip_Setup.exe back to the branch
 
 jobs:
   windows:
@@ -77,6 +77,105 @@ jobs:
       - name: Check screenshots are not blank
         run: python tools/check_shots.py screenshots --dump
 
+      # Code signing: only when the repository has a real certificate in its
+      # secrets (CODESIGN_PFX = base64 of the .pfx, CODESIGN_PASSWORD). The test
+      # run signs a throwaway copy with a self-signed certificate to prove the
+      # script works; that copy is never shipped.
+      - name: Code signing (exe)
+        shell: pwsh
+        env:
+          CODESIGN_PFX: ${{ secrets.CODESIGN_PFX }}
+          CODESIGN_PASSWORD: ${{ secrets.CODESIGN_PASSWORD }}
+        run: |
+          Copy-Item dist\SalesSlip.exe "$env:RUNNER_TEMP\sign_test.exe"
+          ./tools/sign.ps1 -Files "$env:RUNNER_TEMP\sign_test.exe" -TestCert
+          ./tools/sign.ps1 -Files dist\SalesSlip.exe -PfxBase64 "$env:CODESIGN_PFX" -PfxPassword "$env:CODESIGN_PASSWORD"
+
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+                    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          Write-Host "ISCC: $iscc"
+          $langs = Join-Path (Split-Path $iscc) "Languages"
+          Get-ChildItem $langs -Name | Out-String | Write-Host
+          $def = @()
+          if (Test-Path (Join-Path $langs "Korean.isl")) { $def += "/DKOREAN" } else { Write-Host "Korean.isl not found - English setup screens" }
+          & $iscc @def installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+          Get-Item dist\SalesSlip_Setup.exe | Format-List Name, Length
+
+      - name: Test installer (install, run, uninstall)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = Join-Path $env:RUNNER_TEMP "inst\매출 전표기"
+          $p = Start-Process dist\SalesSlip_Setup.exe -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$dir`"", "/LOG=`"$env:RUNNER_TEMP\setup.log`"") -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "setup timed out" }
+          if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 30; throw "setup exit code $($p.ExitCode)" }
+          $exe = Join-Path $dir "SalesSlip.exe"
+          if (-not (Test-Path $exe)) { throw "SalesSlip.exe was not installed" }
+          if ((Get-FileHash $exe).Hash -ne (Get-FileHash dist\SalesSlip.exe).Hash) { throw "installed exe differs" }
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C2F4E1A-8B3D-4F7A-9E25-5A1D0C7B3E94}_is1"
+          $reg = Get-ItemProperty $key
+          "DisplayName=$($reg.DisplayName) Publisher=$($reg.Publisher) Version=$($reg.DisplayVersion)"
+          if ($reg.Publisher -ne "Jinix") { throw "publisher in 앱 목록 is not Jinix" }
+          $lnk = Join-Path ([Environment]::GetFolderPath("Programs")) "매출 전표기.lnk"
+          if (-not (Test-Path $lnk)) { throw "start menu shortcut missing" }
+          # the installed program works and keeps its data next to itself
+          $data = Join-Path $dir "data"
+          $q = Start-Process $exe -ArgumentList @("--selftest", "--data-dir", "`"$data`"") -PassThru
+          $null = $q.Handle
+          if (-not $q.WaitForExit(120000)) { $q.Kill(); throw "installed selftest timed out" }
+          if ($q.ExitCode -ne 0) { throw "installed selftest failed ($($q.ExitCode))" }
+          # uninstall: program gone, sales data kept
+          $u = Start-Process (Join-Path $dir "unins000.exe") -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -PassThru
+          $null = $u.Handle
+          if (-not $u.WaitForExit(120000)) { $u.Kill(); throw "uninstall timed out" }
+          for ($i = 0; $i -lt 30 -and (Test-Path $exe); $i++) { Start-Sleep 1 }   # uninstaller finishes in a copy of itself
+          if (Test-Path $exe) { throw "uninstall left SalesSlip.exe" }
+          if (Test-Path $key) { throw "uninstall left the 앱 목록 entry" }
+          if (-not (Test-Path (Join-Path $data "sales.db"))) { throw "uninstall removed the sales data" }
+          Write-Host "installer OK: installed, ran, uninstalled, data kept"
+
+      # A downloaded file carries the "from the internet" mark (Zone.Identifier),
+      # which is what makes SmartScreen warn. Check the installed exe does not
+      # get the mark when the installer had it (so the warning shows only once).
+      - name: Check installed exe has no internet mark
+        continue-on-error: true
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = Join-Path $env:RUNNER_TEMP "dl\SalesSlip_Setup.exe"
+          New-Item -ItemType Directory -Force -Path (Split-Path $setup) | Out-Null
+          Copy-Item dist\SalesSlip_Setup.exe $setup
+          Set-Content -Path $setup -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
+          Get-Content -Path $setup -Stream Zone.Identifier
+          $dir = Join-Path $env:RUNNER_TEMP "inst2"
+          $p = Start-Process $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$dir`"") -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(150000)) { $p.Kill(); throw "setup with internet mark timed out" }
+          $exe = Join-Path $dir "SalesSlip.exe"
+          if (-not (Test-Path $exe)) { throw "not installed (exit $($p.ExitCode))" }
+          $mark = Get-Item $exe -Stream Zone.Identifier -ErrorAction SilentlyContinue
+          if ($mark) { throw "installed exe has the internet mark" }
+          Write-Host "installed exe has no internet mark"
+          $u = Start-Process (Join-Path $dir "unins000.exe") -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES") -PassThru
+          $null = $u.WaitForExit(60000)
+
+      - name: Code signing (installer)
+        shell: pwsh
+        env:
+          CODESIGN_PFX: ${{ secrets.CODESIGN_PFX }}
+          CODESIGN_PASSWORD: ${{ secrets.CODESIGN_PASSWORD }}
+        run: ./tools/sign.ps1 -Files dist\SalesSlip_Setup.exe -PfxBase64 "$env:CODESIGN_PFX" -PfxPassword "$env:CODESIGN_PASSWORD"
+
       - name: Collect logs
         if: always()
         shell: pwsh
@@ -90,7 +189,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: SalesSlip-exe
-          path: dist/SalesSlip.exe
+          path: |
+            dist/SalesSlip.exe
+            dist/SalesSlip_Setup.exe
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v7
@@ -127,6 +228,7 @@ jobs:
           $code = @($changed | Where-Object { $_ -notmatch '^(docs|dist)/' })
           if ($changed.Count -gt 0 -and $code.Count -eq 0) { Write-Host "only docs/dist changed - exe not committed"; exit 0 }
           Copy-Item dist\SalesSlip.exe "$env:RUNNER_TEMP\SalesSlip.exe"
+          Copy-Item dist\SalesSlip_Setup.exe "$env:RUNNER_TEMP\SalesSlip_Setup.exe"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for ($i = 1; $i -le 4; $i++) {
@@ -134,8 +236,9 @@ jobs:
             git checkout -f -B $env:BRANCH FETCH_HEAD   # -f: make_logo may have rewritten tracked PNGs
             New-Item -ItemType Directory -Force -Path dist | Out-Null
             Copy-Item "$env:RUNNER_TEMP\SalesSlip.exe" dist\SalesSlip.exe -Force
-            git add dist/SalesSlip.exe
-            git commit -m "build: Windows exe (dist/SalesSlip.exe) from $($env:GITHUB_SHA.Substring(0,7))"
+            Copy-Item "$env:RUNNER_TEMP\SalesSlip_Setup.exe" dist\SalesSlip_Setup.exe -Force
+            git add dist/SalesSlip.exe dist/SalesSlip_Setup.exe
+            git commit -m "build: Windows exe + installer (dist/) from $($env:GITHUB_SHA.Substring(0,7))"
             git push origin "HEAD:refs/heads/$($env:BRANCH)"
             if ($LASTEXITCODE -eq 0) { exit 0 }
             Start-Sleep -Seconds (5 * $i)

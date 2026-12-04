@@ -283,7 +283,7 @@ class App:
             return
         if tables.is_on(self.conn):
             ids, pics = table_chars.wire_pics(self.conn)
-            rows = tables.wire(self.conn, ids)
+            rows = tables.wire(self.conn, ids, table_chars.wire_names(self.conn))
         else:
             rows, pics = [], {}
         self.link.update_tables(rows, tables.recent_orders(self.conn), pics)
