@@ -30,7 +30,8 @@ def main():
         if not name.endswith(".png"):
             continue
         im, n_colors, dominant = stats(os.path.join(folder, name))
-        ok = n_colors >= 20 and dominant < 0.9
+        # a failed capture is one flat colour; full-screen notices are ~90% background
+        ok = n_colors >= 20 and dominant < 0.97
         print(f"{name}: {im.width}x{im.height} colours={n_colors} dominant={dominant:.0%} {'OK' if ok else 'BLANK?'}")
         if not ok:
             bad.append(name)
