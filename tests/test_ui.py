@@ -604,3 +604,57 @@ def test_cute_font_and_mascot_load(data_dir):
         assert retro.image("mascot.png", 2).width() == 128
     finally:
         root.destroy()
+
+
+def test_popup_that_grows_stays_above_the_taskbar(data_dir):
+    """A set window opened under a button grows when a set is picked (the
+    choices appear). It must move up so its bottom never goes under the
+    taskbar (the work area's bottom)."""
+    root = new_tk_root()
+    from app.ui import dialogs, retro
+    try:
+        retro.init(root)
+        sh = root.winfo_screenheight()
+        root.geometry(f"400x{int(sh * 0.42)}+0+0")
+        btn = tk.Button(root, text="세트 메뉴")
+        btn.pack(side="bottom")
+        pump(root)
+        opts = [(i, f"음료{i}", 1500) for i in range(10, 18)]
+        sets = [{"id": n, "name": f"세트{n}", "price": 3000, "main": None, "labels": {},
+                 "slots": [(1, [(9, "버거", 2000)]), (1, opts)]} for n in (1, 2)]
+        seen = {}
+
+        def check():
+            d = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)][-1]
+            before = d.winfo_reqheight()
+            seen["start"] = d.winfo_rooty()
+            d.pick_set(1)                      # choices appear: taller window
+            pump(root, 0.4)
+            seen["grew"] = d.winfo_reqheight() > before
+            seen["bottom"] = d.winfo_rooty() + d.winfo_height()
+            seen["top"] = d.winfo_rooty()
+            seen["area"] = retro.work_area(d, d.winfo_rootx(), d.winfo_rooty())
+            d.cancel()
+        root.after(400, check)
+        dialogs.choose_set_group(root, sets, {}, below=btn)
+        assert seen["grew"]
+        left, top, right, bottom = seen["area"]
+        # the test only means something if the grown window did not fit where it opened
+        assert seen["start"] + (seen["bottom"] - seen["top"]) > bottom
+        assert seen["top"] >= top
+        assert seen["bottom"] <= bottom
+    finally:
+        root.destroy()
+
+
+def test_fit_inside_moves_windows_up_and_left(data_dir):
+    root = new_tk_root()
+    from app.ui import retro
+    try:
+        left, top, right, bottom = retro.work_area(root)
+        x, y = retro.fit_inside(root, right + 50, bottom + 50, 300, 200)
+        assert x + 300 <= right and y + 200 <= bottom
+        assert (x, y) >= (left, top)
+        assert retro.fit_inside(root, left + 10, top + 10, 300, 200) == (left + 10, top + 10)
+    finally:
+        root.destroy()

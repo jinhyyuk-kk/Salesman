@@ -55,12 +55,15 @@ class _Modal(tk.Toplevel):
         else:                          # parent hidden: middle of the screen
             x = (self.winfo_screenwidth() - w) // 2
             y = (self.winfo_screenheight() - h) // 3
-        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        x = min(max(0, x), max(0, sw - w - 4))
-        if y + h > sh - 40:            # no room under the button: open above it
-            y = (below.winfo_rooty() - h - 2) if below is not None else sh - h - 40
-        self.geometry(f"+{max(0, x)}+{max(0, y)}")
+        bottom = retro.work_area(self, x + w // 2, y)[3]
+        if below is not None and y + h > bottom - 4:   # no room under the button
+            above = below.winfo_rooty() - h - 2
+            if above >= retro.work_area(self, x + w // 2, above)[1]:
+                y = above                              # open above it ...
+        x, y = retro.fit_inside(self, x, y, w, h)      # ... and never under the taskbar
+        self.geometry(f"+{x}+{y}")
         self.deiconify()
+        retro.keep_on_screen(self)     # grows later (e.g. set choices)? stay on screen
         self.lift()
         try:
             self.attributes("-topmost", True)    # never hidden behind the full-screen window

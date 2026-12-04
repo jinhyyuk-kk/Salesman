@@ -158,11 +158,12 @@ class PayDialog(tk.Toplevel):
         w, h = self.winfo_reqwidth(), self.winfo_reqheight()
         x = top.winfo_rootx() + (top.winfo_width() - w) // 2
         y = top.winfo_rooty() + (top.winfo_height() - h) // 2
-        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        x = min(max(0, x), max(0, sw - w - 4))
-        y = min(max(0, y), max(0, sh - h - 40))
+        x, y = retro.fit_inside(self, x, y, w, h)     # never under the taskbar
         self.geometry(f"+{x}+{y}")
         self.deiconify()
+        if not getattr(self, "_kept", False):
+            self._kept = True
+            retro.keep_on_screen(self)
 
     # ----------------------------------------------------------------- input
     def press(self, key):

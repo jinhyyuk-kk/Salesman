@@ -485,3 +485,76 @@ def fill_tree(tv, rows, tags=None):
     for i, values in enumerate(rows):
         extra = tags[i] if tags else ()
         tv.insert("", "end", iid=str(i), values=values, tags=(stripe(i), *extra))
+
+
+# ------------------------------------------------------------ keep on screen
+def work_area(win, x: int = 0, y: int = 0) -> tuple[int, int, int, int]:
+    """(left, top, right, bottom) of the usable screen at point (x, y): on
+    Windows the monitor's work area (the screen without the taskbar), from
+    MonitorFromPoint + GetMonitorInfoW; elsewhere the screen minus 40 px at the
+    bottom for a panel. Never raises."""
+    sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _MonitorInfo(ctypes.Structure):
+                _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                            ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+            user32 = ctypes.windll.user32
+            user32.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+            user32.MonitorFromPoint.restype = wintypes.HMONITOR
+            user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MonitorInfo)]
+            user32.GetMonitorInfoW.restype = wintypes.BOOL
+            mon = user32.MonitorFromPoint(wintypes.POINT(int(x), int(y)), 2)  # NEAREST
+            info = _MonitorInfo()
+            info.cbSize = ctypes.sizeof(_MonitorInfo)
+            if mon and user32.GetMonitorInfoW(mon, ctypes.byref(info)):
+                r = info.rcWork
+                if r.right > r.left and r.bottom > r.top:
+                    return r.left, r.top, r.right, r.bottom
+        except Exception:
+            pass
+    return 0, 0, sw, max(200, sh - 40)
+
+
+def fit_inside(win, x: int, y: int, w: int, h: int) -> tuple[int, int]:
+    """Move (x, y) so a w×h window stays inside the work area (above the
+    taskbar). If it is taller than the work area, its top edge stays visible."""
+    left, top, right, bottom = work_area(win, x + w // 2, y + min(h, 40) // 2)
+    x = max(left, min(x, right - w - 4))
+    y = max(top, min(y, bottom - h - 4))
+    return x, y
+
+
+def keep_on_screen(win) -> None:
+    """Whenever ``win`` changes size (e.g. more choices appear), push it back
+    inside the work area so nothing hides under the taskbar. The move runs
+    just after the resize event: a geometry change made inside <Configure>
+    itself is lost by Tk (checked under X11)."""
+    pending = []
+
+    def check():
+        pending.clear()
+        try:
+            if not win.winfo_exists() or not win.winfo_viewable():
+                return
+            win.update_idletasks()
+            w = max(win.winfo_width(), win.winfo_reqwidth())
+            h = max(win.winfo_height(), win.winfo_reqheight())
+            x, y = win.winfo_rootx(), win.winfo_rooty()
+            nx, ny = fit_inside(win, x, y, w, h)
+            if (nx, ny) != (x, y):
+                win.geometry(f"+{nx}+{ny}")
+        except tk.TclError:
+            pass
+
+    def on_configure(event):
+        if event.widget is win and not pending:
+            try:
+                pending.append(win.after(1, check))
+            except tk.TclError:
+                pass
+    win.bind("<Configure>", on_configure, add="+")
+    win.after(50, check)

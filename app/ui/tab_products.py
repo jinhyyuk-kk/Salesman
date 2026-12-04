@@ -689,8 +689,10 @@ class ImportPreview(tk.Toplevel):
         retro.titlebar(self, "엑셀로 상품 넣기 - 미리 보기", self.destroy)
         root = tab.app.root
         w, h = min(900, root.winfo_screenwidth()), min(560, root.winfo_screenheight() - 40)
-        x = max(0, root.winfo_rootx() + (root.winfo_width() - w) // 2)
-        y = max(0, root.winfo_rooty() + (root.winfo_height() - h) // 3)
+        x = root.winfo_rootx() + (root.winfo_width() - w) // 2
+        y = root.winfo_rooty() + (root.winfo_height() - h) // 3
+        h = min(h, retro.work_area(root, x + w // 2, y)[3] - retro.work_area(root, x + w // 2, y)[1] - 8)
+        x, y = retro.fit_inside(root, x, y, w, h)        # never under the taskbar
         self.geometry(f"{w}x{h}+{x}+{y}")
         self.transient(root)
         retro.label(self, f"파일: {filename}", font="bold").pack(anchor="w", padx=10, pady=(8, 2))
