@@ -59,6 +59,8 @@ def run_app(customer_mode: bool = False, festival: bool = False) -> int:
         dialogs.error("저장 파일을 열 수 없어요. 프로그램 폴더에 쓸 수 있는지 확인해 주세요.", root)
         return 1
     splash.to(0.6)
+    from app import power
+    power.start()                        # no sleep, high performance (every role, every laptop)
 
     def start():
         from app import presets
@@ -108,7 +110,10 @@ def run_app(customer_mode: bool = False, festival: bool = False) -> int:
 
     splash.to(0.8)
     splash.finish(ready)
-    root.mainloop()
+    try:
+        root.mainloop()
+    finally:
+        power.stop()
     return 0
 
 
