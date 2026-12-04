@@ -214,8 +214,7 @@ def export_slip(conn, slip_id: int, path: str) -> str:
     info = [("전표번호", slip["slip_no"]),
             ("시간", f"{created:%Y-%m-%d}({WEEKDAYS[created.weekday()]}) {created:%H:%M:%S}"),
             ("결제방법", slip["pay_method"])]
-    if slip["canceled"]:
-        info.append(("상태", "취소된 전표"))
+    info += models.slip_notes(slip)
     rows, grey = [], []
     for it in items:
         rows.append([("[세트] " if it["is_set"] else "") + it["product_name"], it["unit_price"], it["qty"], it["amount"]])

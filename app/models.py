@@ -585,14 +585,39 @@ def order_number(slip_no: str) -> int:
         return 0
 
 
+def discount_amount(subtotal: int, spec) -> int:
+    """How many won a discount takes off. ``spec``: None, ("won", n) or ("pct", p).
+    Percent is rounded down to the won (integer math). Never more than the subtotal."""
+    if not spec:
+        return 0
+    kind, value = spec[0], int(spec[1])
+    if kind == "won":
+        if value < 0:
+            raise UserError("할인 금액은 0원 이상으로 넣어 주세요.")
+        return min(value, int(subtotal))
+    if kind == "pct":
+        if not 0 <= value <= 100:
+            raise UserError("할인은 0~100% 사이로 넣어 주세요.")
+        return int(subtotal) * value // 100
+    raise UserError("할인 방법을 골라 주세요.")
+
+
+def discount_text(spec) -> str:
+    if not spec:
+        return ""
+    return f"{int(spec[1])}% 할인" if spec[0] == "pct" else f"{int(spec[1]):,}원 할인"
+
+
 def save_slip(conn, lines, pay_method: str = "현금", memo: str = "",
-              now: _dt.datetime | None = None) -> tuple[int, str, int]:
+              now: _dt.datetime | None = None, discount: int = 0) -> tuple[int, str, int]:
     """Save one receipt. ``lines`` = [(product_id, qty), ...] or
     [(product_id, qty, choices), ...] where ``choices`` is the product id
     the customer picked for each slot of a set (None = first option).
 
     Names, prices and set contents are read from the current product table
-    and copied into the slip. Everything — slip, items, set parts and clearing
+    and copied into the slip. ``discount`` (won) is shared out over the lines
+    in proportion to their amounts (integer math, exact to the won), so every
+    report adds up to the slip total. Everything — slip, items, set parts and clearing
     the cart draft — happens in one transaction.
     Returns (slip_id, slip_no, total).
     """
@@ -605,16 +630,26 @@ def save_slip(conn, lines, pay_method: str = "현금", memo: str = "",
             norm.append((pid, q, ln[2] if len(ln) > 2 else None))
     if not norm:
         raise UserError("장바구니가 비어 있어요.")
+    discount = int(discount or 0)
+    if discount < 0:
+        raise UserError("할인 금액은 0원 이상으로 넣어 주세요.")
     with transaction(conn):
-        items = []
+        rows = []
         for pid, qty, choices in norm:
             p = get_product(conn, pid)
             if p is None:
                 raise UserError("팔 수 없는 상품이 있어요. 장바구니를 다시 확인해 주세요.")
-            amount = p["price"] * qty
+            rows.append((p, qty, choices))
+        gross = [p["price"] * qty for p, qty, _ in rows]
+        if discount > sum(gross):
+            raise UserError("할인이 합계보다 많아요.")
+        cut = allocate(discount, gross) if discount else [0] * len(rows)
+        items = []
+        for (p, qty, choices), g, c in zip(rows, gross, cut):
+            amount = g - c
             parts = []
             if p["is_set"]:
-                picked = resolve_choices(conn, pid, choices)
+                picked = resolve_choices(conn, p["id"], choices)
                 weights = [row["price"] * slot["qty"] for slot, row in picked]
                 allocs = allocate(amount, weights, [slot["qty"] for slot, _ in picked])
                 parts = [(row["product_id"], row["name"], slot["qty"] * qty, a)
@@ -623,8 +658,8 @@ def save_slip(conn, lines, pay_method: str = "현금", memo: str = "",
         total = sum(it[2] for it in items)
         slip_no = next_slip_no(conn, now)
         cur = conn.execute(
-            "INSERT INTO slips(slip_no, created_at, pay_method, total, memo) VALUES (?,?,?,?,?)",
-            (slip_no, _now_str(now), pay_method, total, memo or ""))
+            "INSERT INTO slips(slip_no, created_at, pay_method, total, memo, discount) VALUES (?,?,?,?,?,?)",
+            (slip_no, _now_str(now), pay_method, total, memo or "", discount))
         slip_id = cur.lastrowid
         for p, qty, amount, parts in items:
             c2 = conn.execute(
@@ -636,7 +671,118 @@ def save_slip(conn, lines, pay_method: str = "현금", memo: str = "",
                 "INSERT INTO slip_item_parts(slip_item_id, product_id, product_name, qty, alloc_amount) "
                 "VALUES (?,?,?,?,?)", [(item_id, *part) for part in parts])
         conn.execute("DELETE FROM cart_draft")
+        conn.execute("DELETE FROM settings WHERE key = 'draft_discount'")
         return slip_id, slip_no, total
+
+
+def refund_line_amount(item, k: int) -> int:
+    """Won given back for ``k`` more units of one slip line (``item`` from get_slip_items)."""
+    left_q = item["qty"] - item["refund_qty"]
+    left_a = item["amount"] - item["refund_amount"]
+    if k <= 0 or left_q <= 0:
+        return 0
+    return left_a if k >= left_q else left_a * k // left_q
+
+
+def refund_slip(conn, slip_id: int, qtys: dict, memo: str = "",
+                now: _dt.datetime | None = None) -> int:
+    """Give money back for some (or all) items of a slip.
+    ``qtys``: {slip_item_id: how many to give back}. A set is given back as a
+    whole set. Returns the won to give back. All in one transaction.
+
+    Each line's refund is its remaining amount × (given back / remaining qty),
+    rounded down, and the last unit always takes exactly what is left, so the
+    refunds of a line never add up to more or less than what was paid."""
+    with transaction(conn):
+        slip = get_slip(conn, slip_id)
+        if slip is None:
+            raise UserError("전표를 찾을 수 없어요.")
+        if slip["canceled"]:
+            raise UserError("취소한 전표는 환불할 수 없어요.")
+        if slip["refunded"]:
+            raise UserError("이미 모두 환불한 전표예요.")
+        items = {it["id"]: it for it in get_slip_items(conn, slip_id)}
+        todo = []
+        for item_id, k in (qtys or {}).items():
+            k = int(k)
+            if k == 0:
+                continue
+            it = items.get(int(item_id))
+            if it is None:
+                raise UserError("이 전표에 없는 상품이에요.")
+            left_q = it["qty"] - it["refund_qty"]
+            if k < 0 or k > left_q:
+                raise UserError(f"'{it['product_name']}'은(는) {left_q}개까지만 환불할 수 있어요.")
+            todo.append((it, k))
+        if not todo:
+            raise UserError("환불할 상품과 개수를 골라 주세요.")
+        total = 0
+        cur = conn.execute("INSERT INTO refunds(slip_id, created_at, amount, memo) VALUES (?,?,0,?)",
+                           (slip_id, _now_str(now), memo or ""))
+        refund_id = cur.lastrowid
+        for it, k in todo:
+            left_q = it["qty"] - it["refund_qty"]
+            amount = refund_line_amount(it, k)
+            total += amount
+            conn.execute("UPDATE slip_items SET refund_qty = refund_qty + ?, refund_amount = refund_amount + ? "
+                         "WHERE id = ?", (k, amount, it["id"]))
+            conn.execute("INSERT INTO refund_items(refund_id, slip_item_id, product_name, qty, amount) "
+                         "VALUES (?,?,?,?,?)", (refund_id, it["id"], it["product_name"], k, amount))
+            parts = it["parts"]
+            if parts:
+                left = [pt["alloc_amount"] - pt["refund_amount"] for pt in parts]
+                if k == left_q:
+                    shares = left
+                else:
+                    shares = allocate(amount, left, [pt["qty"] - pt["refund_qty"] for pt in parts])
+                for pt, a in zip(parts, shares):
+                    per_set = pt["qty"] // it["qty"]
+                    conn.execute("UPDATE slip_item_parts SET refund_qty = refund_qty + ?, "
+                                 "refund_amount = refund_amount + ? WHERE id = ?",
+                                 (per_set * k, a, pt["id"]))
+        done = conn.execute("SELECT COALESCE(SUM(qty - refund_qty), 0) FROM slip_items WHERE slip_id = ?",
+                            (slip_id,)).fetchone()[0] == 0
+        conn.execute("UPDATE refunds SET amount = ? WHERE id = ?", (total, refund_id))
+        conn.execute("UPDATE slips SET refund_amount = refund_amount + ?, refunded = ? WHERE id = ?",
+                     (total, 1 if done else 0, slip_id))
+        return total
+
+
+def list_refunds(conn, slip_id: int) -> list[dict]:
+    """Refunds of a slip, oldest first, each with its items."""
+    out = []
+    for r in conn.execute("SELECT * FROM refunds WHERE slip_id = ? ORDER BY id", (slip_id,)).fetchall():
+        d = dict(r)
+        d["items"] = [dict(x) for x in conn.execute(
+            "SELECT product_name, qty, amount FROM refund_items WHERE refund_id = ? ORDER BY id", (r["id"],))]
+        out.append(d)
+    return out
+
+
+def slip_status(slip) -> str:
+    """'취소' / '환불' / '일부 환불' / '' for a slip row."""
+    if slip["canceled"]:
+        return "취소"
+    if slip["refunded"]:
+        return "환불"
+    if slip["refund_amount"]:
+        return "일부 환불"
+    return ""
+
+
+def slip_notes(slip) -> list[tuple[str, str]]:
+    """Extra lines for a printed slip: [(title, text)] for discount / refund / state."""
+    out = []
+    if slip["discount"]:
+        out.append(("할인", f"{slip['discount']:,}원 (상품 금액에 나눠서 뺐어요)"))
+    if slip["refund_amount"]:
+        out.append(("환불", f"{slip['refund_amount']:,}원 돌려줌 → 남은 금액 "
+                           f"{slip['total'] - slip['refund_amount']:,}원"))
+    if slip["canceled"]:
+        out.append(("상태", "취소된 전표"))
+    elif slip["refunded"]:
+        out.append(("상태", "모두 환불한 전표"))
+    return out
 
 
 def cancel_slip(conn, slip_id: int) -> None:

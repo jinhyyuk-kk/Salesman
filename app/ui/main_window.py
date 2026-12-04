@@ -124,6 +124,7 @@ class App:
                 ("F3", "전표", lambda: self.show_tab("slips")),
                 ("F4", "매출", lambda: self.show_tab("report")),
                 ("F5", "설정", lambda: self.show_tab("settings")),
+                ("F6", "할인", self.key_discount),
                 ("F8", "수량", self.key_qty),
                 ("F9", "세트", self.key_sets),
                 ("F12", "판매완료", self.key_checkout)]
@@ -174,6 +175,10 @@ class App:
         cur = self.tabs.get(self.current)
         if cur and cur.dirty:
             cur.on_show()
+
+    def key_discount(self):
+        self.show_tab("sell")
+        self.tabs["sell"].ask_discount()
 
     def key_qty(self):
         self.show_tab("sell")

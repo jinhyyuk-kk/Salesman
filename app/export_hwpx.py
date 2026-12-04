@@ -144,8 +144,8 @@ def build_slip_doc(conn, slip_id: int):
     _para(doc, f"전표번호: {slip['slip_no']}")
     _para(doc, f"시간: {created:%Y-%m-%d}({WEEKDAYS[created.weekday()]}) {created:%H:%M:%S}")
     _para(doc, f"결제 방법: {slip['pay_method']}")
-    if slip["canceled"]:
-        _para(doc, "※ 취소된 전표예요.", bold=True)
+    for k, v in models.slip_notes(slip):
+        _para(doc, f"{k}: {v}", bold=k == "상태")
     _para(doc, "")
     rows = []
     for it in items:

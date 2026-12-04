@@ -47,7 +47,10 @@ CREATE TABLE IF NOT EXISTS slips (
     pay_method  TEXT    NOT NULL DEFAULT '현금',
     total       INTEGER NOT NULL,
     memo        TEXT    DEFAULT '',
-    canceled    INTEGER NOT NULL DEFAULT 0
+    canceled    INTEGER NOT NULL DEFAULT 0,
+    discount      INTEGER NOT NULL DEFAULT 0,  -- won taken off; total is already after it
+    refund_amount INTEGER NOT NULL DEFAULT 0,  -- won given back so far (refunds table)
+    refunded      INTEGER NOT NULL DEFAULT 0   -- 1 = everything given back
 );
 
 CREATE TABLE IF NOT EXISTS slip_items (
@@ -57,8 +60,10 @@ CREATE TABLE IF NOT EXISTS slip_items (
     product_name TEXT    NOT NULL,
     unit_price   INTEGER NOT NULL,
     qty          INTEGER NOT NULL CHECK(qty > 0),
-    amount       INTEGER NOT NULL,
-    is_set       INTEGER NOT NULL DEFAULT 0
+    amount       INTEGER NOT NULL,              -- after the slip's discount share
+    is_set       INTEGER NOT NULL DEFAULT 0,
+    refund_qty    INTEGER NOT NULL DEFAULT 0,
+    refund_amount INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS slip_item_parts (
@@ -67,7 +72,27 @@ CREATE TABLE IF NOT EXISTS slip_item_parts (
     product_id    INTEGER REFERENCES products(id),
     product_name  TEXT    NOT NULL,
     qty           INTEGER NOT NULL CHECK(qty > 0),
-    alloc_amount  INTEGER NOT NULL
+    alloc_amount  INTEGER NOT NULL,
+    refund_qty    INTEGER NOT NULL DEFAULT 0,
+    refund_amount INTEGER NOT NULL DEFAULT 0
+);
+
+-- money given back to a customer (one row per refund; a slip can have several)
+CREATE TABLE IF NOT EXISTS refunds (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    slip_id     INTEGER NOT NULL REFERENCES slips(id),
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+    amount      INTEGER NOT NULL CHECK(amount >= 0),
+    memo        TEXT    NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS refund_items (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    refund_id     INTEGER NOT NULL REFERENCES refunds(id),
+    slip_item_id  INTEGER NOT NULL REFERENCES slip_items(id),
+    product_name  TEXT    NOT NULL,
+    qty           INTEGER NOT NULL CHECK(qty > 0),
+    amount        INTEGER NOT NULL
 );
 
 -- unit_price = price when the item was put in the cart, so recovery can tell
@@ -89,6 +114,8 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE INDEX IF NOT EXISTS idx_slips_created   ON slips(created_at);
 CREATE INDEX IF NOT EXISTS idx_items_slip      ON slip_items(slip_id);
 CREATE INDEX IF NOT EXISTS idx_parts_item      ON slip_item_parts(slip_item_id);
+CREATE INDEX IF NOT EXISTS idx_refunds_slip    ON refunds(slip_id);
+CREATE INDEX IF NOT EXISTS idx_refund_items    ON refund_items(refund_id);
 """
 
 EXPECTED_PRAGMAS = {
@@ -168,6 +195,14 @@ def init_db(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE cart_draft ADD COLUMN unit_price INTEGER NOT NULL DEFAULT 0")
     if "choices" not in cols:
         conn.execute("ALTER TABLE cart_draft ADD COLUMN choices TEXT NOT NULL DEFAULT ''")
+    # discount / refund columns for files made by older versions
+    for table, names in (("slips", ("discount", "refund_amount", "refunded")),
+                         ("slip_items", ("refund_qty", "refund_amount")),
+                         ("slip_item_parts", ("refund_qty", "refund_amount"))):
+        have = _columns(conn, table)
+        for name in names:
+            if name not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
     # categories: defaults on a new file, plus every category products already use
     if conn.execute("SELECT 1 FROM categories LIMIT 1").fetchone() is None:
         with transaction(conn):

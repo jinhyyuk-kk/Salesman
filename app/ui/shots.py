@@ -16,7 +16,8 @@ ALL_SHOTS = ("01_sell", "02_sell_set", "03_sets", "04_import", "05_report", "07_
 EXTRA_SHOTS = ("09_products", "10_slips", "11_settings", "12_set_menu", "13_categories")
 FESTIVAL_SHOTS = ("14_festival_sell", "15_set_group", "16_customer", "17_customer_idle",
                   "18_customer_done", "19_link_settings", "20_customer_setup",
-                  "21_message_box", "22_file_picker", "23_schedule", "24_festival_notice")
+                  "21_message_box", "22_file_picker", "23_schedule", "24_festival_notice",
+                  "25_discount", "26_refund")
 
 
 def _settle(root, secs=0.8):
@@ -429,6 +430,37 @@ def run_festival(out_dir: str, wanted) -> list[str]:
         from .autostart_ui import ScheduleDialog
         autostart.save({"on": True, "days": ["2026-12-20", "2026-12-21"], "mode": "cashier"})
         shoot_modal("23_schedule", lambda: ScheduleDialog(root).run(), lambda d: d.cancel())
+    if "25_discount" in wanted:
+        from .discount_dialog import DiscountDialog
+        sell.back_to_pick(push=False)          # no pay window left open from the shots above
+        app.show_tab("sell")
+        sell.cart.clear()
+        sell.cart.add(ids["에그마요"], 2)
+        sell.cart.add(ids["망고주스"])
+        sell.cart.set_discount(("pct", 10))
+        sell.render_cart()
+        _settle(root, 0.3)
+        shoot_modal("25_discount", lambda: DiscountDialog(root, sell.cart.subtotal, sell.cart.discount_spec).run(),
+                    lambda d: d.cancel())
+        sell.cart.clear()
+        sell.render_cart()
+    if "26_refund" in wanted:
+        from .refund_dialog import RefundDialog
+        sell.back_to_pick(push=False)
+        sid, _, _ = models.save_slip(conn, [(ids["망고주스"], 2), (ids["에그마요"], 1)])
+        app.mark_changed("slips")
+        app.show_tab("slips")
+        slips = app.tabs["slips"]
+        slips.reload()
+        slips.select_slip(sid)
+        _settle(root, 0.3)
+
+        def open_refund():
+            d = RefundDialog(root, models.get_slip(conn, sid), models.get_slip_items(conn, sid))
+            d.step(d.items[0], 1)
+            d.run()
+        shoot_modal("26_refund", open_refund, lambda d: d.cancel())
+        app.show_tab("sell")
     if "24_festival_notice" in wanted:
         from .autostart_ui import FestivalNotice
         swin = tk.Toplevel(root)

@@ -834,3 +834,113 @@ def test_order_strip_goes_back_after_sale(fest, monkeypatch):
     pump(app.root, 0.5)
     assert sell.order_title.cget("text") == "주문 번호" and sell.order_lbl.cget("text") == "02번"
     assert sell.change_lbl.cget("text") == "-"
+
+
+def test_discount_on_sell_screen_and_pay_window(fest, monkeypatch):
+    from app.ui import discount_dialog
+    app, ids, calls, answers = fest
+    sell = app.tabs["sell"]
+    sell.add(ids["에그마요"])
+    sell.add(ids["에그마요"])                                     # 5,000
+    answer = {"v": ("pct", 10)}
+    monkeypatch.setattr(discount_dialog, "ask_discount", lambda parent, sub, cur=None: answer["v"])
+    sell.ask_discount()
+    assert sell.cart.total == 4500 and sell.total_lbl.cget("text") == "4,500원"
+    assert sell.tv.item("D", "values")[0] == "10% 할인" and sell.tv.item("D", "values")[3] == "−500"
+    st = sell.display_state()
+    assert st["total"] == 4500 and st["discount"] == 500 and st["discount_text"] == "10% 할인"
+    sell.enter_pay()
+    pump(app.root, 0.1)
+    assert "10% 할인" in sell.pay_dialog.disc_lbl.cget("text")
+    answer["v"] = ("won", 1000)                                   # change it from the pay window
+    sell.ask_discount()
+    pump(app.root, 0.1)
+    assert sell.stage == "pay" and sell.pay_dialog is not None and sell.cart.total == 4000
+    assert sell.pay_dialog.total_lbl.cget("text") == "4,000원"
+    sell.checkout()
+    slip = m.get_slip(app.conn, 1)
+    assert slip["discount"] == 1000 and slip["total"] == 4000
+    assert "합계 4,000원" in calls["info"][-1]
+    answer["v"] = discount_dialog.REMOVE                           # empty cart: nothing happens
+    sell.ask_discount()
+    assert sell.cart.discount_spec is None
+
+
+def test_discount_window_itself(fest):
+    from app.ui.discount_dialog import DiscountDialog, REMOVE
+    app, ids, calls, answers = fest
+    d = DiscountDialog(app.root, 5000)
+    d.kind.set("pct")
+    d.value.set("10")
+    d.refresh()
+    assert d.after_lbl.cget("text") == "4,500원" and "−500원" in d.cut_lbl.cget("text")
+    d.value.set("abc")
+    assert "숫자만" in d.note.cget("text")
+    d.kind.set("won")
+    d.value.set("6000")
+    d.refresh()
+    assert "클 수 없어요" in d.note.cget("text")
+    d.ok()
+    assert d.winfo_exists() and d.result is None                   # stays open with the reason
+    d.pick(("won", 500))
+    d.ok()
+    assert d.result == ("won", 500) and not d.winfo_exists()
+    d = DiscountDialog(app.root, 5000, current=("pct", 20))
+    assert d.value.get() == "20" and d.kind.get() == "pct"
+    d.remove()
+    assert d.result == REMOVE
+
+
+def test_refund_from_slips_tab(fest, monkeypatch):
+    from app.ui import dialogs, refund_dialog
+    app, ids, calls, answers = fest
+    sell = app.tabs["sell"]
+    sell.add(ids["망고주스"])
+    sell.add(ids["망고주스"])
+    sell.add(ids["쿨피스"])                                       # 1,500×2 + 1,500
+    sell.enter_pay()
+    sell.checkout()
+    app.show_tab("slips")
+    slips = app.tabs["slips"]
+    pump(app.root, 0.1)
+    slips.tv.selection_set("0")
+    slips.show_items()
+    monkeypatch.setattr(dialogs, "ask_text", lambda parent, prompt, **kw: "pass1234")
+    items = m.get_slip_items(app.conn, 1)
+    mango = [it for it in items if it["product_name"] == "망고주스"][0]
+    monkeypatch.setattr(refund_dialog, "ask_refund", lambda parent, slip, its: {mango["id"]: 1})
+    slips.refund_slip()
+    assert "1,500원을 돌려 주세요" in calls["info"][-1]
+    assert slips.tv.item("0", "values")[4] == "일부 환불 (−1,500)"
+    assert slips.tv.selection() == ("0",)                          # still the same slip
+    texts = [slips.itv.item(i, "values")[0] for i in slips.itv.get_children()]
+    assert any("환불 1개" in t for t in texts) and any(t.startswith("↩ 환불") for t in texts)
+    assert "3,000원" in slips.count_lbl.cget("text")               # 4,500 - 1,500
+    monkeypatch.setattr(dialogs, "ask_text", lambda parent, prompt, **kw: "wrong")
+    slips.refund_slip()
+    assert calls["warn"][-1] == "비밀번호가 맞지 않아요."
+
+
+def test_refund_window_itself(fest):
+    from app.ui.refund_dialog import RefundDialog
+    app, ids, calls, answers = fest
+    sid, _, _ = m.save_slip(app.conn, [(ids["망고주스"], 3), (ids["에그마요"], 1)])
+    slip = m.get_slip(app.conn, sid)
+    items = m.get_slip_items(app.conn, sid)
+    d = RefundDialog(app.root, slip, items)
+    a, b = d.items
+    assert d.total() == 0
+    d.ok()
+    assert d.winfo_exists() and "1개 이상" in d.note.cget("text")
+    d.step(a, 1)
+    d.step(a, 1)
+    d.step(b, -1)                                                  # never below 0
+    assert d.qty[b["id"]].get() == 0 and d.total() == 3000
+    assert d.total_lbl.cget("text") == "3,000원"
+    d.all()
+    assert d.total() == 4500 + 2500
+    for _ in range(5):
+        d.step(a, 1)                                               # never above what is left
+    assert d.qty[a["id"]].get() == 3
+    d.ok()
+    assert d.result == {a["id"]: 3, b["id"]: 1}

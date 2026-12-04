@@ -260,8 +260,7 @@ def build_slip(conn, slip_id: int, path: str) -> None:
     lines = [f"전표번호: {slip['slip_no']}",
              f"시간: {created:%Y-%m-%d}({WEEKDAYS[created.weekday()]}) {created:%H:%M:%S}",
              f"결제 방법: {slip['pay_method']}"]
-    if slip["canceled"]:
-        lines.append("※ 취소된 전표예요.")
+    lines += [f"{k}: {v}" for k, v in models.slip_notes(slip)]
     _header(st, story, f"{shop} 전표", lines)
     story.append(Spacer(1, 8))
     rows, grey = [], []

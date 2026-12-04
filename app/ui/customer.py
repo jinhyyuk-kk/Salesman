@@ -389,6 +389,17 @@ class CustomerScreen:
             if parts:
                 tk.Label(self.rows, text="    └ " + " + ".join(map(str, parts)), bg=bg, fg="#505050",
                          font=retro.F["c_part"], anchor="w").pack(fill="x")
+        try:
+            cut = int(state.get("discount") or 0)
+        except (TypeError, ValueError):
+            cut = 0
+        if cut:
+            row = tk.Frame(self.rows, bg=retro.WARN_BG)
+            row.pack(fill="x", pady=(4, 0))
+            tk.Label(row, text=f"−{cut:,}원", bg=retro.WARN_BG, fg=retro.ERROR_FG, font=retro.F["c_num"],
+                     anchor="e", width=10).pack(side="right", padx=8)
+            tk.Label(row, text=str(state.get("discount_text") or "할인"), bg=retro.WARN_BG, fg=retro.ERROR_FG,
+                     font=retro.F["c_row"], anchor="w").pack(side="left", padx=8, pady=3)
         total = int(state.get("total") or 0)
         self.total_lbl.configure(text=f"{total:,}원")
         self.total_title.configure(text="받을 금액" if state.get("stage") == "pay" else "합계")

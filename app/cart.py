@@ -52,13 +52,35 @@ def _parse_choices(text) -> tuple:
         return ()
 
 
-def save_draft(conn, lines) -> None:
+DRAFT_DISCOUNT = "draft_discount"     # settings key: discount of the unfinished cart ("won:500")
+
+
+def _spec_text(spec) -> str:
+    return f"{spec[0]}:{int(spec[1])}" if spec else ""
+
+
+def _parse_spec(text):
+    try:
+        kind, value = str(text or "").split(":")
+        if kind in ("won", "pct") and int(value) > 0:
+            return (kind, int(value))
+    except ValueError:
+        pass
+    return None
+
+
+def save_draft(conn, lines, discount_spec=None) -> None:
     with transaction(conn):
         conn.execute("DELETE FROM cart_draft")
         conn.executemany(
             "INSERT INTO cart_draft(pos, product_id, qty, unit_price, choices) VALUES (?,?,?,?,?)",
             [(i, ln.product_id, ln.qty, ln.unit_price, _choices_text(ln.choices))
              for i, ln in enumerate(lines, start=1)])
+        if discount_spec and lines:
+            conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES (?,?)",
+                         (DRAFT_DISCOUNT, _spec_text(discount_spec)))
+        else:
+            conn.execute("DELETE FROM settings WHERE key = ?", (DRAFT_DISCOUNT,))
 
 
 class Cart:
@@ -66,11 +88,26 @@ class Cart:
         self.conn = conn
         self.autosave = autosave
         self.lines: list[CartLine] = []
+        self.discount_spec = None          # None, ("won", n) or ("pct", p)
 
     # ---- queries
     @property
-    def total(self) -> int:
+    def subtotal(self) -> int:
+        """Before the discount."""
         return sum(ln.amount for ln in self.lines)
+
+    @property
+    def discount(self) -> int:
+        """Won taken off (a won discount never goes over the subtotal)."""
+        try:
+            return models.discount_amount(self.subtotal, self.discount_spec)
+        except models.UserError:
+            return 0
+
+    @property
+    def total(self) -> int:
+        """What the customer pays."""
+        return self.subtotal - self.discount
 
     @property
     def unit_count(self) -> int:
@@ -89,8 +126,21 @@ class Cart:
 
     # ---- changes (each one autosaves)
     def _changed(self) -> None:
+        if not self.lines:
+            self.discount_spec = None          # an empty cart has no discount
         if self.autosave:
-            save_draft(self.conn, self.lines)
+            save_draft(self.conn, self.lines, self.discount_spec)
+
+    def set_discount(self, spec) -> int:
+        """Set (or with None remove) the discount. Returns the won taken off."""
+        if spec:
+            spec = (spec[0], int(spec[1]))
+            models.discount_amount(self.subtotal, spec)        # checks the value (UserError)
+            if spec[1] == 0:
+                spec = None
+        self.discount_spec = spec or None
+        self._changed()
+        return self.discount
 
     def add(self, product_id: int, qty: int = 1, choices=None) -> int:
         """Add a product; adding the same product again increases its qty.
@@ -158,8 +208,9 @@ class Cart:
         """Save the slip; the draft is cleared in the same transaction."""
         result = models.save_slip(self.conn, [(ln.product_id, ln.qty, ln.choices or None)
                                               for ln in self.lines],
-                                  pay_method, memo, now)
+                                  pay_method, memo, now, discount=self.discount)
         self.lines = []
+        self.discount_spec = None
         return result
 
 
@@ -170,10 +221,18 @@ class DraftRecovery:
     lines: list            # CartLine with current names/prices
     skipped: list          # names of products that are hidden/deleted now
     price_changes: list    # [(name, old_price, new_price)]
+    discount_spec: tuple | None = None
+
+    @property
+    def subtotal(self) -> int:
+        return sum(ln.amount for ln in self.lines)
 
     @property
     def total(self) -> int:
-        return sum(ln.amount for ln in self.lines)
+        try:
+            return self.subtotal - models.discount_amount(self.subtotal, self.discount_spec)
+        except models.UserError:
+            return self.subtotal
 
     @property
     def unit_count(self) -> int:
@@ -203,22 +262,26 @@ def load_draft(conn) -> DraftRecovery:
         if r["unit_price"] and r["unit_price"] != p["price"]:
             changes.append((p["name"], r["unit_price"], p["price"]))
         lines.append(line)
-    return DraftRecovery(lines, skipped, changes)
+    spec = _parse_spec(models.get_setting(conn, DRAFT_DISCOUNT, ""))
+    return DraftRecovery(lines, skipped, changes, spec if lines else None)
 
 
 def restore(cart: Cart, rec: DraftRecovery) -> None:
     cart.lines = list(rec.lines)
+    cart.discount_spec = rec.discount_spec
     cart._changed()  # rewrite the draft with current prices / without skipped items
 
 
 def discard_draft(conn) -> None:
     with transaction(conn):
         conn.execute("DELETE FROM cart_draft")
+        conn.execute("DELETE FROM settings WHERE key = ?", (DRAFT_DISCOUNT,))
 
 
 def recovery_message(rec: DraftRecovery) -> str:
     msg = (f"지난번에 판매 완료하지 못한 장바구니가 있어요. "
-           f"(상품 {rec.unit_count}개, 합계 {models.won(rec.total)}) 불러올까요?")
+           f"(상품 {rec.unit_count}개, 합계 {models.won(rec.total)}"
+           f"{', ' + models.discount_text(rec.discount_spec) if rec.discount_spec else ''}) 불러올까요?")
     if rec.skipped:
         msg += "\n\n지금은 팔지 않는 상품은 빼고 불러와요: " + ", ".join(rec.skipped)
     if rec.price_changes:

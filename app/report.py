@@ -50,7 +50,10 @@ def period_text(start: _dt.date, end: _dt.date) -> str:
     return f(start) if start == end else f"{f(start)} ~ {f(end)}"
 
 
-_WHERE = "s.created_at >= ? AND s.created_at < ? AND s.canceled = 0"
+# canceled slips and slips that were given back completely are left out of every total;
+# partly refunded slips count with what is left (total - refund_amount, qty - refund_qty).
+_WHERE = "s.created_at >= ? AND s.created_at < ? AND s.canceled = 0 AND s.refunded = 0"
+_NET = "(s.total - s.refund_amount)"
 
 
 def _rows(conn, sql, args):
@@ -68,7 +71,7 @@ def _add_share(rows, key="amount"):
 
 def summary(conn, start, end) -> dict:
     a, b = range_args(start, end)
-    r = conn.execute(f"SELECT COALESCE(SUM(s.total),0) t, COUNT(*) n FROM slips s WHERE {_WHERE}",
+    r = conn.execute(f"SELECT COALESCE(SUM({_NET}),0) t, COUNT(*) n FROM slips s WHERE {_WHERE}",
                      (a, b)).fetchone()
     total, count = r["t"], r["n"]
     avg = (total + count // 2) // count if count else 0
@@ -81,14 +84,14 @@ def summary(conn, start, end) -> dict:
 def by_date(conn, start, end):
     a, b = range_args(start, end)
     return _add_share(_rows(conn, f"""
-        SELECT substr(s.created_at,1,10) AS day, COUNT(*) AS count, SUM(s.total) AS amount
+        SELECT substr(s.created_at,1,10) AS day, COUNT(*) AS count, SUM({_NET}) AS amount
         FROM slips s WHERE {_WHERE} GROUP BY day ORDER BY day""", (a, b)))
 
 
 def by_payment(conn, start, end):
     a, b = range_args(start, end)
     return _add_share(_rows(conn, f"""
-        SELECT s.pay_method AS name, COUNT(*) AS count, SUM(s.total) AS amount
+        SELECT s.pay_method AS name, COUNT(*) AS count, SUM({_NET}) AS amount
         FROM slips s WHERE {_WHERE} GROUP BY s.pay_method ORDER BY amount DESC, name""", (a, b)))
 
 
@@ -96,7 +99,7 @@ def by_hour(conn, start, end):
     a, b = range_args(start, end)
     return _add_share(_rows(conn, f"""
         SELECT CAST(substr(s.created_at,12,2) AS INTEGER) AS hour, COUNT(*) AS count,
-               SUM(s.total) AS amount
+               SUM({_NET}) AS amount
         FROM slips s WHERE {_WHERE} GROUP BY hour ORDER BY hour""", (a, b)))
 
 
@@ -104,17 +107,20 @@ def _lines_sql(view: str) -> str:
     """SQL yielding (name, pid, qty, amount) per sold line for the given set view."""
     if view == "set":
         return f"""
-            SELECT i.product_name AS name, i.product_id AS pid, i.qty AS qty, i.amount AS amount
-            FROM slips s JOIN slip_items i ON i.slip_id = s.id WHERE {_WHERE}"""
+            SELECT i.product_name AS name, i.product_id AS pid, i.qty - i.refund_qty AS qty,
+                   i.amount - i.refund_amount AS amount
+            FROM slips s JOIN slip_items i ON i.slip_id = s.id WHERE {_WHERE} AND i.qty > i.refund_qty"""
     if view == "unpack":
         return f"""
-            SELECT i.product_name AS name, i.product_id AS pid, i.qty AS qty, i.amount AS amount
-            FROM slips s JOIN slip_items i ON i.slip_id = s.id WHERE {_WHERE} AND i.is_set = 0
+            SELECT i.product_name AS name, i.product_id AS pid, i.qty - i.refund_qty AS qty,
+                   i.amount - i.refund_amount AS amount
+            FROM slips s JOIN slip_items i ON i.slip_id = s.id
+            WHERE {_WHERE} AND i.is_set = 0 AND i.qty > i.refund_qty
             UNION ALL
-            SELECT pt.product_name, pt.product_id, pt.qty, pt.alloc_amount
+            SELECT pt.product_name, pt.product_id, pt.qty - pt.refund_qty, pt.alloc_amount - pt.refund_amount
             FROM slips s JOIN slip_items i ON i.slip_id = s.id
                  JOIN slip_item_parts pt ON pt.slip_item_id = i.id
-            WHERE {_WHERE} AND i.is_set = 1"""
+            WHERE {_WHERE} AND i.is_set = 1 AND pt.qty > pt.refund_qty"""
     raise ValueError(view)
 
 
@@ -143,9 +149,10 @@ def by_category(conn, start, end, view: str = "set"):
 def by_set(conn, start, end):
     a, b = range_args(start, end)
     return _add_share(_rows(conn, f"""
-        SELECT i.product_name AS name, SUM(i.qty) AS qty, SUM(i.amount) AS amount
+        SELECT i.product_name AS name, SUM(i.qty - i.refund_qty) AS qty,
+               SUM(i.amount - i.refund_amount) AS amount
         FROM slips s JOIN slip_items i ON i.slip_id = s.id
-        WHERE {_WHERE} AND i.is_set = 1
+        WHERE {_WHERE} AND i.is_set = 1 AND i.qty > i.refund_qty
         GROUP BY i.product_name ORDER BY amount DESC, name""", (a, b)))
 
 
@@ -168,7 +175,8 @@ def compute_all(conn, start, end) -> dict:
 
 def slips_in_range(conn, start, end):
     a, b = range_args(start, end)
-    return _rows(conn, f"""SELECT s.id, s.slip_no, s.created_at, s.pay_method, s.total, s.memo
+    return _rows(conn, f"""SELECT s.id, s.slip_no, s.created_at, s.pay_method, {_NET} AS total,
+               s.memo, s.discount, s.refund_amount
         FROM slips s WHERE {_WHERE} ORDER BY s.created_at, s.id""", (a, b))
 
 
@@ -177,16 +185,17 @@ def items_in_range(conn, start, end):
     unit_price, qty, amount, is_set, parts=[{name, qty, alloc_amount}])."""
     a, b = range_args(start, end)
     items = _rows(conn, f"""
-        SELECT i.id, s.slip_no, s.created_at, i.product_name AS name, i.unit_price, i.qty,
-               i.amount, i.is_set
-        FROM slips s JOIN slip_items i ON i.slip_id = s.id WHERE {_WHERE}
+        SELECT i.id, s.slip_no, s.created_at, i.product_name AS name, i.unit_price,
+               i.qty - i.refund_qty AS qty, i.amount - i.refund_amount AS amount, i.is_set
+        FROM slips s JOIN slip_items i ON i.slip_id = s.id WHERE {_WHERE} AND i.qty > i.refund_qty
         ORDER BY s.created_at, s.id, i.id""", (a, b))
     parts: dict[int, list] = {}
     for r in conn.execute(f"""
-        SELECT pt.slip_item_id, pt.product_name AS name, pt.qty, pt.alloc_amount
+        SELECT pt.slip_item_id, pt.product_name AS name, pt.qty - pt.refund_qty AS qty,
+               pt.alloc_amount - pt.refund_amount AS alloc_amount
         FROM slips s JOIN slip_items i ON i.slip_id = s.id
              JOIN slip_item_parts pt ON pt.slip_item_id = i.id
-        WHERE {_WHERE} AND i.is_set = 1 ORDER BY pt.id""", (a, b)):
+        WHERE {_WHERE} AND i.is_set = 1 AND pt.qty > pt.refund_qty ORDER BY pt.id""", (a, b)):
         parts.setdefault(r["slip_item_id"], []).append(
             {"name": r["name"], "qty": r["qty"], "alloc_amount": r["alloc_amount"]})
     for it in items:

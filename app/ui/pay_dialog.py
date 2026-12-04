@@ -39,6 +39,14 @@ class PayDialog(tk.Toplevel):
         tk.Label(box, text="받을 금액", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["bold"]).pack(side="left", padx=6)
         self.total_lbl = retro.digital(box, font="change", text=retro.won(sell.cart.total))
         self.total_lbl.pack(side="right", fill="x", expand=True)
+        disc = tk.Frame(body, bg=retro.PANEL)
+        disc.pack(fill="x", pady=(0, 4))
+        cut = sell.cart.discount
+        self.disc_lbl = retro.label(disc, (f"{models.discount_text(sell.cart.discount_spec)}  "
+                                           f"(−{cut:,}원, 원래 {sell.cart.subtotal:,}원)") if cut else "할인 없음",
+                                    font="bold" if cut else "small", fg=retro.ERROR_FG if cut else retro.GREY_TEXT)
+        self.disc_lbl.pack(side="left")
+        retro.button(disc, "할인 F6", sell.ask_discount, bg=retro.WARN_BG, font="normal").pack(side="right")
 
         methods = tk.Frame(body, bg=retro.PANEL)
         methods.pack(fill="x", pady=(0, 4))

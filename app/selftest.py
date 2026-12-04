@@ -59,6 +59,17 @@ def run() -> int:
         assert not cart.has_draft(conn)
         say(f"slip ok {no} total={total}")
 
+        # discount + refund: a second slip, 10% off, given back in two steps (totals stay 9,502)
+        k.add(cola, 3)
+        assert k.set_discount(("pct", 10)) == 450 and k.total == 4050
+        sid2, _, total2 = k.checkout("카드")
+        it2 = models.get_slip_items(conn, sid2)[0]
+        assert total2 == 4050 and it2["amount"] == 4050 and models.get_slip(conn, sid2)["discount"] == 450
+        assert models.refund_slip(conn, sid2, {it2["id"]: 1}) == 1350
+        assert models.refund_slip(conn, sid2, {it2["id"]: 2}) == 2700
+        assert models.get_slip(conn, sid2)["refunded"] == 1
+        say("discount + refund ok")
+
         today = _dt.date.today()
         rep = report.build_report(conn, today, today, models.shop_name(conn))
         assert rep.summary["total"] == 9502

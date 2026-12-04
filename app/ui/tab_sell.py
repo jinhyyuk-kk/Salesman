@@ -90,6 +90,7 @@ class SellTab(Tab):
         retro.button(ctl, "−", self.dec, width=3).pack(side="left", padx=1)
         retro.button(ctl, "삭제", self.remove).pack(side="left", padx=1)
         retro.button(ctl, "수량 F8", self.ask_qty).pack(side="left", padx=1)
+        retro.button(ctl, "할인 F6", self.ask_discount, bg=retro.WARN_BG).pack(side="left", padx=1)
         retro.button(ctl, "전체 지우기 Esc", self.clear, bg=retro.DANGER_BG).pack(side="right", padx=1)
 
         fr, self.tv = retro.tree(right, ("name", "qty", "price", "amount"),
@@ -301,6 +302,8 @@ class SellTab(Tab):
         if not sel:
             return None
         iid = sel[0]
+        if not iid.startswith("L"):        # the 할인 line
+            return None
         return int(iid[1:].split("p")[0])
 
     def _on_select(self, _=None):
@@ -319,12 +322,35 @@ class SellTab(Tab):
             for j, (pname, pq) in enumerate(ln.parts):
                 tv.insert("", "end", iid=f"L{i}p{j}", values=(f"   └ {pname} ×{pq * ln.qty}", "", "", ""),
                           tags=(retro.stripe(i), "part"))
+        if self.cart.discount:
+            tv.insert("", "end", iid="D", tags=(retro.stripe(len(self.cart.lines)), "error"),
+                      values=(models.discount_text(self.cart.discount_spec), "", "",
+                              f"−{self.cart.discount:,}"))
         if select is not None and 0 <= select < len(self.cart.lines):
             tv.selection_set(f"L{select}")
             tv.see(f"L{select}")
         if self.stage == "pay" and (self.cart.is_empty() or self.cart.total != self._pay_total):
             self.back_to_pick(push=False)     # cart changed: show the new amount first
         self.update_totals()
+
+    def ask_discount(self):
+        """[할인] / F6: take won or % off the whole order (also from the pay window)."""
+        if self.cart.is_empty():
+            self.app.flash_status("장바구니가 비어 있어요.")
+            return
+        from .discount_dialog import REMOVE, ask_discount
+        reopen = self.stage == "pay"
+        if reopen:
+            self.back_to_pick(push=False)        # one window at a time
+        spec = ask_discount(self.app.root, self.cart.subtotal, self.cart.discount_spec)
+        if spec is not None:
+            try:
+                self.cart.set_discount(None if spec == REMOVE else spec)
+            except models.UserError as e:
+                dialogs.warn(str(e), self.app.root)
+            self.render_cart()
+        if reopen and not self.cart.is_empty():
+            self.enter_pay()
 
     def _with_selected(self, fn):
         i = self.selected_index()
@@ -432,6 +458,7 @@ class SellTab(Tab):
                        [n for n, _ in ln.parts][:4] if ln.is_set else []]
                       for ln in self.cart.lines],
             "total": self.cart.total, "pay": self.pay.get(), "received": received, "change": change,
+            "discount": self.cart.discount, "discount_text": models.discount_text(self.cart.discount_spec),
             "stage": self.stage, "menu": getattr(self, "_menu", []), "done": done,
         }
 

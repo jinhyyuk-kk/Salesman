@@ -1,4 +1,4 @@
-"""③ 전표 보기 — slips of one day, their items, cancel and print one slip."""
+"""③ 전표 보기 — slips of one day, their items, refund, cancel and print one slip."""
 from __future__ import annotations
 
 import datetime as _dt
@@ -45,6 +45,7 @@ class SlipsTab(Tab):
 
         actions = retro.panel(self.frame)
         actions.pack(side="bottom", fill="x", padx=4, pady=(2, 4))
+        retro.button(actions, "환불하기", self.refund_slip, bg=retro.SOFT_PRIMARY).pack(side="left", padx=2, pady=3)
         retro.button(actions, "전표 취소", self.cancel_slip, bg=retro.DANGER_BG).pack(side="left", padx=2, pady=3)
         self.print_btn = retro.button(actions, "이 전표 출력하기", self.print_slip, bg=retro.OK_BG)
         self.print_btn.pack(side="left", padx=2)
@@ -86,21 +87,50 @@ class SlipsTab(Tab):
         rows = models.list_slips(self.conn, self.day, limit=PAGE, offset=len(self.slip_ids))
         start = len(self.slip_ids)
         for i, r in enumerate(rows, start=start):
-            tags = (retro.stripe(i),) + (("canceled",) if r["canceled"] else ())
-            self.tv.insert("", "end", iid=str(i), tags=tags, values=(
-                r["slip_no"], r["created_at"][11:19], r["pay_method"], f"{r['total']:,}",
-                "취소됨 ✕" if r["canceled"] else ""))
+            self.tv.insert("", "end", iid=str(i), tags=self._tags(i, r), values=self._values(r))
             self.slip_ids.append(r["id"])
         shown = len(self.slip_ids)
         a, b = models.day_range(self.day)
         live = self.conn.execute(
-            "SELECT COUNT(*), COALESCE(SUM(total),0) FROM slips WHERE created_at >= ? AND created_at < ? "
-            "AND canceled = 0", (a, b)).fetchone()
+            "SELECT COUNT(*), COALESCE(SUM(total - refund_amount),0) FROM slips "
+            "WHERE created_at >= ? AND created_at < ? AND canceled = 0 AND refunded = 0", (a, b)).fetchone()
         self.count_lbl.configure(
             text=f"{self.day:%Y-%m-%d}({WEEKDAYS[self.day.weekday()]})  전표 {self.total_count}장"
-                 f"  (취소 뺀 합계 {retro.won(live[1])})")
+                 f"  (취소·환불 뺀 합계 {retro.won(live[1])})")
         self.more_btn.configure(state="normal" if shown < self.total_count else "disabled",
                                 text=f"더 보기 ({shown}/{self.total_count})" if self.total_count > PAGE else "더 보기")
+
+    @staticmethod
+    def _values(r):
+        state = models.slip_status(r)
+        if state == "취소":
+            state = "취소됨 ✕"
+        elif state == "일부 환불":
+            state = f"일부 환불 (−{r['refund_amount']:,})"
+        elif state == "환불":
+            state = "환불됨 ↩"
+        if r["discount"] and not state:
+            state = f"할인 {r['discount']:,}원"
+        return (r["slip_no"], r["created_at"][11:19], r["pay_method"], f"{r['total']:,}", state)
+
+    @staticmethod
+    def _tags(i, r):
+        return (retro.stripe(i),) + (("canceled",) if r["canceled"] or r["refunded"] else ())
+
+    def _refresh_row(self, sid):
+        """Update one row after a refund / cancel (the list itself stays where it is)."""
+        if sid not in self.slip_ids:
+            return
+        i = self.slip_ids.index(sid)
+        r = models.get_slip(self.conn, sid)
+        self.tv.item(str(i), values=self._values(r), tags=self._tags(i, r))
+
+    def select_slip(self, sid):
+        if sid in self.slip_ids:
+            iid = str(self.slip_ids.index(sid))
+            self.tv.selection_set(iid)
+            self.tv.see(iid)
+        self.show_items()
 
     def selected(self):
         sel = self.tv.selection()
@@ -114,14 +144,59 @@ class SlipsTab(Tab):
         if sid is None:
             return
         n = 0
+        slip = models.get_slip(self.conn, sid)
         for it in models.get_slip_items(self.conn, sid):
             name = ("[세트] " if it["is_set"] else "") + it["product_name"]
+            if it["refund_qty"]:
+                name += f"  (환불 {it['refund_qty']}개)"
+            tags = (retro.stripe(n),) + (("canceled",) if it["refund_qty"] >= it["qty"] else ())
             self.itv.insert("", "end", values=(name, f"{it['unit_price']:,}", it["qty"], f"{it['amount']:,}"),
-                            tags=(retro.stripe(n),))
+                            tags=tags)
             for p in it["parts"]:
                 self.itv.insert("", "end", values=(f"   └ {p['product_name']} ×{p['qty']}", "", "", ""),
                                 tags=(retro.stripe(n), "part"))
             n += 1
+        if slip["discount"]:
+            self.itv.insert("", "end", values=(f"할인 {slip['discount']:,}원 (금액에 나눠서 뺐어요)", "", "",
+                                               f"−{slip['discount']:,}"), tags=(retro.stripe(n), "part"))
+            n += 1
+        for rf in models.list_refunds(self.conn, sid):
+            what = ", ".join(f"{x['product_name']}×{x['qty']}" for x in rf["items"])
+            self.itv.insert("", "end", values=(f"↩ 환불 {rf['created_at'][11:16]}  {what}", "", "",
+                                               f"−{rf['amount']:,}"), tags=(retro.stripe(n), "error"))
+            n += 1
+
+    def refund_slip(self):
+        sid = self.selected()
+        if sid is None:
+            dialogs.info("먼저 환불할 전표를 골라 주세요.", self.app.root)
+            return
+        slip = models.get_slip(self.conn, sid)
+        if slip["canceled"]:
+            dialogs.info("취소한 전표는 환불할 수 없어요.", self.app.root)
+            return
+        if slip["refunded"]:
+            dialogs.info("이미 모두 환불한 전표예요.", self.app.root)
+            return
+        pw = dialogs.ask_text(self.app.root, "환불하려면 관리자 비밀번호를 넣어 주세요.", show="*")
+        if pw is None:
+            return
+        if not models.check_password(self.conn, pw):
+            dialogs.warn("비밀번호가 맞지 않아요.", self.app.root)
+            return
+        from .refund_dialog import ask_refund
+        qtys = ask_refund(self.app.root, slip, models.get_slip_items(self.conn, sid))
+        if not qtys:
+            return
+        try:
+            amount = models.refund_slip(self.conn, sid, qtys)
+        except models.UserError as e:
+            dialogs.warn(str(e), self.app.root)
+            return
+        self.app.mark_changed("slips")          # reloads this list
+        self._refresh_row(sid)
+        self.select_slip(sid)
+        dialogs.info(f"환불했어요!\n손님에게 {retro.won(amount)}을 돌려 주세요.", self.app.root)
 
     def cancel_slip(self):
         sid = self.selected()
