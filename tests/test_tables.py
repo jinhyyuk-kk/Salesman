@@ -655,12 +655,12 @@ def test_second_screen_shows_tables(conn, shop):
         assert app.toggle_second_screen() is True
         scr = app.second_screen
         pump(root)
-        assert scr.level.cget("text") == "여유"
+        assert scr.panel.level.cget("text") == "여유"
         _sell(conn, shop)
         app.tables_changed()
         pump(root)
-        assert "사용 중 1 / 8" in scr.counts.cget("text")
-        assert scr.board.data[1]["busy"]
+        assert "사용 중 1 / 8" in scr.panel.counts.cget("text")
+        assert scr.panel.board.data[1]["busy"]
         app.toggle_second_screen()
         assert app.second_screen is None
         app.on_close()

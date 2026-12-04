@@ -248,6 +248,25 @@ def test_admin_and_connected_laptop_together(conn, tmp_path, monkeypatch):
         app.devices_changed()
         assert _pump([ra], lambda: isinstance(runner.screen, device_ui.BoardScreen)
                      and runner.screen.cards["count"].cget("text") == "1건", secs=12)
+        # role -> 두 번째 화면 (wireless): "화면 비율을 조정하고 있습니다..." -> 완료 -> tables + busy level
+        from app import tables as tables_mod
+        from app.ui import second_screen
+        tables_mod.set_on(conn, True)
+        app.restart_link()
+        app.tables_changed()
+        devices.save_devices(conn, [{"id": did, "name": "노트북", "role": "second"}])
+        app.devices_changed()
+        assert _pump([ra], lambda: isinstance(runner.screen, second_screen.RemoteSecondScreen))
+        scr = runner.screen
+        assert scr.adjust.label.cget("text") in (second_screen.ADJUST_TEXT, second_screen.DONE_TEXT)
+        assert _pump([ra], lambda: scr.adjust.done)
+        assert _pump([ra], lambda: scr.cong is not None and scr.panel.level.cget("text") in second_screen.LEVEL_COLORS
+                     and len(scr.panel.board.data) == 8, secs=12)
+        assert "/ 8" in scr.panel.counts.cget("text")
+        # a tap on the 2nd screen frees / takes a table on the admin laptop
+        monkeypatch.setattr(second_screen, "ask_tap", lambda parent, t: "busy")
+        scr.tap(scr.panel.board.data[1])
+        assert _pump([ra], lambda: tables_mod.states(conn)[0]["busy"])
         # role taken away -> 대기 screen again
         devices.save_devices(conn, [{"id": did, "name": "노트북", "role": ""}])
         app.devices_changed()

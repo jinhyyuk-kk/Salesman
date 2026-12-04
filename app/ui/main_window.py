@@ -398,7 +398,7 @@ class App:
                 now = time.monotonic()
                 if now - self._board_at >= 2.0:
                     self._board_at = now
-                    if any(d["role"] == "board" for d in devices.saved(self.conn)):
+                    if any(d["role"] in devices.BOARD_ROLES for d in devices.saved(self.conn)):
                         self.link.set_board(devices.board_data(self.conn))
         except Exception:
             log.exception("connected laptops tick failed")

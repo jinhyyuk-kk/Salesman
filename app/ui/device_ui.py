@@ -4,7 +4,7 @@ Admin laptop:  DevicesDialog — [설정 → 연결된 기기 관리]: the lapto
                network, a role for each, [기기 저장하기] (at most 10).
 Other laptop:  DeviceRunner — the "대기" screen; when the admin laptop is unlocked
                it starts the screen of its role (계산 / 손님 화면 / 테이블 관리자 /
-               주방 / 종합 리더보드) and goes back to 대기 if the role is taken away.
+               주방 / 종합 리더보드 / 두 번째 화면) and goes back to 대기 if the role is taken away.
                RemoteSales — the 계산 role: the normal sell screen, but each sale is
                saved on the admin laptop. BoardScreen — 종합 리더보드.
 """
@@ -331,18 +331,27 @@ class DeviceRunner:
         try:
             if role == "customer":
                 from .customer import CustomerScreen
-                lk = link_mod.DisplayLink(code, peers)
+                lk = link_mod.DisplayLink(code, peers, listen_port=link_mod.DISPLAY_PORT,
+                                         send_port=link_mod.CASHIER_PORT)
                 if not lk.start():
                     raise OSError(lk.error)
                 self.screen = CustomerScreen(self.root, lk, on_quit=self.quit_now)
             elif role in ("table", "kitchen"):
                 from .table_ui import ManagerScreen
-                lk = link_mod.TableLink(code, peers, role=role, name=self.me["name"])
+                lk = link_mod.TableLink(code, peers, role=role, name=self.me["name"],
+                                       listen_port=link_mod.TABLE_PORT, send_port=link_mod.CASHIER_PORT)
                 if not lk.start():
                     raise OSError(lk.error)
                 self.screen = ManagerScreen(self.root, lk, on_quit=self.quit_now, role=role)
             elif role == "board":
                 self.screen = BoardScreen(self.root, on_quit=self.quit_now)
+            elif role == "second":
+                from .second_screen import RemoteSecondScreen
+                lk = link_mod.TableLink(code, peers, role="table", name=f"{self.me['name']} (두 번째 화면)",
+                                       listen_port=link_mod.TABLE_PORT, send_port=link_mod.CASHIER_PORT)
+                if not lk.start():
+                    raise OSError(lk.error)
+                self.screen = RemoteSecondScreen(self.root, lk, on_quit=self.quit_now)
             elif role == "pos":
                 self._start_pos()
             self.role_running = role
@@ -371,6 +380,8 @@ class DeviceRunner:
                 scr.frame.destroy()
             except (tk.TclError, AttributeError):
                 pass
+            if self.role_running == "second" and not self.me.get("kiosk"):
+                self._full(False)          # the 2nd screen went full screen by itself
         app, self.app = self.app, None
         if app is not None:
             app.teardown()

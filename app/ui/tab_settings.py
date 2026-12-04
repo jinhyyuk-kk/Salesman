@@ -109,7 +109,7 @@ class SettingsTab(Tab):
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=(0, 6))
         retro.button(row, "연결된 기기 관리", self.open_devices, bg=retro.INFO_BG, font="small").pack(side="left")
-        retro.button(row, "두 번째 화면", self.app.toggle_second_screen, bg=retro.OK_BG, font="small").pack(
+        retro.button(row, "두 번째 화면", self.choose_second, bg=retro.OK_BG, font="small").pack(
             side="left", padx=4)
         self.power_lbl = retro.label(row, "", font="small", fg=retro.GREY_TEXT)
         self.power_lbl.pack(side="left", padx=8)
@@ -149,6 +149,24 @@ class SettingsTab(Tab):
         self.app.leave_kiosk()
         self.update_kiosk_info()
         self.app.flash_status("바탕화면을 다시 켰어요. 다음에 켤 때는 다시 포스기 모드예요.")
+
+    def choose_second(self):
+        """두 번째 화면: a monitor plugged into this laptop, or another laptop over Wi-Fi."""
+        if self.app.second_screen is not None:
+            self.app.toggle_second_screen()          # already open here: close it
+            return
+        from .. import tables
+        if not tables.is_on(self.conn):
+            dialogs.info("두 번째 화면은 테이블 현황을 보여 줘요.\n먼저 [테이블 번호 쓰기]를 켜 주세요.", self.app.root)
+            return
+        how = dialogs.choose(self.app.root, "테이블 현황을 어디에 띄울까요?",
+                             [("wire", "꽂은 모니터"), ("wifi", "무선 노트북")], title="두 번째 화면")
+        if how == "wire":
+            self.app.toggle_second_screen()
+        elif how == "wifi":
+            dialogs.info("다른 노트북에서 [연결 기기로 쓰기]를 누른 뒤,\n"
+                         "그 노트북의 권한을 '두 번째 화면'으로 고르고 [기기 저장하기]를 눌러 주세요.", self.app.root)
+            self.open_devices()
 
     def open_devices(self):
         from .device_ui import DevicesDialog

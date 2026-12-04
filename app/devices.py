@@ -12,7 +12,7 @@ How it works (pure Python, no tkinter; the network part is in link.py):
   * 포스기 모드 of the admin laptop is passed on: the laptops do the same.
 
 Roles: 계산 (a 2nd checkout: it sells, the sale is saved on the admin laptop),
-손님 화면, 테이블 관리자, 주방, 종합 리더보드.
+손님 화면, 테이블 관리자, 주방, 종합 리더보드, 두 번째 화면 (계산원이 보는 테이블 현황·혼잡도).
 """
 from __future__ import annotations
 
@@ -29,9 +29,11 @@ from . import paths
 log = logging.getLogger("salesslip")
 
 MAX_DEVICES = 10
-ROLES = ("", "pos", "customer", "table", "kitchen", "board")
+ROLES = ("", "pos", "customer", "table", "kitchen", "board", "second")
+BOARD_ROLES = ("board", "second")      # laptops that get the board packet
 ROLE_NAMES = {"": "권한 없음", "pos": "계산", "customer": "손님 화면", "table": "테이블 관리자",
-              "kitchen": "주방", "board": "종합 리더보드"}
+              "kitchen": "주방", "board": "종합 리더보드",
+              "second": "두 번째 화면"}
 NAME_MAX = 20
 SYNC_TABLES = ("categories", "products", "set_items")
 SYNC_SETTINGS = ("shop_name", "group_sets", "cash_hundreds", "table_on")
@@ -274,9 +276,10 @@ def board_data(conn, now: _dt.date | None = None) -> dict:
     start, end = report.today(now)
     s = report.summary(conn, start, end)
     top = report.by_product(conn, start, end, "set", order="qty")[:BOARD_TOP]
-    busy = None
+    busy = cong = None
     if tables.is_on(conn):
         busy = sum(1 for t in tables.states(conn) if t.get("busy"))
+        cong = tables.congestion(conn)
     return {"shop": models.shop_name(conn), "total": s["total"], "count": s["count"],
-            "busy": busy, "top": [[r["name"], int(r["qty"]), int(r["amount"])] for r in top],
+            "busy": busy, "cong": cong, "top": [[r["name"], int(r["qty"]), int(r["amount"])] for r in top],
             "at": _dt.datetime.now().strftime("%H:%M:%S")}

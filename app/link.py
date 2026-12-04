@@ -402,7 +402,7 @@ class CashierLink(_Base):
                 devs = {i: d for i, d in self._devs.items() if now - d["t"] < ALIVE_SECS}
                 roles = self._assign["devs"]
                 pos_ips = [d["ip"] for i, d in devs.items() if roles.get(i) == "pos"]
-                board_ips = [d["ip"] for i, d in devs.items() if roles.get(i) == "board"]
+                board_ips = [d["ip"] for i, d in devs.items() if roles.get(i) in ("board", "second")]
                 menu = []
                 if pos_ips and self._menu_parts and now - self._menu_at >= MENU_EVERY:
                     self._menu_at = now

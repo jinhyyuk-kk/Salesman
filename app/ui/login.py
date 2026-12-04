@@ -5,6 +5,7 @@ import tkinter as tk
 
 from .. import models
 from . import retro
+from .touchpad import TouchPad
 
 
 class LoginFrame(tk.Frame):
@@ -22,8 +23,15 @@ class LoginFrame(tk.Frame):
         tk.Label(title_bar, text="관리자 확인" if not self.first_run else "처음 설정",
                  bg=retro.NAVY, fg=retro.WHITE, font=retro.F["title"], anchor="w", padx=12).pack(fill="x", pady=6)
         tk.Frame(box, bg=retro.ACCENT, height=4).pack(fill="x")
-        inner = tk.Frame(box, bg=retro.PANEL)
-        inner.pack(padx=30, pady=16)
+        wrap = tk.Frame(box, bg=retro.PANEL)
+        wrap.pack()
+        inner = tk.Frame(wrap, bg=retro.PANEL)
+        inner.pack(side="left", padx=(30, 14), pady=16)
+        side = tk.Frame(wrap, bg=retro.PANEL)              # touch keys: type the password with a finger
+        side.pack(side="left", fill="y", padx=(0, 22), pady=16)
+        retro.label(side, "손가락으로 누르기", font="small", fg=retro.GREY_TEXT).pack(pady=(0, 4))
+        self.pad = TouchPad(side, on_enter=self.submit, enter_text="들어가기" if not self.first_run else "확인")
+        self.pad.pack()
         retro.mascot(inner, "mascot.png", sub=2).pack(pady=(0, 4))      # 전표콩
         retro.label(inner, "매출 전표기", font="big").pack()
         self.pw = tk.StringVar()
@@ -41,7 +49,7 @@ class LoginFrame(tk.Frame):
                     ("비밀번호 한 번 더", self.pw2, "*"))
             btn_text = "만들고 시작하기"
         else:
-            retro.label(inner, "비밀번호를 넣고 Enter 를 눌러 주세요.", font="normal").pack(before=form, pady=(6, 0))
+            retro.label(inner, "비밀번호를 넣고 Enter 를 눌러 주세요.\n(오른쪽 버튼을 눌러도 돼요)", font="normal").pack(before=form, pady=(6, 0))
             rows = (("비밀번호", self.pw, "*"),)
             btn_text = "들어가기"
         first_entry = None
@@ -50,6 +58,7 @@ class LoginFrame(tk.Frame):
             e = retro.entry(form, width=20, var=var, show=show, font="num")
             e.grid(row=r, column=1, pady=3)
             e.bind("<Return>", lambda ev: self.submit())
+            self.pad.attach(e)
             if first_entry is None and (show or not self.first_run):
                 first_entry = e
         self.msg = retro.label(inner, "", font="bold", fg=retro.ERROR_FG)
@@ -71,6 +80,7 @@ class LoginFrame(tk.Frame):
                              lambda: (self.destroy(), on_device()), bg=retro.WARN_BG).pack(pady=(6, 0))
         if first_entry is not None:
             first_entry.focus_set()
+            self.pad.target = first_entry      # the keys type the password first
 
     def submit(self):
         if self.first_run:

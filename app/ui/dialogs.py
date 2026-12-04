@@ -178,8 +178,9 @@ def yesno(msg, parent=None) -> bool:
                         default=True, cancel=False))
 
 
-def ask_text(parent, prompt, title=TITLE, show=None, initial="", width=24):
-    """Type a value. Returns the text or None when canceled."""
+def ask_text(parent, prompt, title=TITLE, show=None, initial="", width=24, touch=None):
+    """Type a value. Returns the text or None when canceled.
+    touch (default: on for a password, show="*"): on-screen keys for a finger."""
     d = _Modal(parent, title)
     retro.label(d, prompt, font="bold", bg=retro.PANEL, justify="left").pack(padx=16, pady=(14, 6), anchor="w")
     var = tk.StringVar(value=initial)
@@ -190,11 +191,18 @@ def ask_text(parent, prompt, title=TITLE, show=None, initial="", width=24):
     def ok(_=None):
         d.result = var.get()
         d.destroy()
+    touch = bool(show) if touch is None else touch
     row = tk.Frame(d, bg=retro.PANEL)
     row.pack(pady=(8, 12))
-    retro.button(row, "확인", ok, width=8).pack(side="left", padx=6)
+    if not touch:                     # the touch keys have their own 확인
+        retro.button(row, "확인", ok, width=8).pack(side="left", padx=6)
     retro.button(row, "취소", d.cancel, width=8).pack(side="left", padx=6)
     e.bind("<Return>", ok)
+    if touch:
+        from .touchpad import TouchPad
+        pad = TouchPad(d, on_enter=ok)
+        pad.pack(before=row, padx=16, pady=(6, 0))
+        pad.attach(e)
     d.first_focus = e
     return d.run()
 
