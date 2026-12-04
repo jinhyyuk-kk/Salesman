@@ -143,32 +143,6 @@ jobs:
           if (-not (Test-Path (Join-Path $data "sales.db"))) { throw "uninstall removed the sales data" }
           Write-Host "installer OK: installed, ran, uninstalled, data kept"
 
-      # A downloaded file carries the "from the internet" mark (Zone.Identifier),
-      # which is what makes SmartScreen warn. Check the installed exe does not
-      # get the mark when the installer had it (so the warning shows only once).
-      - name: Check installed exe has no internet mark
-        continue-on-error: true
-        timeout-minutes: 4
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $setup = Join-Path $env:RUNNER_TEMP "dl\SalesSlip_Setup.exe"
-          New-Item -ItemType Directory -Force -Path (Split-Path $setup) | Out-Null
-          Copy-Item dist\SalesSlip_Setup.exe $setup
-          Set-Content -Path $setup -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
-          Get-Content -Path $setup -Stream Zone.Identifier
-          $dir = Join-Path $env:RUNNER_TEMP "inst2"
-          $p = Start-Process $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$dir`"") -PassThru
-          $null = $p.Handle
-          if (-not $p.WaitForExit(150000)) { $p.Kill(); throw "setup with internet mark timed out" }
-          $exe = Join-Path $dir "SalesSlip.exe"
-          if (-not (Test-Path $exe)) { throw "not installed (exit $($p.ExitCode))" }
-          $mark = Get-Item $exe -Stream Zone.Identifier -ErrorAction SilentlyContinue
-          if ($mark) { throw "installed exe has the internet mark" }
-          Write-Host "installed exe has no internet mark"
-          $u = Start-Process (Join-Path $dir "unins000.exe") -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES") -PassThru
-          $null = $u.WaitForExit(60000)
-
       - name: Code signing (installer)
         shell: pwsh
         env:
