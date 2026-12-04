@@ -6,6 +6,7 @@ python -m pip install -r requirements.txt pyinstaller
 python -m PyInstaller --noconfirm --onefile --windowed ^
   --name "SalesSlip" ^
   --icon assets\icon.ico ^
+  --version-file version_info.txt ^
   --add-data "assets;assets" ^
   --collect-data hwpx ^
   --exclude-module pypdf --exclude-module pytest ^

@@ -34,11 +34,19 @@ jobs:
           python -m PyInstaller --noconfirm --onefile --windowed
           --name "SalesSlip"
           --icon assets\icon.ico
+          --version-file version_info.txt
           --add-data "assets;assets"
           --collect-data hwpx
           --exclude-module pypdf --exclude-module pytest
           --exclude-module numpy --exclude-module pandas --exclude-module matplotlib
           main.py
+
+      - name: Check publisher in exe properties
+        shell: pwsh
+        run: |
+          $vi = (Get-Item "dist\SalesSlip.exe").VersionInfo
+          "CompanyName=$($vi.CompanyName) ProductName=$($vi.ProductName) FileVersion=$($vi.FileVersion)"
+          if ($vi.CompanyName -ne "Jinix") { throw "CompanyName is not Jinix" }
 
       - name: Smoke test exe (--selftest)
         shell: pwsh
