@@ -106,6 +106,14 @@ CREATE TABLE IF NOT EXISTS cart_draft (
     updated_at  TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+-- Tables (자리) 1..8 for the table-number mode. slip_no NULL = free,
+-- '' = marked busy by hand, otherwise the slip that took the table.
+CREATE TABLE IF NOT EXISTS dining_tables (
+    no       INTEGER PRIMARY KEY,
+    slip_no  TEXT,
+    since    TEXT
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT
@@ -203,6 +211,8 @@ def init_db(conn: sqlite3.Connection) -> None:
         for name in names:
             if name not in have:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
+    if "table_no" not in _columns(conn, "slips"):     # table-number mode (NULL = none)
+        conn.execute("ALTER TABLE slips ADD COLUMN table_no INTEGER")
     # categories: defaults on a new file, plus every category products already use
     if conn.execute("SELECT 1 FROM categories LIMIT 1").fetchone() is None:
         with transaction(conn):

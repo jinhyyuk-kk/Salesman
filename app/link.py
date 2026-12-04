@@ -7,6 +7,10 @@ How it works (UDP on the local network only):
 - The **cashier laptop** (``CashierLink``) listens for hellos, remembers who
   said hello, and sends the screen state to them (and by broadcast) on
   ``DISPLAY_PORT`` whenever the cart changes, plus once a second.
+- A **table-manager laptop** (``TableLink``) works the same way: it says
+  "hello" with role "table", gets the table list on ``TABLE_PORT`` and sends
+  taps ("free table 3") to the cashier, repeating them until the list shows
+  the change. The cashier's main thread applies them (``pop_requests``).
 - Both sides carry a 4-digit link number so two booths side by side do not
   mix up their screens.
 
@@ -28,6 +32,8 @@ log = logging.getLogger("salesslip")
 MAGIC = "SALESSLIP-LINK-1"
 CASHIER_PORT = 47651      # cashier listens here (hello from customer screens)
 DISPLAY_PORT = 47652      # customer screen listens here (screen state)
+TABLE_PORT = 47653        # table-manager laptop listens here (table list)
+REQUEST_FOR = 8.0         # a table tap is repeated for this long until the list shows it
 HELLO_EVERY = 2.0
 RESEND_EVERY = 1.0
 ALIVE_SECS = 5.0
@@ -153,10 +159,10 @@ class _Base:
             except OSError:
                 pass
 
-    def _send(self, payload: bytes, ips) -> None:
+    def _send(self, payload: bytes, ips, port: int | None = None) -> None:
         for ip in ips:
             try:
-                self._sock.sendto(payload, (ip, self.send_port))
+                self._sock.sendto(payload, (ip, self.send_port if port is None else port))
             except OSError:
                 pass   # no network right now: try again next round
 
@@ -199,11 +205,34 @@ class CashierLink(_Base):
     """Runs on the cashier laptop: sends the cart to customer screens."""
 
     def __init__(self, code: str, peer_ips=(), listen_port: int = CASHIER_PORT,
-                 send_port: int = DISPLAY_PORT, use_broadcast: bool = True):
+                 send_port: int = DISPLAY_PORT, use_broadcast: bool = True, table_port: int = TABLE_PORT):
         super().__init__(code, peer_ips, listen_port, send_port, use_broadcast)
+        self.table_port = table_port
         self._state: dict = {}
         self._seq = 0
         self._seen: dict[str, tuple[str, float]] = {}   # ip -> (pc name, last hello)
+        self._mgr_seen: dict[str, tuple[str, float]] = {}   # table-manager laptops
+        self._tables = None                 # [[no, busy, order, 'HH:MM', slip], ...] or None (mode off)
+        self._tseq = 0
+        self._requests: list[dict] = []
+
+    def update_tables(self, tables) -> None:
+        """New table list (None = table mode is off)."""
+        with self._lock:
+            self._tables = tables
+            self._tseq += 1
+        self._wake.set()
+
+    def managers(self) -> list[tuple[str, str]]:
+        with self._lock:
+            now = time.monotonic()
+            return [(ip, n) for ip, (n, t) in self._mgr_seen.items() if now - t < ALIVE_SECS]
+
+    def pop_requests(self) -> list[dict]:
+        """Taps from table-manager laptops since the last call (main thread)."""
+        with self._lock:
+            out, self._requests = self._requests, []
+        return out
 
     def update(self, state: dict) -> None:
         with self._lock:
@@ -217,10 +246,18 @@ class CashierLink(_Base):
             return self._alive()
 
     def _handle(self, msg, ip):
-        if msg.get("t") == "hello" and self._code_ok(msg.get("code")):
+        if not self._code_ok(msg.get("code")):
+            return
+        if msg.get("t") == "hello":
+            seen = self._mgr_seen if msg.get("role") == "table" else self._seen
             with self._lock:
-                self._seen[ip] = (str(msg.get("name") or "")[:40], time.monotonic())
+                seen[ip] = (str(msg.get("name") or "")[:40], time.monotonic())
             self._wake.set()
+        elif msg.get("t") == "table":
+            req = {"no": msg.get("no"), "want": msg.get("want"), "slip": msg.get("slip")}
+            with self._lock:
+                if len(self._requests) < 100 and req not in self._requests:
+                    self._requests.append(req)
 
     def _send_loop(self):
         while not self._stop.is_set():
@@ -231,7 +268,14 @@ class CashierLink(_Base):
             with self._lock:
                 payload = encode("state", self.code, seq=self._seq, s=self._state)
                 known = [ip for ip, _ in self._alive()]
+                tpay = (encode("tables", self.code, seq=self._tseq, tables=self._tables)
+                        if self._tables is not None else None)
+                now = time.monotonic()
+                managers = [ip for ip, (_, t) in self._mgr_seen.items() if now - t < ALIVE_SECS]
             self._send(payload, list(dict.fromkeys(self._broadcasts() + self.peer_ips + known)))
+            if tpay is not None:
+                self._send(tpay, list(dict.fromkeys(self._broadcasts() + self.peer_ips + managers)),
+                           self.table_port)
 
     def _alive(self):
         """Call with the lock held."""
@@ -283,3 +327,74 @@ class DisplayLink(_Base):
                 known = [self._cashier] if self._cashier else []
             self._send(payload, list(dict.fromkeys(self._broadcasts() + self.peer_ips + known)))
             self._stop.wait(HELLO_EVERY)
+
+
+class TableLink(_Base):
+    """Runs on the table-manager laptop: gets the table list, sends taps."""
+
+    def __init__(self, code: str, peer_ips=(), listen_port: int = TABLE_PORT,
+                 send_port: int = CASHIER_PORT, use_broadcast: bool = True, name: str | None = None):
+        super().__init__(code, peer_ips, listen_port, send_port, use_broadcast)
+        self.name = name if name is not None else socket.gethostname()
+        self._tables = None
+        self._tseq = -1
+        self._got_at = 0.0
+        self._cashier = ""
+        self._pending: dict[int, tuple[str, str, float]] = {}   # no -> (want, slip, first sent)
+
+    def latest(self):
+        """(seq, tables) of the newest table list, or None."""
+        with self._lock:
+            return None if self._tables is None else (self._tseq, self._tables)
+
+    def connected(self) -> bool:
+        with self._lock:
+            return self._tables is not None and time.monotonic() - self._got_at < ALIVE_SECS
+
+    def pending(self) -> dict[int, str]:
+        """Taps not confirmed yet: {table no: 'free' | 'busy'}."""
+        with self._lock:
+            return {no: w for no, (w, _, _) in self._pending.items()}
+
+    def request(self, no: int, want: str, slip: str = "") -> None:
+        """Ask the cashier to make table ``no`` free / busy (repeated until it shows)."""
+        with self._lock:
+            self._pending[int(no)] = (want, str(slip or ""), time.monotonic())
+        self._wake.set()
+
+    def _handle(self, msg, ip):
+        if msg.get("t") != "tables" or not self._code_ok(msg.get("code")):
+            return
+        tables = msg.get("tables")
+        if not isinstance(tables, list):
+            return
+        with self._lock:
+            self._tables = tables
+            self._tseq = int(msg.get("seq") or 0)
+            self._got_at = time.monotonic()
+            self._cashier = ip
+            busy = {int(t[0]): bool(t[1]) for t in tables
+                    if isinstance(t, list) and len(t) >= 2 and str(t[0]).isdigit()}
+            for no, (want, _, _) in list(self._pending.items()):
+                if no in busy and busy[no] == (want == "busy"):
+                    del self._pending[no]          # the cashier did it
+
+    def _send_loop(self):
+        last_hello = 0.0
+        while not self._stop.is_set():
+            now = time.monotonic()
+            with self._lock:
+                known = [self._cashier] if self._cashier else []
+                for no, (_, _, t0) in list(self._pending.items()):
+                    if now - t0 > REQUEST_FOR:
+                        del self._pending[no]      # gave up; the screen shows the real state again
+                taps = [encode("table", self.code, no=no, want=w, slip=s)
+                        for no, (w, s, _) in self._pending.items()]
+            targets = list(dict.fromkeys(self._broadcasts() + self.peer_ips + known))
+            if now - last_hello >= HELLO_EVERY:
+                self._send(encode("hello", self.code, name=self.name, role="table"), targets)
+                last_hello = now
+            for payload in taps:
+                self._send(payload, targets)
+            self._wake.wait(0.5)
+            self._wake.clear()

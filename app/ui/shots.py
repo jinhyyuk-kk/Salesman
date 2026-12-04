@@ -17,7 +17,7 @@ EXTRA_SHOTS = ("09_products", "10_slips", "11_settings", "12_set_menu", "13_cate
 FESTIVAL_SHOTS = ("14_festival_sell", "15_set_group", "16_customer", "17_customer_idle",
                   "18_customer_done", "19_link_settings", "20_customer_setup",
                   "21_message_box", "22_file_picker", "23_schedule", "24_festival_notice",
-                  "25_discount", "26_refund")
+                  "25_discount", "26_refund", "27_tables", "28_table_manager")
 
 
 def _settle(root, secs=0.8):
@@ -108,7 +108,7 @@ def run(out_dir: str, only=None) -> int:
         return os.path.join(out_dir, name + ".png")
 
     if "07_login" in wanted:
-        lf = LoginFrame(root, conn, lambda: None, lambda: None)   # shows the 손님 화면 button
+        lf = LoginFrame(root, conn, lambda: None, lambda: None, lambda: None)   # 손님 화면 / 테이블 관리 buttons
         _settle(root, 1.0)
         grab(root, out("07_login"))
         done.append("07_login")
@@ -270,7 +270,7 @@ def run_festival(out_dir: str, wanted) -> list[str]:
     models.set_setting(conn, "link_on", "1")
     models.set_setting(conn, "link_code", "2222")
     ids = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM products")}
-    link.CASHIER_PORT, link.DISPLAY_PORT = 47681, 47682     # never clash with a real copy
+    link.CASHIER_PORT, link.DISPLAY_PORT, link.TABLE_PORT = 47681, 47682, 47683   # never clash with a real copy
 
     root = tk.Tk()
     root.minsize(800, 600)
@@ -461,6 +461,36 @@ def run_festival(out_dir: str, wanted) -> list[str]:
             d.run()
         shoot_modal("26_refund", open_refund, lambda d: d.cancel())
         app.show_tab("sell")
+    if "27_tables" in wanted or "28_table_manager" in wanted:
+        from .. import tables
+        sell.back_to_pick(push=False)
+        app.show_tab("sell")
+        tables.set_on(conn, True)
+        for pid in (ids["에그마요"], ids["햄치즈"], ids["망고주스"], ids["쿨피스"], ids["에그마요"]):
+            models.save_slip(conn, [(pid, 1)], table_no=tables.next_free(conn))
+        tables.free(conn, 2)                    # guests at table 2 have left
+        app.mark_changed("slips")
+        app.restart_link()
+        app.tables_changed()
+        _settle(root, 0.3)
+    if "27_tables" in wanted:
+        shoot_modal("27_tables", app.key_tables, lambda d: d.cancel())
+    if "28_table_manager" in wanted:
+        from .table_ui import ManagerScreen
+        mwin = tk.Toplevel(root)
+        mwin.title("테이블 관리 - 매출 전표기")
+        mwin.configure(bg=retro.BG)
+        mwin.geometry(f"{root.winfo_width()}x{root.winfo_height()}+{root.winfo_x()}+{root.winfo_y()}")
+        tlink = link.TableLink("2222", ["127.0.0.1"], listen_port=link.TABLE_PORT,
+                               send_port=link.CASHIER_PORT, use_broadcast=False, name="테이블노트북")
+        tlink.start()
+        mscreen = ManagerScreen(mwin, tlink)
+        wait_for(tlink.connected)
+        _settle(root, 1.0)
+        grab(mwin, out("28_table_manager"))
+        done.append("28_table_manager")
+        mscreen.close()
+        mwin.destroy()
     if "24_festival_notice" in wanted:
         from .autostart_ui import FestivalNotice
         swin = tk.Toplevel(root)

@@ -67,6 +67,7 @@ class App:
         self.closing = False
         self.link = None            # customer screen on another laptop (app/link.py)
         self.link_error = ""
+        self.tables_dialog = None   # [F7 테이블] window while it is open
 
         root.title("매출 전표기")
         root.configure(bg=retro.BG)
@@ -76,6 +77,7 @@ class App:
         self._tick_clock()
         self.restart_link()
         self._tick_link()
+        self._tick_tables()
         root.after(AUTO_BACKUP_MS, self._periodic_backup)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.bind("<F11>", lambda e: self.toggle_full())
@@ -127,6 +129,7 @@ class App:
                 ("F4", "매출", lambda: self.show_tab("report")),
                 ("F5", "설정", lambda: self.show_tab("settings")),
                 ("F6", "할인", self.key_discount),
+                ("F7", "테이블", self.key_tables),
                 ("F8", "수량", self.key_qty),
                 ("F9", "세트", self.key_sets),
                 ("F12", "판매완료", self.key_checkout)]
@@ -182,6 +185,20 @@ class App:
         self.show_tab("sell")
         self.tabs["sell"].ask_discount()
 
+    def key_tables(self):
+        """[F7 테이블]: the 8 tables (table-number mode)."""
+        from .. import tables
+        if not tables.is_on(self.conn):
+            dialogs.info("테이블 번호를 쓰려면\n[F5 설정 → 메뉴와 계산 방법 → 테이블 번호 쓰기]를 켜 주세요.",
+                         self.root)
+            return
+        if self.tables_dialog is not None:
+            self.tables_dialog.lift()
+            return
+        from .table_ui import TablesDialog
+        self.tables_dialog = TablesDialog(self)
+        self.tables_dialog.run()
+
     def key_qty(self):
         self.show_tab("sell")
         self.tabs["sell"].ask_qty()
@@ -212,13 +229,16 @@ class App:
             self.link.stop()
             self.link = None
         self.link_error = ""
-        if models.get_setting(self.conn, "link_on", "0") == "1":
+        from .. import tables
+        if models.get_setting(self.conn, "link_on", "0") == "1" or tables.is_on(self.conn):
             peers = (models.get_setting(self.conn, "link_peer") or "").replace(" ", "").split(",")
             lk = link.CashierLink(self.link_code(), [p for p in peers if p],
-                                  listen_port=link.CASHIER_PORT, send_port=link.DISPLAY_PORT)
+                                  listen_port=link.CASHIER_PORT, send_port=link.DISPLAY_PORT,
+                                  table_port=link.TABLE_PORT)
             if lk.start():
                 self.link = lk
                 self.tabs["sell"].push_display()
+                self.push_tables()
             else:
                 self.link_error = lk.error
         self.update_link_label()
@@ -231,12 +251,21 @@ class App:
         return self.link.displays() if self.link is not None else []
 
     def update_link_label(self):
+        from .. import tables
         if self.link is None:
-            text, fg = ("손님 화면 ✖ 준비 실패", retro.RED) if self.link_error else ("", retro.AMBER)
-        elif self.link_displays():
-            text, fg = f"손님 화면 ● 연결됨 ({self.link.code})", retro.GREEN_ON_DARK
+            text, fg = ("연결 ✖ 준비 실패", retro.RED) if self.link_error else ("", retro.AMBER)
         else:
-            text, fg = f"손님 화면 ○ 기다리는 중 ({self.link.code})", retro.AMBER
+            parts = []          # (short name, long name, connected)
+            if models.get_setting(self.conn, "link_on", "0") == "1":
+                parts.append(("손님", "손님 화면", bool(self.link_displays())))
+            if tables.is_on(self.conn):
+                parts.append(("테이블", "테이블 관리", bool(self.link.managers())))
+            if len(parts) == 1:
+                _, name, on = parts[0]
+                text = f"{name} {'● 연결됨' if on else '○ 기다리는 중'} ({self.link.code})"
+            else:
+                text = " · ".join(f"{s} {'●' if on else '○'}" for s, _, on in parts) + f" ({self.link.code})"
+            fg = retro.GREEN_ON_DARK if any(on for _, _, on in parts) else retro.AMBER
         if self.link_label.cget("text") != text:
             self.link_label.configure(text=text, fg=fg)
 
@@ -244,6 +273,43 @@ class App:
         if not self.closing:
             self.update_link_label()
             self.root.after(2000, self._tick_link)
+
+    # --------------------------------------------------------------- tables
+    def push_tables(self):
+        """Send the table list to table-manager laptops ([] = mode off)."""
+        from .. import tables
+        if self.link is not None:
+            self.link.update_tables(tables.wire(self.conn) if tables.is_on(self.conn) else [])
+
+    def tables_changed(self):
+        """A table became free / busy (sale, tap here, or tap on the manager laptop)."""
+        self.push_tables()
+        if self.tables_dialog is not None:
+            try:
+                self.tables_dialog.refresh()
+            except tk.TclError:
+                self.tables_dialog = None
+        self.tabs["sell"].refresh_order()
+
+    def _tick_tables(self):
+        """Apply taps from the table-manager laptop (main thread only touches the DB/UI)."""
+        if self.closing:
+            return
+        try:
+            if self.link is not None:
+                reqs = self.link.pop_requests()
+                if reqs:
+                    from .. import tables
+                    changed = False
+                    if tables.is_on(self.conn):
+                        for req in reqs:
+                            changed = tables.apply_request(self.conn, req) or changed
+                    if changed:
+                        self.tables_changed()
+                    else:
+                        self.push_tables()     # resend so the manager sees the real state
+        finally:
+            self.root.after(300, self._tick_tables)
 
     # -------------------------------------------------------------- status
     def set_status(self, msg: str) -> int:

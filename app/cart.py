@@ -204,11 +204,11 @@ class Cart:
         return removed
 
     def checkout(self, pay_method: str = "현금", memo: str = "",
-                 now: _dt.datetime | None = None) -> tuple[int, str, int]:
+                 now: _dt.datetime | None = None, table_no: int | None = None) -> tuple[int, str, int]:
         """Save the slip; the draft is cleared in the same transaction."""
         result = models.save_slip(self.conn, [(ln.product_id, ln.qty, ln.choices or None)
                                               for ln in self.lines],
-                                  pay_method, memo, now, discount=self.discount)
+                                  pay_method, memo, now, discount=self.discount, table_no=table_no)
         self.lines = []
         self.discount_spec = None
         return result

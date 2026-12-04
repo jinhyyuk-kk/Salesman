@@ -63,15 +63,22 @@ def run_app(customer_mode: bool = False, festival: bool = False) -> int:
         app.worker.extra_pollers.append(lambda: guard.drain_messages(lambda m: dialogs.error(m, root)))
         root.after(200, app.tabs["sell"].offer_recovery)
 
+    def login():
+        LoginFrame(root, conn, start, customer, table_manager)
+
     def customer(auto=False):
         from app.ui import customer as customer_mod
-        customer_mod.start(root, on_back=lambda: LoginFrame(root, conn, start, customer), auto=auto)
+        customer_mod.start(root, on_back=login, auto=auto)
+
+    def table_manager():
+        from app.ui import table_ui
+        table_ui.start(root, on_back=login)
 
     def begin():
         if customer_mode:
             customer(auto=festival)
         else:
-            LoginFrame(root, conn, start, customer)
+            login()
 
     if festival:
         from app import autostart

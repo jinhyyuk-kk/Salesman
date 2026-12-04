@@ -609,7 +609,8 @@ def discount_text(spec) -> str:
 
 
 def save_slip(conn, lines, pay_method: str = "현금", memo: str = "",
-              now: _dt.datetime | None = None, discount: int = 0) -> tuple[int, str, int]:
+              now: _dt.datetime | None = None, discount: int = 0,
+              table_no: int | None = None) -> tuple[int, str, int]:
     """Save one receipt. ``lines`` = [(product_id, qty), ...] or
     [(product_id, qty, choices), ...] where ``choices`` is the product id
     the customer picked for each slot of a set (None = first option).
@@ -617,8 +618,9 @@ def save_slip(conn, lines, pay_method: str = "현금", memo: str = "",
     Names, prices and set contents are read from the current product table
     and copied into the slip. ``discount`` (won) is shared out over the lines
     in proportion to their amounts (integer math, exact to the won), so every
-    report adds up to the slip total. Everything — slip, items, set parts and clearing
-    the cart draft — happens in one transaction.
+    report adds up to the slip total. ``table_no`` (table-number mode) gives that
+    free table to the slip. Everything — slip, items, set parts, the table and
+    clearing the cart draft — happens in one transaction.
     Returns (slip_id, slip_no, total).
     """
     if pay_method not in PAY_METHODS:
@@ -670,6 +672,10 @@ def save_slip(conn, lines, pay_method: str = "현금", memo: str = "",
             conn.executemany(
                 "INSERT INTO slip_item_parts(slip_item_id, product_id, product_name, qty, alloc_amount) "
                 "VALUES (?,?,?,?,?)", [(item_id, *part) for part in parts])
+        if table_no is not None:
+            from . import tables
+            tables.take(conn, table_no, slip_no, now)
+            conn.execute("UPDATE slips SET table_no = ? WHERE id = ?", (int(table_no), slip_id))
         conn.execute("DELETE FROM cart_draft")
         conn.execute("DELETE FROM settings WHERE key = 'draft_discount'")
         return slip_id, slip_no, total
@@ -790,6 +796,9 @@ def cancel_slip(conn, slip_id: int) -> None:
         cur = conn.execute("UPDATE slips SET canceled = 1 WHERE id = ?", (slip_id,))
         if cur.rowcount == 0:
             raise UserError("전표를 찾을 수 없어요.")
+        row = conn.execute("SELECT slip_no FROM slips WHERE id = ?", (slip_id,)).fetchone()
+        from . import tables
+        tables.free_slip(conn, row["slip_no"])      # a canceled sale gives its table back
 
 
 def get_slip(conn, slip_id: int):

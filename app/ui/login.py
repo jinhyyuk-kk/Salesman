@@ -8,7 +8,7 @@ from . import retro
 
 
 class LoginFrame(tk.Frame):
-    def __init__(self, root, conn, on_success, on_customer=None):
+    def __init__(self, root, conn, on_success, on_customer=None, on_tables=None):
         super().__init__(root, bg=retro.BG)
         self.conn = conn
         self.on_success = on_success
@@ -57,10 +57,15 @@ class LoginFrame(tk.Frame):
         retro.button(inner, btn_text, self.submit, bg=retro.PRIMARY, font="button", padx=16).pack(pady=(4, 0))
         if on_customer is not None:
             tk.Frame(inner, bg=retro.GREY_TEXT, height=1).pack(fill="x", pady=(14, 6))
-            retro.label(inner, "이 노트북은 손님에게 보여 주는 화면인가요?", font="small",
+            retro.label(inner, "이 노트북은 계산대가 아닌 다른 노트북인가요?", font="small",
                         fg=retro.GREY_TEXT).pack()
-            retro.button(inner, "손님 화면으로 쓰기 (다른 노트북)",
-                         lambda: (self.destroy(), on_customer()), bg=retro.INFO_BG).pack(pady=(4, 0))
+            other = tk.Frame(inner, bg=retro.PANEL)
+            other.pack(pady=(4, 0))
+            retro.button(other, "손님 화면으로 쓰기",
+                         lambda: (self.destroy(), on_customer()), bg=retro.INFO_BG).pack(side="left", padx=3)
+            if on_tables is not None:
+                retro.button(other, "테이블 관리로 쓰기",
+                             lambda: (self.destroy(), on_tables()), bg=retro.OK_BG).pack(side="left", padx=3)
         if first_entry is not None:
             first_entry.focus_set()
 

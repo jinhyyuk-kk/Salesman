@@ -86,12 +86,16 @@ class SettingsTab(Tab):
     def _build_link(self, parent):
         box = retro.panel(parent)
         box.pack(fill="x", pady=4)
-        retro.label(box, "손님 화면 (다른 노트북)", font="title").pack(anchor="w", padx=8, pady=(6, 2))
-        retro.label(box, "같은 와이파이(또는 핫스팟)에 있는 다른 노트북에 손님이 보는 화면을\n"
-                         "띄워요. 인터넷이나 서버는 필요 없어요.", font="small", justify="left").pack(anchor="w", padx=8)
+        retro.label(box, "다른 노트북 연결 (같은 와이파이, 인터넷 필요 없음)", font="title").pack(
+            anchor="w", padx=8, pady=(6, 2))
+        checks = tk.Frame(box, bg=retro.PANEL)
+        checks.pack(fill="x", padx=6)
         self.link_on = tk.IntVar()
-        tk.Checkbutton(box, text="손님 화면으로 보내기 켜기", variable=self.link_on, command=self.toggle_link,
-                       bg=retro.PANEL, activebackground=retro.PANEL, font=retro.F["bold"]).pack(anchor="w", padx=6, pady=(4, 0))
+        tk.Checkbutton(checks, text="손님 화면 켜기", variable=self.link_on, command=self.toggle_link,
+                       bg=retro.PANEL, activebackground=retro.PANEL, font=retro.F["bold"]).pack(side="left")
+        self.table_on = tk.IntVar()
+        tk.Checkbutton(checks, text="테이블 번호 쓰기 (1~8번)", variable=self.table_on, command=self.toggle_tables,
+                       bg=retro.PANEL, activebackground=retro.PANEL, font=retro.F["bold"]).pack(side="left", padx=8)
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=4)
         retro.label(row, "연결 번호", font="bold").pack(side="left")
@@ -101,13 +105,13 @@ class SettingsTab(Tab):
         retro.button(row, "번호 바꾸기", self.new_code, font="small").pack(side="left", padx=2)
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=2)
-        retro.label(row, "손님 노트북 주소 (보통 비워 두기)", font="small").pack(side="left")
+        retro.label(row, "다른 노트북 주소 (보통 비워 두기)", font="small").pack(side="left")
         self.peer = tk.StringVar()
         retro.entry(row, width=16, var=self.peer).pack(side="left", padx=4)
         retro.button(row, "저장", self.save_peer, font="small").pack(side="left")
         self.link_info = retro.label(box, "", font="bold", justify="left")
         self.link_info.pack(anchor="w", padx=8, pady=(2, 2))
-        retro.label(box, "손님 노트북: 프로그램을 켜고 [손님 화면으로 쓰기]를 누른 뒤\n"
+        retro.label(box, "다른 노트북: [손님 화면으로 쓰기] 또는 [테이블 관리로 쓰기]를 누르고\n"
                          "위 연결 번호를 넣어요. '방화벽' 창이 뜨면 [허용]을 눌러요.",
                     font="small", justify="left", fg=retro.GREY_TEXT).pack(anchor="w", padx=8, pady=(0, 8))
 
@@ -115,6 +119,16 @@ class SettingsTab(Tab):
         models.set_setting(self.conn, "link_on", "1" if self.link_on.get() else "0")
         self.app.restart_link()
         self.update_link_info()
+
+    def toggle_tables(self):
+        from .. import tables
+        on = bool(self.table_on.get())
+        tables.set_on(self.conn, on)
+        self.app.restart_link()          # the link also carries the table list
+        self.app.tables_changed()
+        self.update_link_info()
+        if on:
+            self.app.flash_status("이제 주문 번호 대신 테이블 번호(1~8번)를 줘요. [F7 테이블]")
 
     def new_code(self):
         from .. import link
@@ -143,12 +157,12 @@ class SettingsTab(Tab):
         if self.app.link is None:
             text = self.app.link_error or "꺼져 있어요."
         else:
-            seen = self.app.link_displays()
+            seen = self.app.link_displays() + self.app.link.managers()
             if seen:
                 text = "● 연결됨: " + ", ".join(name or ip for ip, name in seen)
             else:
                 ips = ", ".join(link.local_ipv4()) or "없음 (와이파이를 켜 주세요)"
-                text = f"○ 손님 화면을 기다리는 중…\n이 노트북 주소: {ips}"
+                text = f"○ 다른 노트북을 기다리는 중…  이 노트북 주소: {ips}"
         self.link_info.configure(text=text)
 
     def on_show(self):
@@ -211,6 +225,7 @@ class SettingsTab(Tab):
 
     def reload(self):
         self.link_on.set(1 if models.get_setting(self.conn, "link_on", "0") == "1" else 0)
+        self.table_on.set(1 if models.get_setting(self.conn, "table_on", "0") == "1" else 0)
         self.peer.set(models.get_setting(self.conn, "link_peer") or "")
         self.group_sets.set(1 if models.get_setting(self.conn, "group_sets", "1") == "1" else 0)
         self.hundreds.set(1 if models.get_setting(self.conn, "cash_hundreds", "1") == "1" else 0)

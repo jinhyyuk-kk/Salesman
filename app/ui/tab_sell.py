@@ -496,12 +496,30 @@ class SellTab(Tab):
             self.total_lbl.configure(fg=retro.GREEN)
 
     def refresh_order(self):
-        """주문 번호: the number this order will get, or the one just sold (until the next item)."""
+        """주문 번호 (or 테이블 in table mode): what this order will get, or what the
+        one just sold got (until the next item)."""
+        from .. import tables
         if not self.cart.is_empty():
             self._last_done = None
         if self._last_done:
-            self.order_title.configure(text="방금 판 주문")
-            self.order_lbl.configure(text=f"{self._last_done[0]:02d}번", fg=retro.GREEN)
+            order, _, table = self._last_done
+            if table:
+                self.order_title.configure(text="방금 판 테이블")
+                self.order_lbl.configure(text=f"{table}번", fg=retro.GREEN)
+            elif table is None:
+                self.order_title.configure(text="방금 판 주문")
+                self.order_lbl.configure(text=f"{order:02d}번", fg=retro.GREEN)
+            else:
+                self.order_title.configure(text="방금 판 주문")
+                self.order_lbl.configure(text="포장", fg=retro.GREEN)
+        elif tables.is_on(self.conn):
+            nxt = tables.next_free(self.conn)
+            free = tables.free_count(self.conn)
+            self.order_title.configure(text=f"테이블 (빈 곳 {free})")
+            if nxt is None:
+                self.order_lbl.configure(text="빈 곳 없음", fg=retro.RED)
+            else:
+                self.order_lbl.configure(text=f"{nxt}번", fg=retro.AMBER)
         else:
             nxt = models.order_number(models.next_slip_no(self.conn))
             self.order_title.configure(text="주문 번호")
@@ -560,17 +578,33 @@ class SellTab(Tab):
             if change < 0:
                 dialogs.warn(f"받은 돈이 {(-change):,}원 모자라요.", parent)
                 return
-        slip_id, slip_no, total = self.cart.checkout(pay)
+        from .. import tables
+        table = None                       # None = order-number mode, 0 = no table (포장)
+        if tables.is_on(self.conn):
+            table = tables.next_free(self.conn)
+            if table is None:
+                if not dialogs.yesno("빈 테이블이 없어요. (8개 모두 사용 중)\n"
+                                     "테이블 없이 (포장으로) 팔까요?", parent):
+                    return
+                table = 0
+        slip_id, slip_no, total = self.cart.checkout(pay, table_no=table or None)
         order = models.order_number(slip_no)
-        self._last_done = (order, change)
+        self._last_done = (order, change, table)
         self.received.set("")
         self.pay.set("현금")
         self.back_to_pick(push=False)
         self.render_cart()
         self.app.mark_changed("slips")
         self.push_display(done={"no": slip_no, "order": order, "total": total,
-                                "received": received, "change": change})
-        msg = f"{order:02d}번 주문서 번호가 맞는지 확인해주세요!\n\n합계 {retro.won(total)}"
+                                "received": received, "change": change, "table": table})
+        if table is not None:
+            self.app.tables_changed()
+        if table:
+            msg = f"{table}번 테이블로 안내해 주세요!\n\n합계 {retro.won(total)}"
+        elif table == 0:
+            msg = f"포장 주문 ({order:02d}번)\n\n합계 {retro.won(total)}"
+        else:
+            msg = f"{order:02d}번 주문서 번호가 맞는지 확인해주세요!\n\n합계 {retro.won(total)}"
         if change is not None:
             msg += f"\n받은 돈 {retro.won(received)}\n거스름돈 {retro.won(change)}"
         msg += f"\n(전표번호 {slip_no})"

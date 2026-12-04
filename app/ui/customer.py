@@ -279,8 +279,9 @@ class CustomerScreen:
         done.grid(row=0, column=0, sticky="nsew")
         tk.Label(done, text="결제가 끝났어요. 감사합니다! 맛있게 드세요 :)", bg=retro.PRIMARY, fg=retro.WHITE,
                  font=retro.F["c_mid"], pady=10).pack(fill="x")
-        tk.Label(done, text="주문 번호", bg=retro.WHITE, fg=retro.GREY_TEXT, font=retro.F["c_label"]).pack(
-            pady=(14, 0))
+        self.done_title = tk.Label(done, text="주문 번호", bg=retro.WHITE, fg=retro.GREY_TEXT,
+                                   font=retro.F["c_label"])
+        self.done_title.pack(pady=(14, 0))
         orow = tk.Frame(done, bg=retro.WHITE)
         orow.pack()
         retro.mascot(orow, "mascot_cheer.png", sub=2).pack(side="left", padx=(0, 16))   # 전표콩 cheering
@@ -290,8 +291,9 @@ class CustomerScreen:
         self.done_order = tk.Label(obox, text="", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["c_huge"],
                                    padx=30)
         self.done_order.pack()
-        tk.Label(done, text="주문서 번호가 맞는지 확인해주세요!", bg=retro.WHITE, fg=retro.BLACK,
-                 font=retro.F["c_big"]).pack(pady=(8, 6))
+        self.done_msg = tk.Label(done, text="주문서 번호가 맞는지 확인해주세요!", bg=retro.WHITE, fg=retro.BLACK,
+                                 font=retro.F["c_big"])
+        self.done_msg.pack(pady=(8, 6))
         self.done_money = tk.Label(done, text="", bg=retro.WHITE, fg=retro.GREY_TEXT, font=retro.F["c_mid"])
         self.done_money.pack()
         self.done_change = tk.Label(done, text="", bg=retro.WHITE, fg=retro.GREEN, font=retro.F["c_big"])
@@ -382,8 +384,19 @@ class CustomerScreen:
                 return None if v is None else int(v)
             except (TypeError, ValueError):
                 return None
-        order = num("order")
-        self.done_order.configure(text=f"{order:02d}번" if order else "")
+        order, table = num("order"), num("table")
+        if table:             # table-number mode
+            self.done_title.configure(text="테이블 번호")
+            self.done_order.configure(text=f"{table}번")
+            self.done_msg.configure(text=f"{table}번 테이블에 앉아 주세요!")
+        elif table == 0:      # all tables busy: take-away
+            self.done_title.configure(text="포장 주문")
+            self.done_order.configure(text=f"{order:02d}번" if order else "포장")
+            self.done_msg.configure(text="포장으로 준비해 드릴게요!")
+        else:
+            self.done_title.configure(text="주문 번호")
+            self.done_order.configure(text=f"{order:02d}번" if order else "")
+            self.done_msg.configure(text="주문서 번호가 맞는지 확인해주세요!")
         total, rec, ch = num("total") or 0, num("received"), num("change")
         money = f"합계 {total:,}원"
         if rec is not None:
