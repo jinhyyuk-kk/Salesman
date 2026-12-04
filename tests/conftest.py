@@ -86,3 +86,14 @@ def new_tk_root():
     if sys.platform == "win32":
         raise last
     pytest.skip(f"no display ({last})")
+
+
+@pytest.fixture(autouse=True)
+def _free_windows_on_main_thread():
+    """Free destroyed Tk windows right after each test, on the main thread.
+    Otherwise Python may free an old Tk interpreter later from a worker thread,
+    and Tcl aborts the whole run ("Tcl_AsyncDelete: async handler deleted by the
+    wrong thread")."""
+    yield
+    import gc
+    gc.collect()
