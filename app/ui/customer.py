@@ -263,10 +263,10 @@ class CustomerScreen:
         idle = retro.panel(mid, relief="flat", bg=retro.WHITE)
         idle.grid(row=0, column=0, sticky="nsew")
         self.welcome = tk.Label(idle, text="어서 오세요!", bg=retro.WHITE, fg=retro.BLACK, font=retro.F["c_big"])
-        self.welcome.pack(pady=(14, 2))
+        self.welcome.pack(pady=(8, 0))
         tk.Label(idle, text="오늘의 메뉴", bg=retro.WHITE, fg=retro.AMBER, font=retro.F["c_label"]).pack()
         self.menu_box = tk.Frame(idle, bg=retro.WHITE)
-        self.menu_box.pack(fill="both", expand=True, padx=20, pady=(6, 10))
+        self.menu_box.pack(fill="both", expand=True, padx=20, pady=(2, 6))
         self.pages["idle"] = idle
 
         # ---- sold: order number to check against the paper slip, then money
@@ -442,24 +442,24 @@ class CustomerScreen:
             w.destroy()
         singles = [m for m in menu if not (len(m) > 2 and m[2])]
         sets = [m for m in menu if len(m) > 2 and m[2]]
-        cols = 5 if len(menu) > 8 else 4
+        many = len(menu) > 8              # many items: more columns, smaller text (stays on screen)
+        cols = 6 if len(menu) > 12 else 5 if many else 4
+        font = retro.F["c_part" if many else "c_label"]
         r = 0
         for title, items, color in (("단품", singles, retro.CATEGORY_COLORS["음료"]),
                                     ("세트 (음료 하나 고르기)", sets, retro.CATEGORY_COLORS["세트"])):
             if not items:
                 continue
             tk.Label(self.menu_box, text=title, bg=retro.WHITE, fg=color, font=retro.F["c_label"]).grid(
-                row=r, column=0, columnspan=cols, sticky="w", pady=(6, 2))
+                row=r, column=0, columnspan=cols, sticky="w", pady=(2, 0))
             r += 1
             for i, m in enumerate(items[:10]):
                 card = tk.Frame(self.menu_box, bg=retro.WHITE, highlightthickness=1,
                                 highlightbackground=retro.BORDER, highlightcolor=retro.BORDER)
-                card.grid(row=r + i // cols, column=i % cols, sticky="nsew", padx=4, pady=4)
+                card.grid(row=r + i // cols, column=i % cols, sticky="nsew", padx=4, pady=3)
                 tk.Frame(card, bg=color, height=5).pack(fill="x")
-                tk.Label(card, text=str(m[0]), bg=retro.WHITE, fg=retro.BLACK, font=retro.F["c_label"]).pack(
-                    pady=(6, 0))
-                tk.Label(card, text=f"{int(m[1]):,}원", bg=retro.WHITE, fg=retro.AMBER,
-                         font=retro.F["c_label"]).pack(pady=(0, 6))
+                tk.Label(card, text=str(m[0]), bg=retro.WHITE, fg=retro.BLACK, font=font).pack(pady=(3, 0))
+                tk.Label(card, text=f"{int(m[1]):,}원", bg=retro.WHITE, fg=retro.AMBER, font=font).pack(pady=(0, 3))
             r += (min(len(items), 10) + cols - 1) // cols
         for c in range(cols):
             self.menu_box.columnconfigure(c, weight=1, uniform="card")
