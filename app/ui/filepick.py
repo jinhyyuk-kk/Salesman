@@ -94,8 +94,6 @@ class FilePicker(dialogs._Modal):
             start = _home() if os.path.isdir(_home()) else os.getcwd()
         self.folder = os.path.abspath(start)
 
-        tk.Label(self, text=" " + title, bg=retro.NAVY, fg=retro.WHITE, font=retro.F["bold"],
-                 anchor="w").pack(fill="x")
         top = tk.Frame(self, bg=retro.PANEL)
         top.pack(fill="x", padx=8, pady=(6, 2))
         retro.button(top, "▲ 위로", self.go_up, font="normal").pack(side="left")

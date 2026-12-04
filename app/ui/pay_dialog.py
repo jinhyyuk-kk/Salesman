@@ -24,13 +24,11 @@ class PayDialog(tk.Toplevel):
         super().__init__(root)
         self.sell = sell
         self.title("결제")
-        self.configure(bg=retro.PANEL, highlightthickness=1, highlightbackground="#94A3B8", highlightcolor="#94A3B8")
+        self.configure(bg=retro.PANEL)
         self.resizable(False, False)
+        retro.titlebar(self, "받은 금액을 입력하세요", self.cancel)
         self.transient(root)
         self.protocol("WM_DELETE_WINDOW", self.cancel)
-
-        tk.Label(self, text=" 받은 금액을 입력하세요", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["title"],
-                 anchor="w").pack(fill="x")
         body = tk.Frame(self, bg=retro.PANEL)
         body.pack(padx=12, pady=8)
 
@@ -52,10 +50,8 @@ class PayDialog(tk.Toplevel):
         methods.pack(fill="x", pady=(0, 4))
         retro.label(methods, "결제", font="bold").pack(side="left", padx=(0, 4))
         for m in models.PAY_METHODS:
-            tk.Radiobutton(methods, text=m, value=m, variable=sell.pay, indicatoron=0, bd=0,
-                           font=retro.F["button"], bg=retro.BTN, selectcolor=retro.SELECT,
-                           activebackground=retro.darker(retro.BTN, 0.9), padx=8, pady=4,
-                           command=self.on_method).pack(side="left", fill="x", expand=True, padx=1)
+            retro.radio(methods, m, m, sell.pay, command=self.on_method, pady=10).pack(
+                side="left", fill="x", expand=True, padx=2)
 
         # card / transfer: nothing to type
         self.other_part = tk.Frame(body, bg=retro.PANEL)
@@ -86,13 +82,13 @@ class PayDialog(tk.Toplevel):
         pad.pack(pady=2)
         for r, keys in enumerate(PAD):
             for c, k in enumerate(keys):
-                b = retro.button(pad, k, lambda k=k: self.press(k), font="button", width=5, pady=4,
-                                 bg="#FFE0B0" if k == "←" else retro.PANEL)
+                b = retro.button(pad, k, lambda k=k: self.press(k), font="big", width=4, pady=6,
+                                 bg=retro.WARN_BG if k == "←" else retro.WHITE)
                 b.grid(row=r, column=c, padx=2, pady=2, sticky="nsew")
         money = tk.Frame(cash, bg=retro.PANEL)
         money.pack(fill="x", pady=(4, 0))
         for amt in QUICK_CASH:
-            retro.button(money, f"{amt:,}", lambda a=amt: sell.add_received(a), font="small", padx=1).pack(
+            retro.button(money, f"{amt:,}", lambda a=amt: sell.add_received(a), font="bold", padx=2).pack(
                 side="left", fill="x", expand=True, padx=1)
         quick = tk.Frame(cash, bg=retro.PANEL)
         quick.pack(fill="x", pady=(4, 0))
@@ -103,9 +99,9 @@ class PayDialog(tk.Toplevel):
 
         self.btns = btns = tk.Frame(body, bg=retro.PANEL)
         btns.pack(fill="x", pady=(8, 0))
-        retro.button(btns, "판매 완료 (Enter)", self.done, bg=retro.PRIMARY, font="button", pady=6).pack(
+        retro.button(btns, "판매 완료 (Enter)", self.done, bg=retro.PRIMARY, font="button", pady=12).pack(
             side="left", fill="x", expand=True, padx=2)
-        retro.button(btns, "취소 (Esc)", self.cancel, font="button", pady=6).pack(side="left", padx=2)
+        retro.button(btns, "취소 (Esc)", self.cancel, font="button", pady=12).pack(side="left", padx=2)
 
         self.bind("<Return>", lambda e: (self.done(), "break")[1])
         self.bind("<KP_Enter>", lambda e: (self.done(), "break")[1])

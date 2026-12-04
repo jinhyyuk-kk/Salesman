@@ -59,20 +59,18 @@ class ReportTab(Tab):
         tog = retro.panel(self.frame)
         tog.pack(side="top", fill="x", padx=4, pady=2)
         for key, text in VIEWS:
-            tk.Radiobutton(tog, text=text, value=key, variable=self.view, indicatoron=0, bd=0, padx=8, pady=2,
-                           font=retro.F["bold"], bg=retro.BTN, selectcolor=retro.SELECT,
-                           command=self.render).pack(side="left", padx=1, pady=3)
+            retro.radio(tog, text, key, self.view, command=self.render, font="bold", padx=8).pack(
+                side="left", padx=1, pady=3)
         self.set_toggle = tk.Frame(tog, bg=retro.PANEL)
         self.set_toggle.pack(side="right", padx=4)
         for key, text in (("set", "세트 그대로"), ("unpack", "구성품으로 풀기")):
-            tk.Radiobutton(self.set_toggle, text=text, value=key, variable=self.setmode, indicatoron=0, bd=0,
-                           padx=6, pady=2, font=retro.F["normal"], bg=retro.BTN, selectcolor="#FFC8DC",
-                           command=self.render).pack(side="left", padx=1)
+            retro.radio(self.set_toggle, text, key, self.setmode, command=self.render, font="bold",
+                        padx=6).pack(side="left", padx=1)
 
         exp = retro.panel(self.frame)
         exp.pack(side="bottom", fill="x", padx=4, pady=(2, 4))
         self.exp_btns = {}
-        for kind, text, bg in (("xlsx", "엑셀로 저장", retro.OK_BG), ("hwpx", "한글로 저장", "#BFE3FF"),
+        for kind, text, bg in (("xlsx", "엑셀로 저장", retro.OK_BG), ("hwpx", "한글로 저장", retro.INFO_BG),
                                ("pdf", "PDF로 저장", retro.DANGER_BG)):
             b = retro.button(exp, text, lambda k=kind: self.export(k), bg=bg)
             b.pack(side="left", padx=2, pady=3)

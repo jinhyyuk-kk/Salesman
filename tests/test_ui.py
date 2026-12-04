@@ -469,10 +469,16 @@ def test_own_message_boxes(data_dir):
             got["title"] = d.title()
             got["texts"] = [b.cget("text") for b in _find(d, tk.Button)]
             got["msg"] = d.msg_lbl.cget("text")
+            got["no_system_bar"] = bool(d.overrideredirect())     # our own title bar only
+            got["bar"] = d.title_lbl.cget("text")
             d.buttons["예"].invoke()
         root.after(300, press_yes_later)
         assert dialogs.yesno("정말 지울까요?", root) is True
-        assert got == {"title": "매출 전표기", "texts": ["예", "아니요"], "msg": "정말 지울까요?"}
+        assert got == {"title": "매출 전표기", "texts": ["✕", "예", "아니요"], "msg": "정말 지울까요?",
+                       "no_system_bar": True, "bar": "매출 전표기"}
+
+        root.after(300, lambda: _new_toplevels(root, [])[0].close_btn.invoke())   # the big ✕
+        assert dialogs.yesno("정말 지울까요?", root) is False
 
         def esc_later():
             d = _new_toplevels(root, [])[0]
@@ -493,7 +499,7 @@ def test_own_message_boxes(data_dir):
             d.buttons["확인"].invoke()
         root.after(300, ok_later)
         assert dialogs.info("저장했어요!", root) is None
-        assert got["info"] == ["확인"]
+        assert got["info"] == ["✕", "확인"]
         # works while the main window is hidden (login time): shown in the middle of the screen
         root.withdraw()
 

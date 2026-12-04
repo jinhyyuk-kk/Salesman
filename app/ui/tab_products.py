@@ -276,7 +276,7 @@ class ProductsTab(Tab):
         pb.pack(side="top", fill="x", pady=(2, 0))
         retro.button(pb, "구성품 추가", self.add_component, bg=retro.OK_BG, font="normal").pack(
             side="left", fill="x", expand=True, padx=(0, 2))
-        retro.button(pb, "고르는 메뉴로 추가", self.add_choice, bg="#BFE3FF", font="normal").pack(
+        retro.button(pb, "고르는 메뉴로 추가", self.add_choice, bg=retro.INFO_BG, font="normal").pack(
             side="left", fill="x", expand=True)
         fr2, self.ctv = retro.tree(form, ("name", "qty", "price"), ("상품", "수량", "정가"),
                                    (210, 40, 110), ("w", "e", "e"), height=5)
@@ -685,8 +685,13 @@ class ImportPreview(tk.Toplevel):
         self.tab, self.plan = tab, plan
         self.title("엑셀로 상품 넣기 - 미리 보기")
         self.configure(bg=retro.PANEL)
-        self.geometry("900x560")
-        self.transient(tab.app.root)
+        retro.titlebar(self, "엑셀로 상품 넣기 - 미리 보기", self.destroy)
+        root = tab.app.root
+        w, h = min(900, root.winfo_screenwidth()), min(560, root.winfo_screenheight() - 40)
+        x = max(0, root.winfo_rootx() + (root.winfo_width() - w) // 2)
+        y = max(0, root.winfo_rooty() + (root.winfo_height() - h) // 3)
+        self.geometry(f"{w}x{h}+{x}+{y}")
+        self.transient(root)
         retro.label(self, f"파일: {filename}", font="bold").pack(anchor="w", padx=10, pady=(8, 2))
         self.summary = retro.label(self, plan.summary_text(), font="title")
         self.summary.pack(anchor="w", padx=10)
@@ -697,11 +702,10 @@ class ImportPreview(tk.Toplevel):
         opt.pack(side="bottom", fill="x", padx=10)
         self.update_existing = tk.BooleanVar(value=False)
         for val, text in ((False, "이미 있는 상품은 건너뛰기"), (True, "이미 있는 상품은 새 가격으로 바꾸기")):
-            tk.Radiobutton(opt, text=text, value=val, variable=self.update_existing, bg=retro.PANEL,
-                           font=retro.F["normal"]).pack(side="left", padx=(0, 12))
+            retro.radio(opt, text, val, self.update_existing, font="bold").pack(side="left", padx=(0, 8))
 
         # full text of the selected row's note (long messages do not fit the column)
-        self.detail = tk.Label(self, text="", bg="#FFFFFF", fg=retro.ERROR_FG, font=retro.F["bold"],
+        self.detail = tk.Label(self, text="", bg=retro.WHITE, fg=retro.ERROR_FG, font=retro.F["bold"],
                                anchor="w", justify="left", wraplength=860, relief="flat", bd=2,
                                height=2, padx=6)
         self.detail.pack(side="bottom", fill="x", padx=10, pady=(0, 4))
@@ -748,7 +752,7 @@ class ImportPreview(tk.Toplevel):
         i = int(sel[0])
         note = self._rows[i][5]
         err = "error" in self._tags[i]
-        self.detail.configure(text=note, fg=retro.ERROR_FG if err else "#000000")
+        self.detail.configure(text=note, fg=retro.ERROR_FG if err else retro.BLACK)
 
     def select_row(self, name):
         for i, row in enumerate(self._rows):

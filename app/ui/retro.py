@@ -1,4 +1,4 @@
-"""The app's look (clean, flat, modern). Every colour, font and widget style lives here.
+"""The app's look (a convenience-store till: bright, bold tiles; sized for touch). Every colour, font and widget style lives here.
 (The module keeps its old name "retro" so the rest of the code did not have to change.)
 
 Fonts are chosen ONCE at start-up (``init``) from ``tkinter.font.families()``
@@ -12,39 +12,52 @@ import tkinter.font as tkfont
 from tkinter import ttk
 
 # ------------------------------------------------------------- colours ---
-BG = "#EEF1F6"          # window background
-PANEL = "#FFFFFF"       # cards / panels
-NAVY = "#1E293B"        # top bar, title bars (dark slate; old name kept)
+# Convenience-store till: bright white screen, a dark top bar with an orange
+# stripe, strong coloured product tiles, a big green pay button, a bright total
+# box with large bold digits. Original colours (not any real shop's). No images:
+# cheap on a 2 GB laptop.
+BG = "#EDEFF2"          # window background
+PANEL = "#FFFFFF"       # panels
+NAVY = "#202327"        # top bar, title bars, chosen tab (near-black; old name kept)
 WHITE = "#FFFFFF"
-BLACK = "#1F2937"       # normal text
-DIGITAL_BG = "#0F172A"  # the big total box
-GREEN = "#34D399"
-AMBER = "#FBBF24"
-RED = "#F87171"
-STRIPE = "#F6F8FC"
-GREY_TEXT = "#6B7280"
-CANCELED = "#A3AAB6"
-WARN_BG = "#FFF4CC"
-ERROR_FG = "#DC2626"
-BORDER = "#D8DEE8"
-ACCENT = "#2563EB"      # selected rows, focus ring
-PRIMARY = "#2563EB"     # the main button of a window (white text)
-SOFT_PRIMARY = "#DBE7FF"
-SELECT = "#DBE7FF"      # chosen option (payment method …)
-OK_BG = "#DCF5E4"
-DANGER_BG = "#FDE2E2"
-WARM_BG = "#FFF8EB"
-BTN = "#E9EDF3"          # a plain button
-FKEY_BG = "#FCFDFE"      # the bottom function-key bar (white, not turned into BTN)
+BLACK = "#1E2124"       # normal text
+DIGITAL_BG = "#FFF3EC"  # the big total box (light orange tint)
+GREEN = "#0A8F4E"       # total / change digits (money green)
+GREEN_ON_DARK = "#5BE39A"  # the same meaning on a dark background
+AMBER = "#F05A28"       # labels on the total box, notices (store orange)
+RED = "#E0262B"         # not enough money
+STRIPE = "#F6F7F9"
+GREY_TEXT = "#6B7078"
+CANCELED = "#B0B4BA"
+WARN_BG = "#FFF0BF"
+ERROR_FG = "#D3262B"
+BORDER = "#D9DCE1"
+ACCENT = "#F05A28"      # orange stripe under the top bar, focus ring
+PRIMARY = "#0A9B55"     # the main button of a window: 결제 green (white text)
+SOFT_PRIMARY = "#DDF4E7"
+SELECT = "#FFD9C7"      # chosen option / selected row (orange tint, dark text)
+OK_BG = "#DDF4E7"
+DANGER_BG = "#FDE1DE"
+DANGER = "#D3262B"      # red button (white text)
+WARM_BG = "#FFF7F0"
+INFO_BG = "#E1EEFA"      # light blue button
+BTN = "#EEF0F3"          # a plain button
+FKEY_BG = "#FFFFFF"      # the bottom function-key bar
+BAR_LINE = "#3E4248"     # thin lines on the dark bars
+OUTLINE = "#8E949C"      # outline of pop-up windows
 
+# product tiles: strong colours (white or dark text is picked automatically)
 CATEGORY_COLORS = {
-    "음료": "#DCEEFF",
-    "과자": "#FFF2C4",
-    "세트": "#FFE0EA",
-    "음식": "#DFF4D8",
-    "기타": "#ECEFF4",
+    "음료": "#2F86D0",
+    "과자": "#F2A81D",
+    "세트": "#E8513A",
+    "음식": "#2E9E5B",
+    "기타": "#6F7680",
 }
-_EXTRA = ["#FFE4CC", "#E6DEFF", "#D4F3F1", "#F6DDF4", "#E8F4CC", "#F6E7D2"]
+_EXTRA = ["#8A62C2", "#1A9E96", "#C9518D", "#6E8F25", "#B9772E", "#4A6FA8"]
+
+# touch: nothing you press is smaller than about a fingertip
+TOUCH = 44              # px, smallest height of a pressable thing
 
 
 def is_dark(hex_color: str) -> bool:
@@ -101,17 +114,17 @@ def init(root: tk.Misc) -> None:
     def mk(name, family, size, weight="normal"):
         F[name] = tkfont.Font(root=root, name=f"retro_{name}", family=family, size=size, weight=weight)
 
-    mk("normal", FAMILY, 10)
-    mk("bold", FAMILY, 10, "bold")
-    mk("small", FAMILY, 9)
+    mk("normal", FAMILY, 11)
+    mk("bold", FAMILY, 11, "bold")
+    mk("small", FAMILY, 10)
     mk("title", FAMILY, 14, "bold")
-    mk("status", FAMILY, 11, "bold")
-    mk("button", FAMILY, 11, "bold")
-    mk("fkey", FAMILY, 10, "bold")
-    mk("num", FIXED, 11)
-    mk("num_bold", FIXED, 11, "bold")
-    mk("total", FAMILY, 30, "bold")
-    mk("change", FAMILY, 18, "bold")
+    mk("status", FAMILY, 12, "bold")
+    mk("button", FAMILY, 13, "bold")
+    mk("fkey", FAMILY, 12, "bold")
+    mk("num", FIXED, 12)
+    mk("num_bold", FIXED, 12, "bold")
+    mk("total", FAMILY, 32, "bold")
+    mk("change", FAMILY, 20, "bold")
     mk("card", FAMILY, 16, "bold")
     mk("big", FAMILY, 18, "bold")
     # customer screen (another laptop facing the customer): big and easy to read
@@ -146,22 +159,24 @@ def _ttk_styles(root):
     names = style.theme_names()
     style.theme_use("clam" if "clam" in names else "default")
     style.configure("Treeview", background=WHITE, fieldbackground=WHITE, foreground=BLACK,
-                    font=F["normal"], rowheight=max(24, F["normal"].metrics("linespace") + 10),
+                    font=F["normal"], rowheight=max(TOUCH - 6, F["normal"].metrics("linespace") + 16),
                     borderwidth=0, relief="flat")
     style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])     # no sunken frame
-    style.configure("Treeview.Heading", background="#F1F4F9", foreground=GREY_TEXT, font=F["bold"],
-                    relief="flat", borderwidth=0, padding=(6, 6))
-    style.map("Treeview", background=[("selected", ACCENT)], foreground=[("selected", WHITE)])
-    style.map("Treeview.Heading", background=[("active", "#E6EBF3")], relief=[("active", "flat")])
+    style.configure("Treeview.Heading", background=BTN, foreground=BLACK, font=F["bold"],
+                    relief="flat", borderwidth=0, padding=(6, 8))
+    style.map("Treeview", background=[("selected", SELECT)], foreground=[("selected", BLACK)])
+    style.map("Treeview.Heading", background=[("active", darker(BTN, 0.94))], relief=[("active", "flat")])
     style.map("TCombobox", fieldbackground=[("readonly", WHITE), ("disabled", STRIPE)],
               selectbackground=[("readonly", WHITE)], selectforeground=[("readonly", BLACK)],
-              background=[("readonly", WHITE)])
-    style.configure("TCombobox", padding=4, fieldbackground=WHITE, background=WHITE, bordercolor=BORDER,
-                    lightcolor=WHITE, darkcolor=WHITE, arrowcolor=GREY_TEXT)
-    style.configure("Vertical.TScrollbar", background="#D5DBE5", troughcolor=STRIPE, bordercolor=STRIPE,
-                    lightcolor="#D5DBE5", darkcolor="#D5DBE5", arrowcolor=GREY_TEXT, gripcount=0,
-                    relief="flat")
-    style.map("Vertical.TScrollbar", background=[("active", "#BCC5D3")])
+              background=[("readonly", BTN)])
+    style.configure("TCombobox", padding=8, fieldbackground=WHITE, background=BTN, bordercolor=BORDER,
+                    lightcolor=WHITE, darkcolor=WHITE, arrowcolor=BLACK, arrowsize=22)
+    root.option_add("*TCombobox*Listbox.font", F["button"])     # the drop-down list: big rows
+    # wide scroll bar: easy to drag with a finger
+    style.configure("Vertical.TScrollbar", background=BTN, troughcolor=STRIPE, bordercolor=STRIPE,
+                    lightcolor=BTN, darkcolor=BTN, arrowcolor=BLACK, gripcount=0, relief="flat",
+                    arrowsize=26)
+    style.map("Vertical.TScrollbar", background=[("active", darker(BTN, 0.9))])
 
 
 # ------------------------------------------------------------- helpers ---
@@ -219,14 +234,16 @@ def label(parent, text="", font="normal", bg=None, fg=BLACK, **kw) -> tk.Label:
 
 def button(parent, text, command=None, bg=BTN, font="bold", width=None, **kw) -> tk.Button:
     """Flat button. Dark colours get white text automatically."""
-    if bg == PANEL:                  # old callers: a plain button, slightly grey on the white card
+    if bg == PANEL:                  # old callers: a plain button, a key cap on the paper panel
         bg = BTN
     fg = kw.pop("fg", WHITE if is_dark(bg) else BLACK)
-    kw.setdefault("padx", 8)
-    kw.setdefault("pady", 3)
-    b = tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=darker(bg, 0.9),
-                  activeforeground=fg, disabledforeground="#A3AAB6", relief="flat", bd=0,
-                  highlightthickness=0, font=F[font], cursor="hand2", **kw)
+    kw.setdefault("padx", 12)
+    kw.setdefault("pady", 8)         # touch: about a fingertip high
+    edge = darker(bg, 0.78)          # a thin darker edge, like a printed key
+    b = tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=darker(bg, 0.88),
+                  activeforeground=fg, disabledforeground=CANCELED, relief="flat", bd=0,
+                  highlightthickness=1, highlightbackground=edge, highlightcolor=edge,
+                  font=F[font], cursor="hand2", **kw)
     if width:
         b.configure(width=width)
     return b
@@ -236,20 +253,68 @@ def mark(btn, on: bool, base=None) -> None:
     """Show a tab / filter button as chosen (dark, white text) or not (its own colour)."""
     base = base or getattr(btn, "_base_bg", None) or btn.cget("bg")
     btn._base_bg = base
-    bg, fg = (NAVY, WHITE) if on else (base, BLACK)
-    btn.configure(bg=bg, fg=fg, activebackground=darker(bg, 0.9), activeforeground=fg, relief="flat")
+    bg, fg = (NAVY, WHITE) if on else (base, WHITE if is_dark(base) else BLACK)
+    edge = NAVY if on else darker(base, 0.78)
+    btn.configure(bg=bg, fg=fg, activebackground=darker(bg, 0.9), activeforeground=fg, relief="flat",
+                  highlightbackground=edge, highlightcolor=edge)
 
 
 def entry(parent, width=20, var=None, justify="left", font="normal", **kw) -> tk.Entry:
     kw.setdefault("bg", WHITE)
     return tk.Entry(parent, width=width, textvariable=var, justify=justify, font=F[font],
-                    relief="flat", bd=4, highlightthickness=1, highlightbackground=BORDER,
+                    relief="flat", bd=7, highlightthickness=2, highlightbackground=BORDER,
                     highlightcolor=ACCENT, insertbackground=BLACK, **kw)
 
 
 def digital(parent, font="total", fg=GREEN, **kw) -> tk.Label:
-    """Black box with bright digits (the big total display)."""
+    """Display-glass box with bright digits (the big total display)."""
     return tk.Label(parent, bg=DIGITAL_BG, fg=fg, font=F[font], anchor="e", padx=12, **kw)
+
+
+def radio(parent, text, value, variable, command=None, font="button", **kw) -> tk.Radiobutton:
+    """A choice that looks like a key: yellow when chosen. Touch sized."""
+    kw.setdefault("padx", 10)
+    kw.setdefault("pady", 8)
+    bg = kw.pop("bg", BTN)
+    edge = darker(bg, 0.78)
+    return tk.Radiobutton(parent, text=text, value=value, variable=variable, indicatoron=0, bd=0,
+                          font=F[font], bg=bg, fg=BLACK, selectcolor=SELECT,
+                          activebackground=darker(bg, 0.9), highlightthickness=1,
+                          highlightbackground=edge, highlightcolor=edge,
+                          cursor="hand2", command=command, **kw)
+
+
+def titlebar(win, title, on_close, bg=None) -> tk.Frame:
+    """The app's own title bar for a pop-up window (no Windows title bar at all):
+    title on the left, a big ✕ for a finger on the right; drag the bar to move."""
+    bg = bg or NAVY
+    try:
+        win.overrideredirect(True)
+    except tk.TclError:
+        pass
+    win.configure(highlightthickness=2, highlightbackground=OUTLINE, highlightcolor=OUTLINE)
+    bar = tk.Frame(win, bg=bg)
+    bar.pack(side="top", fill="x")
+    close = tk.Button(bar, text="✕", command=on_close, bg=bg, fg=WHITE, activebackground=DANGER,
+                      activeforeground=WHITE, relief="flat", bd=0, highlightthickness=0,
+                      font=F["title"], width=3, cursor="hand2")
+    close.pack(side="right", fill="y")
+    lbl = tk.Label(bar, text=title, bg=bg, fg=WHITE, font=F["title"], anchor="w", padx=12, pady=8)
+    lbl.pack(side="left", fill="x", expand=True)
+    start = {}
+
+    def press(e):
+        start.update(x=e.x_root, y=e.y_root, wx=win.winfo_rootx(), wy=win.winfo_rooty())
+
+    def drag(e):
+        if start:
+            win.geometry(f"+{start['wx'] + e.x_root - start['x']}+{start['wy'] + e.y_root - start['y']}")
+    for w in (bar, lbl):
+        w.bind("<ButtonPress-1>", press)
+        w.bind("<B1-Motion>", drag)
+    win.title_lbl = lbl
+    win.close_btn = close
+    return bar
 
 
 def tree(parent, columns, headings, widths, anchors=None, height=10, show="headings"):
@@ -260,6 +325,7 @@ def tree(parent, columns, headings, widths, anchors=None, height=10, show="headi
     sb = ttk.Scrollbar(fr, orient="vertical", command=tv.yview)
     tv.configure(yscrollcommand=sb.set)
     configure_columns(tv, columns, headings, widths, anchors)
+    drag_scroll(tv)
     tv.tag_configure("odd", background=WHITE)
     tv.tag_configure("even", background=STRIPE)
     tv.tag_configure("part", foreground=GREY_TEXT)
@@ -270,6 +336,29 @@ def tree(parent, columns, headings, widths, anchors=None, height=10, show="headi
     sb.pack(side="right", fill="y")
     tv.pack(side="left", fill="both", expand=True)
     return fr, tv
+
+
+def drag_scroll(tv) -> None:
+    """Touch: slide a finger up/down on a list to scroll it (a tap still selects)."""
+    state = {}
+
+    def press(e):
+        state.update(y=e.y, moved=False)
+
+    def motion(e):
+        if "y" not in state:
+            return
+        try:
+            step = max(16, int(ttk.Style(tv).lookup("Treeview", "rowheight") or 30))
+        except (ValueError, tk.TclError):
+            step = 30
+        dy = e.y - state["y"]
+        if abs(dy) >= step:
+            tv.yview_scroll(-int(dy / step), "units")
+            state["y"] = e.y
+            state["moved"] = True
+    tv.bind("<ButtonPress-1>", press, add="+")
+    tv.bind("<B1-Motion>", motion, add="+")
 
 
 def configure_columns(tv, columns, headings, widths, anchors=None):

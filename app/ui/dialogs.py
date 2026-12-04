@@ -12,10 +12,10 @@ from . import retro
 TITLE = "매출 전표기"
 
 # kind -> (badge colour, badge text, title bar colour)
-_KINDS = {"info": ("#2563EB", "i", retro.NAVY),
-          "warn": ("#F59E0B", "!", retro.NAVY),
-          "error": ("#DC2626", "×", "#7F1D1D"),
-          "ask": ("#10B981", "?", retro.NAVY)}
+_KINDS = {"info": (retro.PRIMARY, "i", retro.NAVY),
+          "warn": ("#D08A1E", "!", retro.NAVY),
+          "error": (retro.DANGER, "×", "#6E2418"),
+          "ask": (retro.PRIMARY, "?", retro.NAVY)}
 
 
 def _parent(parent):
@@ -23,13 +23,15 @@ def _parent(parent):
 
 
 class _Modal(tk.Toplevel):
-    def __init__(self, parent, title):
+    """A pop-up window drawn completely by the app: its own title bar (no Windows
+    title bar), a big ✕, buttons sized for a finger."""
+    def __init__(self, parent, title, bar=None):
         parent = _parent(parent)
         super().__init__(parent)
         self.title(title)
-        self.configure(bg=retro.PANEL, highlightthickness=1, highlightbackground="#94A3B8",
-                       highlightcolor="#94A3B8")
+        self.configure(bg=retro.PANEL)
         self.resizable(False, False)
+        retro.titlebar(self, title, lambda: self.cancel(), bg=bar)
         try:       # a hidden window (e.g. during login) would hide its transient too
             if parent.winfo_toplevel().winfo_viewable():
                 self.transient(parent.winfo_toplevel())
@@ -80,9 +82,8 @@ class _Modal(tk.Toplevel):
 def message(kind, msg, parent=None, buttons=(("확인", True),), default=True, cancel=None):
     """A message box in the app's own look. Returns the value of the pressed button."""
     color, badge, bar = _KINDS[kind]
-    d = _Modal(parent, TITLE)
+    d = _Modal(parent, TITLE, bar=bar)
     d.result = cancel
-    tk.Label(d, text=" " + TITLE, bg=bar, fg=retro.WHITE, font=retro.F["bold"], anchor="w").pack(fill="x")
     body = tk.Frame(d, bg=retro.PANEL)
     body.pack(padx=18, pady=(14, 8))
     c = tk.Canvas(body, width=44, height=44, bg=retro.PANEL, highlightthickness=0)
@@ -100,7 +101,7 @@ def message(kind, msg, parent=None, buttons=(("확인", True),), default=True, c
         d.destroy()
     d.buttons = {}
     for text, value in buttons:
-        b = retro.button(row, text, lambda v=value: press(v), width=9, font="button",
+        b = retro.button(row, text, lambda v=value: press(v), width=8, font="button", pady=10,
                          bg=retro.PRIMARY if value == default else retro.PANEL)
         b.pack(side="left", padx=6)
         d.buttons[text] = b
@@ -232,11 +233,8 @@ def choose_set_menu(parent, title, slots, below=None):
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=6, pady=(0, 6))
         for i, (pid, name, price) in enumerate(options):
-            color = "#FFFFFF"
-            tk.Radiobutton(row, text=f"{name}\n{price:,}원", value=pid, variable=var, indicatoron=0,
-                           bd=0, width=10, font=retro.F["button"], bg=color, selectcolor=retro.SELECT,
-                           activebackground=retro.darker(color), padx=4, pady=4
-                           ).grid(row=i // 4, column=i % 4, padx=2, pady=2, sticky="nsew")
+            retro.radio(row, f"{name}\n{price:,}원", pid, var, width=10, padx=4, bg=retro.WHITE
+                        ).grid(row=i // 4, column=i % 4, padx=2, pady=2, sticky="nsew")
 
     def ok(_=None):
         d.result = tuple(v.get() for v in vars_)
@@ -306,12 +304,10 @@ def choose_set_group(parent, sets, quick_keys=None, below=None, title="[세트] 
     for i, s in enumerate(sets):
         k = set_keys.get(s["id"])
         text = (f"{k}. " if k else "") + f"{s['name']}\n{s['price']:,}원"
-        color = retro.category_color("세트")
-        tk.Radiobutton(row1, text=text, value=s["id"], variable=set_var, indicatoron=0, bd=0, width=14,
-                       font=retro.F["button"], bg=color, selectcolor=retro.SELECT,
-                       activebackground=retro.darker(color), padx=4, pady=4,
-                       command=lambda sid=s["id"]: pick_set(sid)
-                       ).grid(row=i // 3, column=i % 3, padx=2, pady=2, sticky="nsew")
+        color = retro.WARM_BG
+        retro.radio(row1, text, s["id"], set_var, width=14, padx=4, bg=color,
+                    command=lambda sid=s["id"]: pick_set(sid)
+                    ).grid(row=i // 3, column=i % 3, padx=2, pady=2, sticky="nsew")
 
     box2 = tk.Frame(d, bg=retro.PANEL, relief="flat", bd=2)
     box2.pack(fill="x", padx=12, pady=4)
@@ -359,11 +355,9 @@ def choose_set_group(parent, sets, quick_keys=None, below=None, title="[세트] 
                 k = keys.get(pid)
                 if k:
                     state["opt_keys"][k] = (si, pid)
-                tk.Radiobutton(row, text=(f"{k}. " if k else "") + f"{name}\n{price:,}원", value=pid,
-                               variable=var, indicatoron=0, bd=0, width=12, font=retro.F["button"],
-                               bg="#FFFFFF", selectcolor=retro.SELECT, activebackground=retro.darker("#FFFFFF"),
-                               padx=4, pady=4, command=lambda si=si, pid=pid: pick_option(si, pid)
-                               ).grid(row=j // 4, column=j % 4, padx=2, pady=2, sticky="nsew")
+                retro.radio(row, (f"{k}. " if k else "") + f"{name}\n{price:,}원", pid, var, width=12,
+                            padx=4, bg=retro.WHITE, command=lambda si=si, pid=pid: pick_option(si, pid)
+                            ).grid(row=j // 4, column=j % 4, padx=2, pady=2, sticky="nsew")
             state.setdefault("vars", {})[si] = var
 
     def slot_label(s, si):
@@ -394,9 +388,9 @@ def choose_set_group(parent, sets, quick_keys=None, below=None, title="[세트] 
                 if state["picks"].get(i) is None]
         if need:
             text += f"\n{', '.join(dict.fromkeys(need))}를 골라 주세요."
-            what_lbl.configure(text=text, fg=retro.ERROR_FG if warn else "#000000")
+            what_lbl.configure(text=text, fg=retro.ERROR_FG if warn else retro.BLACK)
         else:
-            what_lbl.configure(text=text + "\nEnter 를 누르면 담겨요.", fg="#000000")
+            what_lbl.configure(text=text + "\nEnter 를 누르면 담겨요.", fg=retro.BLACK)
 
     def pick_set(sid):
         if state["set"] != sid:

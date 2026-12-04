@@ -29,8 +29,8 @@ POLL_MS = 100
 AD_EVERY_MS = 6000
 DONE_SECS = 2
 AD_EXT = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp")
-AD_BG = "#1A1A40"
-DONE_BG = "#064E3B"
+AD_BG = "#202327"
+DONE_BG = "#0B5E37"     # the pay-button green, darker
 
 
 # ------------------------------------------------------------ settings ---
@@ -186,12 +186,14 @@ class CustomerScreen:
         self.shop_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_shop"])
         self.shop_lbl.pack(side="left", padx=12, pady=4)
         if self.touch_lock:     # nothing to tap: the screen is run from the keyboard only
-            tk.Label(bar, text="F11 전체 화면 · Ctrl+Q 끝내기", bg=retro.NAVY, fg="#8080C0",
+            tk.Label(bar, text="F11 전체 화면 · Ctrl+Q 끝내기", bg=retro.NAVY, fg=retro.CANCELED,
                      font=retro.F["small"]).pack(side="right", padx=6)
         else:
             for text, fn in (("끝내기", self.quit), ("전체 화면 F11", self.toggle_full)):
-                tk.Button(bar, text=text, command=fn, bg="#202090", fg="#C0C0FF", activebackground="#3030A0",
-                          relief="flat", bd=1, font=retro.F["small"], cursor="hand2").pack(side="right", padx=2, pady=4)
+                tk.Button(bar, text=text, command=fn, bg=retro.BAR_LINE, fg=retro.WHITE,
+                          activebackground=retro.darker(retro.BAR_LINE, 0.8), activeforeground=retro.WHITE,
+                          relief="flat", bd=0, font=retro.F["bold"], padx=12, pady=6,
+                          cursor="hand2").pack(side="right", padx=3, pady=4)
         self.status_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"])
         self.status_lbl.pack(side="right", padx=10)
 
@@ -261,11 +263,11 @@ class CustomerScreen:
         self.done_order.pack(pady=(14, 0))
         tk.Label(done, text="주문서 번호가 맞는지 확인해주세요!", bg=DONE_BG, fg=retro.WHITE,
                  font=retro.F["c_big"]).pack(pady=(0, 10))
-        self.done_money = tk.Label(done, text="", bg=DONE_BG, fg="#C8FFC8", font=retro.F["c_mid"])
+        self.done_money = tk.Label(done, text="", bg=DONE_BG, fg="#D5E4D9", font=retro.F["c_mid"])
         self.done_money.pack()
-        self.done_change = tk.Label(done, text="", bg=DONE_BG, fg=retro.GREEN, font=retro.F["c_big"])
+        self.done_change = tk.Label(done, text="", bg=DONE_BG, fg=retro.GREEN_ON_DARK, font=retro.F["c_big"])
         self.done_change.pack(pady=4)
-        tk.Label(done, text="감사합니다! 맛있게 드세요 :)", bg=DONE_BG, fg="#C8FFC8",
+        tk.Label(done, text="감사합니다! 맛있게 드세요 :)", bg=DONE_BG, fg="#D5E4D9",
                  font=retro.F["c_part"]).pack(side="bottom", pady=8)
         self.pages["done"] = done
 
@@ -313,7 +315,7 @@ class CustomerScreen:
 
     def _update_status(self):
         if self.link.connected():
-            text, fg = "● 계산대와 연결됨", retro.GREEN
+            text, fg = "● 계산대와 연결됨", retro.GREEN_ON_DARK
         else:
             code = self.link.code or "아무 번호"
             text, fg = f"○ 계산대를 찾는 중… (연결 번호 {code})", retro.AMBER
@@ -387,7 +389,7 @@ class CustomerScreen:
             tk.Label(row, text=f"×{qty}", bg=bg, font=retro.F["c_num"], anchor="e", width=4).pack(side="right")
             tk.Label(row, text=str(name), bg=bg, font=retro.F["c_row"], anchor="w").pack(side="left", padx=8, pady=3)
             if parts:
-                tk.Label(self.rows, text="    └ " + " + ".join(map(str, parts)), bg=bg, fg="#505050",
+                tk.Label(self.rows, text="    └ " + " + ".join(map(str, parts)), bg=bg, fg=retro.GREY_TEXT,
                          font=retro.F["c_part"], anchor="w").pack(fill="x")
         try:
             cut = int(state.get("discount") or 0)
@@ -422,7 +424,7 @@ class CustomerScreen:
             box = tk.Frame(self.menu_box, bg=retro.WARM_BG)
             box.grid(row=0, column=col, sticky="nw", padx=24)
             col += 1
-            tk.Label(box, text=title, bg=retro.WARM_BG, fg="#A03000", font=retro.F["c_mid"]).pack(anchor="w", pady=(0, 6))
+            tk.Label(box, text=title, bg=retro.WARM_BG, fg=retro.DANGER, font=retro.F["c_mid"]).pack(anchor="w", pady=(0, 6))
             for m in items[:10]:
                 r = tk.Frame(box, bg=retro.WARM_BG)
                 r.pack(fill="x", pady=2)
@@ -449,8 +451,8 @@ class CustomerScreen:
         else:
             text = str(self.state.get("shop") or "맛있게 드세요!")
         self._ad_img = None
-        self.ad_lbl.configure(image="", text=text, bg="#B0306A", fg=retro.WHITE)
-        self.ad_box.configure(bg="#B0306A")
+        self.ad_lbl.configure(image="", text=text, bg=retro.DANGER, fg=retro.WHITE)
+        self.ad_box.configure(bg=retro.DANGER)
 
     def _on_ad_resize(self, event):
         size = (max(50, event.width - 10), max(50, event.height - 10))
@@ -627,7 +629,7 @@ class CustomerSetup(tk.Frame):
         n = add_ad_photos(self)
         self._count_ads()
         if n:
-            self.msg.configure(text=f"사진 {n}장을 넣었어요!", fg="#006000")
+            self.msg.configure(text=f"사진 {n}장을 넣었어요!", fg=retro.PRIMARY)
 
     def submit(self):
         code = link_mod.clean_code(self.code.get())

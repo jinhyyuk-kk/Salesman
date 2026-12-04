@@ -35,8 +35,6 @@ class ScheduleDialog(dialogs._Modal):
         if not sched["on"] and not sched["days"]:
             sched["mode"] = default_mode
         self.saved = None
-        tk.Label(self, text=" 행사 날 자동 켜기", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["title"],
-                 anchor="w").pack(fill="x")
         body = tk.Frame(self, bg=retro.PANEL)
         body.pack(padx=16, pady=10)
         retro.label(body, "정한 날에 컴퓨터를 켜면 다른 프로그램을 모두 닫고\n"
@@ -57,9 +55,7 @@ class ScheduleDialog(dialogs._Modal):
         mrow.pack(fill="x", pady=(8, 2))
         retro.label(mrow, "이 노트북은", font="bold").pack(side="left")
         for value, text in (("cashier", "계산대"), ("customer", "손님 화면")):
-            tk.Radiobutton(mrow, text=text, value=value, variable=self.mode, indicatoron=0, bd=0,
-                           font=retro.F["bold"], bg=retro.BTN, selectcolor=retro.SELECT, padx=10,
-                           activebackground=retro.darker(retro.BTN, 0.9)).pack(side="left", padx=2)
+            retro.radio(mrow, text, value, self.mode, font="bold").pack(side="left", padx=2)
         retro.label(body, "· 켜질 때 10초 동안 [오늘은 안 켜기]를 누를 수 있어요.\n"
                           "· 다른 프로그램은 X를 누른 것처럼 닫아요. (저장 안 한 내용이 있으면 그 프로그램이 물어봐요)\n"
                           "· 끝내기: 계산대는 Alt+F4, 손님 화면은 Ctrl+Q",

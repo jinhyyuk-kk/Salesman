@@ -24,8 +24,6 @@ class DiscountDialog(dialogs._Modal):
         self.kind = tk.StringVar(value=kind)
         self.value = tk.StringVar(value=str(value) if value else "")
 
-        tk.Label(self, text=" 할인", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["title"],
-                 anchor="w").pack(fill="x")
         body = tk.Frame(self, bg=retro.PANEL)
         body.pack(padx=16, pady=10, fill="x")
         retro.label(body, f"할인 전 합계  {retro.won(self.subtotal)}", font="button").pack(anchor="w")
@@ -33,10 +31,7 @@ class DiscountDialog(dialogs._Modal):
         row = tk.Frame(body, bg=retro.PANEL)
         row.pack(fill="x", pady=(10, 4))
         for value, text in (("won", "원 빼기"), ("pct", "% 빼기")):
-            tk.Radiobutton(row, text=text, value=value, variable=self.kind, indicatoron=0, bd=0,
-                           font=retro.F["bold"], bg=retro.BTN, selectcolor=retro.SELECT, padx=14, pady=4,
-                           activebackground=retro.darker(retro.BTN, 0.9),
-                           command=self.refresh).pack(side="left", padx=(0, 4))
+            retro.radio(row, text, value, self.kind, command=self.refresh, padx=14).pack(side="left", padx=(0, 4))
         self.entry = retro.entry(row, width=10, var=self.value, justify="right", font="num_bold")
         self.entry.pack(side="left", padx=8, ipady=2)
         self.unit = retro.label(row, "원", font="bold")

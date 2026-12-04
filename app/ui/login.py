@@ -19,8 +19,8 @@ class LoginFrame(tk.Frame):
         box.place(relx=0.5, rely=0.45, anchor="center")
         title_bar = tk.Frame(box, bg=retro.NAVY)
         title_bar.pack(fill="x")
-        tk.Label(title_bar, text=" 관리자 확인" if not self.first_run else " 처음 설정",
-                 bg=retro.NAVY, fg=retro.WHITE, font=retro.F["bold"], anchor="w").pack(fill="x", pady=2)
+        tk.Label(title_bar, text="관리자 확인" if not self.first_run else "처음 설정",
+                 bg=retro.NAVY, fg=retro.WHITE, font=retro.F["title"], anchor="w", padx=12).pack(fill="x", pady=6)
         inner = tk.Frame(box, bg=retro.PANEL)
         inner.pack(padx=30, pady=16)
         try:
@@ -63,7 +63,7 @@ class LoginFrame(tk.Frame):
             retro.label(inner, "이 노트북은 손님에게 보여 주는 화면인가요?", font="small",
                         fg=retro.GREY_TEXT).pack()
             retro.button(inner, "손님 화면으로 쓰기 (다른 노트북)",
-                         lambda: (self.destroy(), on_customer()), bg="#BFE3FF").pack(pady=(4, 0))
+                         lambda: (self.destroy(), on_customer()), bg=retro.INFO_BG).pack(pady=(4, 0))
         if first_entry is not None:
             first_entry.focus_set()
 

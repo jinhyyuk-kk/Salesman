@@ -53,7 +53,7 @@ class SettingsTab(Tab):
         self.restore_btn.pack(side="left", padx=2)
         self.backup_info = retro.label(box, "", font="small", justify="left")
         self.backup_info.pack(anchor="w", padx=8, pady=(0, 2))
-        retro.label(box, "자동 저장: 켜짐", font="bold", fg="#006000").pack(anchor="w", padx=8)
+        retro.label(box, "자동 저장: 켜짐", font="bold", fg=retro.PRIMARY).pack(anchor="w", padx=8)
         retro.label(box, "· 판매하는 동안 장바구니는 누를 때마다 바로 저장돼요.\n"
                          "· 프로그램을 끌 때와 30분마다 자동으로 백업해요. (최근 10개만 남겨요)",
                     font="small", justify="left").pack(anchor="w", padx=8, pady=(0, 8))

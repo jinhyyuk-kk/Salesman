@@ -21,8 +21,6 @@ class RefundDialog(dialogs._Modal):
         self.qty = {it["id"]: tk.IntVar(value=0) for it in self.items}
         self.result = None
 
-        tk.Label(self, text=" 환불하기", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["title"],
-                 anchor="w").pack(fill="x")
         body = tk.Frame(self, bg=retro.PANEL)
         body.pack(padx=16, pady=10, fill="x")
         retro.label(body, f"전표 {slip['slip_no']}  ·  {slip['created_at'][11:16]}  ·  {slip['pay_method']}"

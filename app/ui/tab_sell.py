@@ -7,8 +7,8 @@ from .. import cart as cart_mod, models
 from . import dialogs, retro
 from .main_window import Tab
 
-BTN_W = 140   # target button cell width (px)
-BTN_H = 66    # button cell height (px)
+BTN_W = 160   # target button cell width (px)
+BTN_H = 86    # button cell height (px)
 NEXT_TEXT = "받을 금액 보기  (Enter / F12)"
 DONE_TEXT = "판매 완료  (Enter / F12)"
 GROUP = -1    # the one "세트" button that holds every set (settings: group_sets)
@@ -39,7 +39,7 @@ class SellTab(Tab):
         self.pay_dialog = None      # '받은 금액을 입력하세요' window (cash only)
 
         # ---- right: cart (packed first so it keeps its width)
-        right = retro.panel(self.frame, width=395)
+        right = retro.panel(self.frame, width=430)
         right.pack(side="right", fill="y", padx=(2, 4), pady=4)
         right.pack_propagate(False)
 
@@ -61,7 +61,7 @@ class SellTab(Tab):
 
         # bottom part of the right panel (packed bottom-up so the tree gets the rest)
         self.checkout_btn = retro.button(right, NEXT_TEXT, self.next_step, bg=retro.PRIMARY,
-                                         font="button", pady=6)
+                                         font="button", pady=14)
         self.checkout_btn.pack(side="bottom", fill="x", padx=6, pady=(4, 6))
 
         chg = tk.Frame(right, bg=retro.DIGITAL_BG, relief="flat", bd=3)
@@ -79,22 +79,20 @@ class SellTab(Tab):
         retro.label(pay, "결제", font="bold").pack(side="left", padx=(0, 4))
         self.pay = tk.StringVar(value="현금")
         for m in models.PAY_METHODS:
-            tk.Radiobutton(pay, text=m, value=m, variable=self.pay, indicatoron=0, bd=0,
-                           font=retro.F["bold"], bg=retro.BTN, selectcolor=retro.SELECT,
-                           activebackground=retro.darker(retro.BTN, 0.9), padx=8, pady=2,
-                           command=self.update_totals).pack(side="left", fill="x", expand=True, padx=1)
+            retro.radio(pay, m, m, self.pay, command=self.update_totals, padx=6).pack(
+                side="left", fill="x", expand=True, padx=1)
 
+        # one row of big keys (touch); the F-key bar below shows the keys (F6, F8, Esc)
         ctl = tk.Frame(right, bg=retro.PANEL)
         ctl.pack(side="bottom", fill="x", padx=6, pady=(4, 2))
-        retro.button(ctl, "+", self.inc, width=3).pack(side="left", padx=1)
-        retro.button(ctl, "−", self.dec, width=3).pack(side="left", padx=1)
-        retro.button(ctl, "삭제", self.remove).pack(side="left", padx=1)
-        retro.button(ctl, "수량 F8", self.ask_qty).pack(side="left", padx=1)
-        retro.button(ctl, "할인 F6", self.ask_discount, bg=retro.WARN_BG).pack(side="left", padx=1)
-        retro.button(ctl, "전체 지우기 Esc", self.clear, bg=retro.DANGER_BG).pack(side="right", padx=1)
+        for text, fn, bg in (("+", self.inc, retro.BTN), ("−", self.dec, retro.BTN),
+                             ("삭제", self.remove, retro.BTN), ("수량", self.ask_qty, retro.BTN),
+                             ("할인", self.ask_discount, retro.WARN_BG), ("비우기", self.clear, retro.DANGER_BG)):
+            retro.button(ctl, text, fn, bg=bg, font="button", padx=2).pack(
+                side="left", fill="x", expand=True, padx=1)
 
         fr, self.tv = retro.tree(right, ("name", "qty", "price", "amount"),
-                                 ("상품", "수량", "단가", "금액"), (150, 44, 76, 86),
+                                 ("상품", "수량", "단가", "금액"), (160, 48, 84, 92),
                                  ("w", "e", "e", "e"), height=8)
         fr.pack(side="top", fill="both", expand=True, padx=6, pady=2)
         self.tv.bind("<<TreeviewSelect>>", self._on_select)
@@ -106,11 +104,11 @@ class SellTab(Tab):
         self.catbar.pack(side="top", fill="x", padx=4, pady=4)
         pager = tk.Frame(left, bg=retro.PANEL)
         pager.pack(side="bottom", fill="x", padx=4, pady=(0, 4))
-        self.prev_btn = retro.button(pager, "◀ 앞 쪽", lambda: self.turn(-1), font="normal")
+        self.prev_btn = retro.button(pager, "◀ 앞 쪽", lambda: self.turn(-1), font="button", padx=18)
         self.prev_btn.pack(side="left")
         self.page_lbl = retro.label(pager, "", font="bold")
         self.page_lbl.pack(side="left", expand=True)
-        self.next_btn = retro.button(pager, "다음 쪽 ▶", lambda: self.turn(1), font="normal")
+        self.next_btn = retro.button(pager, "다음 쪽 ▶", lambda: self.turn(1), font="button", padx=18)
         self.next_btn.pack(side="right")
         self.grid = tk.Frame(left, bg=retro.PANEL)
         self.grid.pack(side="top", fill="both", expand=True, padx=4)
@@ -148,8 +146,12 @@ class SellTab(Tab):
                 pid, cat = p["id"], p["category"]
                 text = ("[세트] " if p["is_set"] else "") + p["name"] + f"\n{p['price']:,}원"
             color = retro.category_color(cat)
-            b = tk.Button(self.grid, text=text, bg=color, activebackground=retro.darker(color),
-                          relief="flat", bd=3, font=retro.F["button"], wraplength=BTN_W - 16)
+            edge = retro.darker(color, 0.75)
+            fg = retro.WHITE if retro.is_dark(color) else retro.BLACK
+            b = tk.Button(self.grid, text=text, bg=color, fg=fg, activebackground=retro.darker(color),
+                          activeforeground=fg, relief="flat", bd=0, highlightthickness=1,
+                          highlightbackground=edge, highlightcolor=edge, font=retro.F["button"],
+                          wraplength=BTN_W - 16, cursor="hand2")
             b.configure(command=lambda pid=pid, b=b: self.add(pid, b))
             self.buttons.append((pid, cat, b, text))
         self._menu = [[p["name"], p["price"], p["is_set"]] for p in quick][:20]
@@ -171,7 +173,8 @@ class SellTab(Tab):
             self.filter = "전체"
         for c in cats:
             color = retro.BTN if c == "전체" else retro.category_color(c)
-            b = retro.button(self.catbar, c, lambda c=c: self.set_filter(c), bg=color, padx=12, pady=4)
+            b = retro.button(self.catbar, c, lambda c=c: self.set_filter(c), bg=color, font="button",
+                             padx=16, pady=8)
             b.pack(side="left", padx=2)
             self.cat_buttons[c] = b
         self._mark_filter()

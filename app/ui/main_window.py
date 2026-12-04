@@ -93,7 +93,7 @@ class App:
             pass
 
         def sep():
-            tk.Frame(bar, bg="#475569", width=1).pack(side="left", fill="y", padx=8, pady=5)
+            tk.Frame(bar, bg=retro.BAR_LINE, width=1).pack(side="left", fill="y", padx=8, pady=5)
         tk.Label(bar, text="매출 전표기", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["status"]).pack(side="left")
         sep()
         self.shop_label = tk.Label(bar, text=models.shop_name(self.conn), bg=retro.NAVY, fg=retro.WHITE,
@@ -115,6 +115,8 @@ class App:
         self._status_full = ""
         self.status_label.bind("<Configure>", lambda e: self._fit_status())
 
+        tk.Frame(root, bg=retro.ACCENT, height=4).pack(side="top", fill="x")   # orange stripe
+
         # F-key bar (bottom) is packed before the body so it always stays visible
         fbar = tk.Frame(root, bg=retro.BG, relief="flat", bd=2)
         fbar.pack(side="bottom", fill="x")
@@ -129,7 +131,7 @@ class App:
                 ("F9", "세트", self.key_sets),
                 ("F12", "판매완료", self.key_checkout)]
         for key, text, fn in keys:
-            b = retro.button(fbar, f"{key} {text}", fn, bg=retro.FKEY_BG, font="fkey", padx=4, pady=6)
+            b = retro.button(fbar, f"{key}\n{text}", fn, bg=retro.FKEY_BG, font="fkey", padx=2, pady=4)
             b.pack(side="left", fill="x", expand=True, padx=2, pady=3)
             self.fkeys[key] = b
             root.bind_all(f"<{key}>", lambda e, fn=fn: (fn(), "break")[1])
@@ -232,7 +234,7 @@ class App:
         if self.link is None:
             text, fg = ("손님 화면 ✖ 준비 실패", retro.RED) if self.link_error else ("", retro.AMBER)
         elif self.link_displays():
-            text, fg = f"손님 화면 ● 연결됨 ({self.link.code})", retro.GREEN
+            text, fg = f"손님 화면 ● 연결됨 ({self.link.code})", retro.GREEN_ON_DARK
         else:
             text, fg = f"손님 화면 ○ 기다리는 중 ({self.link.code})", retro.AMBER
         if self.link_label.cget("text") != text:

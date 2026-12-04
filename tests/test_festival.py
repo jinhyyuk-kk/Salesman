@@ -753,7 +753,7 @@ def test_pay_window_opens_on_enter(fest):
                 texts.append(ch.cget("text"))
             walk(ch)
     walk(d)
-    assert " 받은 금액을 입력하세요" in texts and "판매 완료 (Enter)" in texts
+    assert "받은 금액을 입력하세요" in texts and "판매 완료 (Enter)" in texts
     assert d.total_lbl.cget("text") == "2,500원"
     assert d.change_lbl.cget("text") == "0원 (딱 맞게)"
     d.press("2")                                           # touch pad: 2 → 200원, not enough
