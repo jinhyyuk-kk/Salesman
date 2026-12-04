@@ -77,6 +77,8 @@ class SettingsTab(Tab):
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=(2, 8))
         retro.button(row, "그림 넣기", self.pick_character, bg=retro.SELECT).pack(side="left")
+        retro.button(row, "테이블 캐릭터", lambda: self.app.key_tables(char_mode=True),
+                     bg=retro.OK_BG).pack(side="left", padx=(4, 0))
         retro.button(row, "폴더 열기", lambda: character_ui.open_folder(self.app.root)).pack(side="left", padx=4)
         retro.button(row, "전표콩으로", self.reset_character).pack(side="left")
         self.show_character()

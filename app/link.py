@@ -20,6 +20,8 @@ way round).
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import logging
 import random
@@ -34,6 +36,18 @@ CASHIER_PORT = 47651      # cashier listens here (hello from customer screens)
 DISPLAY_PORT = 47652      # customer screen listens here (screen state)
 TABLE_PORT = 47653        # table-manager laptop listens here (table list)
 REQUEST_FOR = 8.0         # a table tap is repeated for this long until the list shows it
+PIC_CHUNK = 5000          # base64 characters of a table picture per packet
+PIC_EVERY = 0.6           # seconds between two pictures (each picture goes round and round)
+
+
+def fit_tables(tables, orders) -> tuple[list, list]:
+    """Drop the oldest orders (then item lines) until one packet fits."""
+    orders = list(orders or [])
+    while len(encode("tables", "0000", seq=0, tables=tables, orders=orders)) > MAX_PACKET and orders:
+        orders = orders[1:]
+    if len(encode("tables", "0000", seq=0, tables=tables, orders=orders)) > MAX_PACKET:
+        tables = [t[:6] + [t[6][:2]] if len(t) > 6 else t for t in tables]
+    return tables, orders
 HELLO_EVERY = 2.0
 RESEND_EVERY = 1.0
 ALIVE_SECS = 5.0
@@ -212,18 +226,30 @@ class CashierLink(_Base):
         self._seq = 0
         self._seen: dict[str, tuple[str, float]] = {}   # ip -> (pc name, last hello)
         self._mgr_seen: dict[str, tuple[str, float]] = {}   # table-manager laptops
-        self._tables = None                 # [[no, busy, order, 'HH:MM', slip], ...] or None (mode off)
+        self._tables = None                 # [[no, busy, order, 'HH:MM', slip, pic, items], ...] or None
+        self._orders: list = []             # newest sales for the kitchen laptop
         self._tseq = 0
         self._requests: list[dict] = []
+        self._pics: dict[str, bytes] = {}   # picture id -> png
+        self._pic_order: list[str] = []
+        self._pic_i = 0
+        self._pic_at = 0.0
 
-    def update_tables(self, tables) -> None:
-        """New table list (None = table mode is off)."""
+    def update_tables(self, tables, orders=None, pics: dict | None = None) -> None:
+        """New table list (None = not sent), the newest orders, table pictures."""
         with self._lock:
-            self._tables = tables
+            if tables is None:
+                self._tables = None
+            else:
+                self._tables, self._orders = fit_tables(tables, orders or [])
+            if pics is not None:
+                self._pics = dict(pics)
+                self._pic_order = sorted(self._pics)
             self._tseq += 1
         self._wake.set()
 
     def managers(self) -> list[tuple[str, str]]:
+        """Table laptops heard from lately: [(ip, name)] (name ends with '(주방)' for the kitchen)."""
         with self._lock:
             now = time.monotonic()
             return [(ip, n) for ip, (n, t) in self._mgr_seen.items() if now - t < ALIVE_SECS]
@@ -249,9 +275,11 @@ class CashierLink(_Base):
         if not self._code_ok(msg.get("code")):
             return
         if msg.get("t") == "hello":
-            seen = self._mgr_seen if msg.get("role") == "table" else self._seen
+            role = msg.get("role")
+            seen = self._mgr_seen if role in ("table", "kitchen") else self._seen
+            name = str(msg.get("name") or "")[:40] + (" (주방)" if role == "kitchen" else "")
             with self._lock:
-                seen[ip] = (str(msg.get("name") or "")[:40], time.monotonic())
+                seen[ip] = (name, time.monotonic())
             self._wake.set()
         elif msg.get("t") == "table":
             req = {"no": msg.get("no"), "want": msg.get("want"), "slip": msg.get("slip")}
@@ -268,14 +296,25 @@ class CashierLink(_Base):
             with self._lock:
                 payload = encode("state", self.code, seq=self._seq, s=self._state)
                 known = [ip for ip, _ in self._alive()]
-                tpay = (encode("tables", self.code, seq=self._tseq, tables=self._tables)
+                tpay = (encode("tables", self.code, seq=self._tseq, tables=self._tables, orders=self._orders)
                         if self._tables is not None else None)
                 now = time.monotonic()
                 managers = [ip for ip, (_, t) in self._mgr_seen.items() if now - t < ALIVE_SECS]
+                pic_packets = []
+                if self._pic_order and managers and now - self._pic_at >= PIC_EVERY:
+                    self._pic_at = now
+                    pid = self._pic_order[self._pic_i % len(self._pic_order)]
+                    self._pic_i += 1
+                    data = base64.b64encode(self._pics[pid]).decode("ascii")
+                    parts = [data[i:i + PIC_CHUNK] for i in range(0, len(data), PIC_CHUNK)] or [""]
+                    pic_packets = [encode("pic", self.code, id=pid, i=i, n=len(parts), d=part)
+                                   for i, part in enumerate(parts)]
             self._send(payload, list(dict.fromkeys(self._broadcasts() + self.peer_ips + known)))
             if tpay is not None:
-                self._send(tpay, list(dict.fromkeys(self._broadcasts() + self.peer_ips + managers)),
-                           self.table_port)
+                targets = list(dict.fromkeys(self._broadcasts() + self.peer_ips + managers))
+                self._send(tpay, targets, self.table_port)
+                for pk in pic_packets:
+                    self._send(pk, targets, self.table_port)
 
     def _alive(self):
         """Call with the lock held."""
@@ -333,9 +372,14 @@ class TableLink(_Base):
     """Runs on the table-manager laptop: gets the table list, sends taps."""
 
     def __init__(self, code: str, peer_ips=(), listen_port: int = TABLE_PORT,
-                 send_port: int = CASHIER_PORT, use_broadcast: bool = True, name: str | None = None):
+                 send_port: int = CASHIER_PORT, use_broadcast: bool = True, name: str | None = None,
+                 role: str = "table"):
         super().__init__(code, peer_ips, listen_port, send_port, use_broadcast)
         self.name = name if name is not None else socket.gethostname()
+        self.role = "kitchen" if role == "kitchen" else "table"
+        self._orders: list = []
+        self._pic_parts: dict[str, dict] = {}   # id -> {"n": n, "parts": {i: text}}
+        self._pics: dict[str, bytes] = {}
         self._tables = None
         self._tseq = -1
         self._got_at = 0.0
@@ -351,6 +395,16 @@ class TableLink(_Base):
         with self._lock:
             return self._tables is not None and time.monotonic() - self._got_at < ALIVE_SECS
 
+    def orders(self) -> list:
+        """Newest sales (for the kitchen): [[slip_no, order, table, 'HH:MM', items], ...]."""
+        with self._lock:
+            return list(self._orders)
+
+    def picture(self, pid: str) -> bytes | None:
+        """PNG of a table picture once all its parts arrived."""
+        with self._lock:
+            return self._pics.get(pid)
+
     def pending(self) -> dict[int, str]:
         """Taps not confirmed yet: {table no: 'free' | 'busy'}."""
         with self._lock:
@@ -363,13 +417,20 @@ class TableLink(_Base):
         self._wake.set()
 
     def _handle(self, msg, ip):
-        if msg.get("t") != "tables" or not self._code_ok(msg.get("code")):
+        if not self._code_ok(msg.get("code")):
+            return
+        if msg.get("t") == "pic":
+            self._got_pic(msg)
+            return
+        if msg.get("t") != "tables":
             return
         tables = msg.get("tables")
         if not isinstance(tables, list):
             return
         with self._lock:
             self._tables = tables
+            orders = msg.get("orders")
+            self._orders = orders if isinstance(orders, list) else []
             self._tseq = int(msg.get("seq") or 0)
             self._got_at = time.monotonic()
             self._cashier = ip
@@ -378,6 +439,30 @@ class TableLink(_Base):
             for no, (want, _, _) in list(self._pending.items()):
                 if no in busy and busy[no] == (want == "busy"):
                     del self._pending[no]          # the cashier did it
+
+    def _got_pic(self, msg):
+        pid, i, n, d = msg.get("id"), msg.get("i"), msg.get("n"), msg.get("d")
+        if not (isinstance(pid, str) and isinstance(i, int) and isinstance(n, int) and isinstance(d, str)):
+            return
+        if not 0 <= i < n <= 64:
+            return
+        with self._lock:
+            if pid in self._pics:
+                return
+            slot = self._pic_parts.setdefault(pid, {"n": n, "parts": {}})
+            if slot["n"] != n:
+                slot = self._pic_parts[pid] = {"n": n, "parts": {}}
+            slot["parts"][i] = d
+            if len(slot["parts"]) == n:
+                del self._pic_parts[pid]
+                try:
+                    data = base64.b64decode("".join(slot["parts"][k] for k in range(n)))
+                except ValueError:
+                    return
+                if hashlib.sha1(data).hexdigest()[:12] == pid:    # only a complete, correct picture
+                    self._pics[pid] = data
+            if len(self._pic_parts) > 32:
+                self._pic_parts.clear()
 
     def _send_loop(self):
         last_hello = 0.0
@@ -392,7 +477,7 @@ class TableLink(_Base):
                         for no, (w, s, _) in self._pending.items()]
             targets = list(dict.fromkeys(self._broadcasts() + self.peer_ips + known))
             if now - last_hello >= HELLO_EVERY:
-                self._send(encode("hello", self.code, name=self.name, role="table"), targets)
+                self._send(encode("hello", self.code, name=self.name, role=self.role), targets)
                 last_hello = now
             for payload in taps:
                 self._send(payload, targets)

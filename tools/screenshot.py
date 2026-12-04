@@ -23,7 +23,8 @@ TAB_TO_SHOT = {"sell": "01_sell", "sell_set": "02_sell_set", "sets": "03_sets", 
                "customer_setup": "20_customer_setup", "message_box": "21_message_box",
                "file_picker": "22_file_picker", "schedule": "23_schedule", "festival_notice": "24_festival_notice",
                "discount": "25_discount", "refund": "26_refund", "tables": "27_tables",
-               "table_manager": "28_table_manager"}
+               "table_manager": "28_table_manager", "kitchen": "29_kitchen_alert",
+               "table_character": "30_table_character"}
 
 
 def main():

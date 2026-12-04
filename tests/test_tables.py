@@ -96,8 +96,26 @@ def test_old_file_gets_the_table_column(data_dir):
 
 def test_wire_format(conn, shop):
     _sell(conn, shop)
-    w = tables.wire(conn)
-    assert len(w) == 8 and w[0][:4] == [1, 1, 1, "12:00"] and w[1] == [2, 0, 0, "", ""]
+    w = tables.wire(conn, {1: "abc"})
+    assert len(w) == 8 and w[0][:4] == [1, 1, 1, "12:00"] and w[1] == [2, 0, 0, "", "", "", []]
+    assert w[0][5] == "abc" and w[0][6] == [["콜라", 1, ""]]
+
+
+def test_items_and_recent_orders(conn, shop):
+    no, slip = _sell(conn, shop)
+    _, slip2, _ = m.save_slip(conn, [(shop["버거세트"], 2), (shop["감자칩"], 1)], "현금",
+                              now=NOW + dt.timedelta(minutes=3), table_no=tables.next_free(conn))
+    assert tables.items_of(conn, slip2) == [["버거세트", 2, "버거, 콜라"], ["감자칩", 1, ""]]
+    many = [(shop[n], 1) for n in ("콜라", "사이다", "버거", "감자칩")] + [(shop["버거세트"], 1)]
+    _, slip3, _ = m.save_slip(conn, many + [(shop["콜라"], 2)], "카드", now=NOW + dt.timedelta(minutes=4))
+    it = tables.items_of(conn, slip3, limit=3)
+    assert len(it) == 4 and it[-1] == ["외 3개", 0, ""]
+    orders = tables.recent_orders(conn, now=NOW)
+    assert [o[0] for o in orders] == [slip, slip2, slip3]
+    assert orders[1][1:4] == [2, 2, "12:03"] and orders[2][2] == 0      # no table
+    sid = conn.execute("SELECT id FROM slips WHERE slip_no = ?", (slip3,)).fetchone()[0]
+    m.cancel_slip(conn, sid)
+    assert [o[0] for o in tables.recent_orders(conn, now=NOW)] == [slip, slip2]
 
 
 # ---------------------------------------------------------------- link ---
@@ -260,57 +278,233 @@ def test_all_tables_busy_asks_for_take_away(tapp):
     assert row["table_no"] is None
 
 
-def test_manager_screen_shows_and_taps(tapp, monkeypatch):
+class FakeLink:
+    code = "1234"
+
+    def __init__(self):
+        self.rows = None
+        self.sent = []
+        self.ok = True
+        self.order_list = []
+        self.pics = {}
+
+    def latest(self):
+        return None if self.rows is None else (1, self.rows)
+
+    def connected(self):
+        return self.rows is not None and self.ok
+
+    def pending(self):
+        return {no: w for no, w, _ in self.sent}
+
+    def request(self, no, want, slip=""):
+        self.sent.append((no, want, slip))
+
+    def orders(self):
+        return list(self.order_list)
+
+    def picture(self, pid):
+        return self.pics.get(pid)
+
+    def stop(self):
+        pass
+
+
+def _png(color=(90, 160, 230, 255), size=40):
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGBA", (size, size), color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_manager_screen_shows_and_taps(tapp):
     app, ids, said, answers = tapp
     from app.ui import table_ui
-
-    class FakeLink:
-        code = "1234"
-
-        def __init__(self):
-            self.rows = None
-            self.sent = []
-            self.ok = True
-
-        def latest(self):
-            return None if self.rows is None else (1, self.rows)
-
-        def connected(self):
-            return self.rows is not None and self.ok
-
-        def pending(self):
-            return {no: w for no, w, _ in self.sent}
-
-        def request(self, no, want, slip=""):
-            self.sent.append((no, want, slip))
-
-        def stop(self):
-            pass
     lk = FakeLink()
     win = tk.Toplevel(app.root)
     win.geometry("1024x768+0+0")
     scr = table_ui.ManagerScreen(win, lk)
     pump(app.root)
     assert "찾는 중" in scr.status_lbl.cget("text")
-    lk.rows = [[1, 1, 7, "12:05", "20261220-0007"]] + [[n, 0, 0, "", ""] for n in range(2, 9)]
+    lk.pics["p1"] = _png()
+    lk.rows = [[1, 1, 7, "12:05", "20261220-0007", "p1", [["햄치즈 세트", 1, "햄치즈, 쿨피스"], ["망고주스", 2, ""]]]] + \
+        [[n, 0, 0, "", "", "", []] for n in range(2, 9)]
     pump(app.root, 0.5)
     assert "연결됨" in scr.status_lbl.cget("text") and scr.count_lbl.cget("text") == "빈 테이블 7 / 8"
-    _, _, s, i = scr.board.tiles[1]
-    assert s.cget("text") == "사용 중" and i.cget("text") == "12:05부터 · 주문 07"
-    assert scr.board.tiles[2][2].cget("text") == "비어 있음"
+    t1 = scr.board.tiles[1]
+    assert t1["state"].cget("text") == "사용 중"
+    assert t1["items"].cget("text") == "12:05부터 · 주문 07\n햄치즈 세트 ×1\n · 햄치즈, 쿨피스\n망고주스 ×2"
+    assert t1["pic"].winfo_manager() == "pack" and t1["pic"].image.width() == 20     # the character, half size beside the order
+    assert scr.board.tiles[2]["state"].cget("text") == "비어 있음" and not scr.board.tiles[2]["pic"].winfo_manager()
+    # tiles sit like the floor drawing: 3 higher than 1, 5 level with 1, 4 under 3
+    pump(app.root, 0.2)
+    y = {n: scr.board.tiles[n]["tile"].winfo_y() for n in (1, 3, 4, 5, 7)}
+    x = {n: scr.board.tiles[n]["tile"].winfo_x() for n in (1, 2, 3, 5, 7)}
+    assert y[3] < y[1] and y[1] == y[5] and y[3] == y[7] and y[4] > y[3]
+    assert x[1] == x[2] < x[3] < x[5] < x[7]
     scr.board._tap(1)
     assert lk.sent == [(1, "free", "20261220-0007")]
-    assert scr.board.tiles[1][2].cget("text") == "비우는 중…"
-    # declined: nothing sent
-    answers["yesno"] = False
+    assert scr.board.tiles[1]["state"].cget("text") == "비우는 중…"
+    answers["yesno"] = False                # declined: nothing sent
     scr.board._tap(3)
     assert len(lk.sent) == 1
-    # mode off on the cashier
-    lk.rows = []
+    lk.rows = []                            # mode off on the cashier
     pump(app.root, 0.5)
     assert "꺼져 있어요" in scr.count_lbl.cget("text")
     scr.close()
     win.destroy()
+
+
+def test_kitchen_pops_up_new_orders_with_a_sound(tapp):
+    app, ids, said, answers = tapp
+    from app.ui import table_ui
+    lk = FakeLink()
+    rang = []
+    win = tk.Toplevel(app.root)
+    win.geometry("1024x768+0+0")
+    lk.rows = [[n, 0, 0, "", "", "", []] for n in range(1, 9)]
+    lk.order_list = [["20261220-0001", 1, 1, "11:50", [["쿨피스", 1, ""]]]]     # before the screen opened
+    scr = table_ui.ManagerScreen(win, lk, role="kitchen", sound=lambda w: rang.append(1))
+    pump(app.root, 0.5)
+    assert scr.alert_box is None and rang == []
+    lk.order_list += [["20261220-0002", 2, 3, "12:01", [["에그마요 세트", 1, "에그마요, 망고주스"]]],
+                      ["20261220-0003", 3, 0, "12:02", [["햄치즈", 2, ""]]]]
+    pump(app.root, 0.5)
+    assert scr.alert_box is not None and rang == [1]
+    texts = [w.cget("text") for w in scr.alert_box.winfo_children() if isinstance(w, tk.Label)]
+    assert "새 주문이 들어왔어요!" in texts and "3번 테이블" in texts
+    assert "에그마요 세트 ×1\n · 에그마요, 망고주스" in texts and "다음 주문 1개가 더 있어요" in texts
+    # a tap closes it; the next one (no table) pops up with its own sound
+    assert scr.alert_box.bind("<Button-1>")         # a tap anywhere on it closes it
+    scr.close_alert()
+    pump(app.root, 0.2)
+    texts = [w.cget("text") for w in scr.alert_box.winfo_children() if isinstance(w, tk.Label)]
+    assert "주문 03번" in texts and rang == [1, 1]
+    # closes by itself after 10 seconds (counted down once a second)
+    scr._alert_left = 0
+    scr._tick_alert()
+    assert scr.alert_box is None
+    pump(app.root, 0.4)
+    assert scr.alert_box is None and rang == [1, 1]        # already seen orders never pop up again
+    scr.close()
+    win.destroy()
+
+
+def test_order_sound_file_and_player():
+    import wave
+    from app import paths, sound
+    with wave.open(sound.order_wav()) as w:
+        assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, 22050)
+        assert 1.0 < w.getnframes() / w.getframerate() < 5.0
+    assert paths.resource_path("assets", "sounds", "order.wav") == sound.order_wav()
+
+    class W:
+        rung = 0
+
+        def bell(self):
+            W.rung += 1
+    how = sound.play_order(W())          # never raises, even without speakers
+    assert how in ("winsound", "paplay", "aplay", "bell", "")
+
+
+def test_table_characters_library(conn, tmp_path):
+    from app import table_chars
+    src = tmp_path / "토끼.png"
+    src.write_bytes(_png((250, 120, 160, 255), 300))
+    name = table_chars.add(str(src))
+    assert name == "토끼.png" and table_chars.add(str(src)) == "토끼 (2).png"
+    assert table_chars.library() == ["토끼 (2).png", "토끼.png"]
+    table_chars.assign(conn, 3, name)
+    table_chars.assign(conn, 5, "토끼 (2).png")
+    assert table_chars.assigned(conn) == {3: "토끼.png", 5: "토끼 (2).png"}
+    png = table_chars.thumb_png(name)
+    from PIL import Image
+    import io
+    with Image.open(io.BytesIO(png)) as im:
+        assert im.size == (table_chars.THUMB, table_chars.THUMB) and im.mode == "RGBA"
+    ids, pics = table_chars.wire_pics(conn)
+    assert set(ids) == {3, 5} and ids[3] in pics and len(pics[ids[3]]) < 20000
+    table_chars.remove(conn, "토끼 (2).png")
+    assert table_chars.assigned(conn) == {3: "토끼.png"}
+    table_chars.assign(conn, 3, None)
+    assert table_chars.assigned(conn) == {}
+    with pytest.raises(m.UserError):
+        bad = tmp_path / "a.txt"
+        bad.write_text("x")
+        table_chars.add(str(bad))
+    # a broken picture never stops the screen
+    (tmp_path / "깨짐.png").write_bytes(b"not a png")
+    nm = table_chars.add(str(tmp_path / "깨짐.png"))
+    assert table_chars.thumb_png(nm) is None
+
+
+def test_pictures_and_orders_go_over_the_link(conn, shop):
+    base = 47790
+    c = link.CashierLink("", listen_port=base, send_port=base + 1, use_broadcast=False, table_port=base + 2)
+    t = link.TableLink("", ["127.0.0.1"], listen_port=base + 2, send_port=base, use_broadcast=False,
+                       name="주방PC", role="kitchen")
+    assert c.start() and t.start()
+    try:
+        import random
+        from PIL import Image
+        import io
+        rnd = random.Random(1)
+        im = Image.new("RGBA", (88, 88))
+        im.putdata([(rnd.randrange(256), rnd.randrange(256), rnd.randrange(256), 255) for _ in range(88 * 88)])
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        big = buf.getvalue()                  # noisy: several packets long
+        assert len(big) > 2 * link.PIC_CHUNK
+        from app import table_chars
+        pid = table_chars.pic_id(big)
+        _sell(conn, shop)
+        c.update_tables(tables.wire(conn, {1: pid}), tables.recent_orders(conn, now=NOW), {pid: big})
+        assert _until(lambda: t.picture(pid) == big, 10)
+        assert _until(lambda: c.managers() == [("127.0.0.1", "주방PC (주방)")])
+        assert t.orders()[0][2] == 1 and t.latest()[1][0][5] == pid
+    finally:
+        c.stop()
+        t.stop()
+
+
+def test_big_orders_still_fit_one_packet():
+    rows = [[n, 1, n, "12:00", f"20261220-{n:04d}", "abcdef123456",
+             [["아주아주긴상품이름입니다", 99, "구성품하나, 구성품둘, 구성품셋, 구성품넷"]] * 6] for n in range(1, 9)]
+    orders = [[f"20261220-{n:04d}", n, n % 9, "12:00", rows[0][6]] for n in range(1, 30)]
+    t2, o2 = link.fit_tables(rows, orders)
+    assert len(link.encode("tables", "1234", seq=1, tables=t2, orders=o2)) <= link.MAX_PACKET
+    assert o2 and o2[-1] == orders[-1]          # the newest order always stays
+
+
+def test_character_picker_assigns_a_picture(tapp, tmp_path, monkeypatch):
+    app, ids, said, answers = tapp
+    from app import table_chars
+    from app.ui import table_ui
+    src = tmp_path / "곰.png"
+    src.write_bytes(_png((120, 200, 120, 255), 120))
+    tables.set_on(app.conn, True)
+    app.restart_link()
+    from app.ui import filepick
+    monkeypatch.setattr(filepick, "ask_open", lambda *a, **k: [str(src)])
+
+    def pick_in_dialog():
+        d = app.tables_dialog
+        assert d.char_mode
+        def in_picker():
+            pk = [w for w in d.winfo_children() if isinstance(w, table_ui.CharacterPicker)][0]
+            pk.add()
+            assert table_chars.library() == ["곰.png"]
+            pk.choose("곰.png")
+        d.after(150, in_picker)
+        d.board._tap(4)
+        assert d.board.tiles[4]["pic"].winfo_manager() == "pack"
+        d.cancel()
+    app.root.after(200, pick_in_dialog)
+    app.key_tables(char_mode=True)
+    assert table_chars.assigned(app.conn) == {4: "곰.png"}
+    # the picture goes to the table laptops with the table list
+    assert app.link._tables[3][5] and app.link._tables[3][5] in app.link._pics
 
 
 def test_customer_done_page_shows_the_table(tapp):

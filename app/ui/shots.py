@@ -17,7 +17,8 @@ EXTRA_SHOTS = ("09_products", "10_slips", "11_settings", "12_set_menu", "13_cate
 FESTIVAL_SHOTS = ("14_festival_sell", "15_set_group", "16_customer", "17_customer_idle",
                   "18_customer_done", "19_link_settings", "20_customer_setup",
                   "21_message_box", "22_file_picker", "23_schedule", "24_festival_notice",
-                  "25_discount", "26_refund", "27_tables", "28_table_manager")
+                  "25_discount", "26_refund", "27_tables", "28_table_manager",
+                  "29_kitchen_alert", "30_table_character")
 
 
 def _settle(root, secs=0.8):
@@ -461,13 +462,23 @@ def run_festival(out_dir: str, wanted) -> list[str]:
             d.run()
         shoot_modal("26_refund", open_refund, lambda d: d.cancel())
         app.show_tab("sell")
-    if "27_tables" in wanted or "28_table_manager" in wanted:
-        from .. import tables
+    table_shots = ("27_tables", "28_table_manager", "29_kitchen_alert", "30_table_character")
+    if any(n in wanted for n in table_shots):
+        from .. import table_chars, tables
         sell.back_to_pick(push=False)
         app.show_tab("sell")
         tables.set_on(conn, True)
-        for pid in (ids["에그마요"], ids["햄치즈"], ids["망고주스"], ids["쿨피스"], ids["에그마요"]):
-            models.save_slip(conn, [(pid, 1)], table_no=tables.next_free(conn))
+        # demo pictures: the app's own 전표콩 and logo (users put in their own pictures)
+        for i, asset in enumerate(("mascot.png", "mascot_cheer.png", "logo.png")):
+            name = table_chars.add(paths.resource_path("assets", asset))
+            for no in (i + 1, i + 4):
+                table_chars.assign(conn, no, name)
+        egg, ham = ids["에그마요 세트"], ids["햄치즈 세트"]
+        orders = ([(egg, 1, (ids["에그마요"], ids["망고주스"]))], [(ids["햄치즈"], 2), (ids["쿨피스"], 2)],
+                  [(ham, 1, (ids["햄치즈"], ids["쿨피스"])), (ids["망고주스"], 1)], [(ids["쿨피스"], 1)],
+                  [(ids["에그마요"], 1), (ids["망고주스"], 1)])
+        for lines in orders:
+            models.save_slip(conn, lines, table_no=tables.next_free(conn))
         tables.free(conn, 2)                    # guests at table 2 have left
         app.mark_changed("slips")
         app.restart_link()
@@ -486,11 +497,46 @@ def run_festival(out_dir: str, wanted) -> list[str]:
         tlink.start()
         mscreen = ManagerScreen(mwin, tlink)
         wait_for(tlink.connected)
+        wait_for(lambda: all(t[5] == "" or tlink.picture(t[5]) for t in tlink.latest()[1]), 15)
         _settle(root, 1.0)
         grab(mwin, out("28_table_manager"))
         done.append("28_table_manager")
         mscreen.close()
         mwin.destroy()
+    if "29_kitchen_alert" in wanted:
+        from .table_ui import ManagerScreen
+        kwin = tk.Toplevel(root)
+        kwin.title("주방 - 매출 전표기")
+        kwin.configure(bg=retro.BG)
+        kwin.geometry(f"{root.winfo_width()}x{root.winfo_height()}+{root.winfo_x()}+{root.winfo_y()}")
+        klink = link.TableLink("2222", ["127.0.0.1"], listen_port=link.TABLE_PORT,
+                               send_port=link.CASHIER_PORT, use_broadcast=False, name="주방노트북", role="kitchen")
+        klink.start()
+        kscreen = ManagerScreen(kwin, klink, role="kitchen", sound=lambda w: None)
+        wait_for(klink.connected)
+        _settle(root, 0.8)
+        tables.free(conn, 2)
+        sell.cart.clear()
+        sell.cart.add(ids["햄치즈 세트"], 1, (ids["햄치즈"], ids["망고주스"]))
+        sell.cart.add(ids["쿨피스"], 2)
+        sell.render_cart()
+        sell.stage = "pay"
+        sell.checkout()                    # a real sale: the kitchen pops it up
+        wait_for(lambda: kscreen.alert_box is not None, 8)
+        kwin.lift()
+        _settle(root, 2.4)                 # the cashier's 2-second notice is gone
+        grab(kwin, out("29_kitchen_alert"))
+        done.append("29_kitchen_alert")
+        kscreen.close()
+        kwin.destroy()
+    if "30_table_character" in wanted:
+        from .table_ui import CharacterPicker
+        app.show_tab("sell")
+        _settle(root, 0.3)
+
+        def open_picker():
+            CharacterPicker(root, conn, 3).run()
+        shoot_modal("30_table_character", open_picker, lambda d: d.choose(None))
     if "24_festival_notice" in wanted:
         from .autostart_ui import FestivalNotice
         swin = tk.Toplevel(root)

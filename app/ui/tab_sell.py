@@ -597,8 +597,7 @@ class SellTab(Tab):
         self.app.mark_changed("slips")
         self.push_display(done={"no": slip_no, "order": order, "total": total,
                                 "received": received, "change": change, "table": table})
-        if table is not None:
-            self.app.tables_changed()
+        self.app.tables_changed()          # table laptops: the table's order, the kitchen's new order
         if table:
             msg = f"{table}번 테이블로 안내해 주세요!\n\n합계 {retro.won(total)}"
         elif table == 0:

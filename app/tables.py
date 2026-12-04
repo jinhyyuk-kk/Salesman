@@ -122,7 +122,44 @@ def apply_request(conn, req: dict) -> bool:
     return False
 
 
-def wire(conn) -> list[list]:
-    """Small list for the network: [[no, busy, order, 'HH:MM', slip_no], ...]."""
-    return [[t["no"], 1 if t["busy"] else 0, t["order"], t["since"][11:16], t["slip_no"]]
+ITEM_LINES = 5        # lines per order sent over the network
+NAME_CHARS = 14
+
+
+def items_of(conn, slip_no: str, limit: int = ITEM_LINES) -> list[list]:
+    """What a slip ordered: [[name, qty, 'part, part'], ...] (short, for screens).
+    A last line ["외 N개", 0, ""] says how many more there are."""
+    rows = conn.execute(
+        "SELECT i.id, i.product_name, i.qty, i.is_set FROM slip_items i JOIN slips s ON s.id = i.slip_id "
+        "WHERE s.slip_no = ? ORDER BY i.id", (slip_no,)).fetchall()
+    out = []
+    for r in rows[:limit]:
+        parts = ""
+        if r["is_set"]:
+            names = [p["product_name"] for p in conn.execute(
+                "SELECT product_name FROM slip_item_parts WHERE slip_item_id = ? ORDER BY id", (r["id"],))]
+            parts = ", ".join(n[:NAME_CHARS] for n in names[:4])
+        out.append([r["product_name"][:NAME_CHARS], r["qty"], parts])
+    if len(rows) > limit:
+        out.append([f"외 {len(rows) - limit}개", 0, ""])
+    return out
+
+
+def recent_orders(conn, n: int = 8, now=None) -> list[list]:
+    """Today's newest sales for the kitchen laptop, oldest first:
+    [[slip_no, order no, table no (0 = none), 'HH:MM', items], ...]."""
+    day = (now or _dt.datetime.now()).strftime("%Y%m%d")
+    rows = conn.execute(
+        "SELECT slip_no, created_at, table_no FROM slips WHERE slip_no >= ? AND slip_no < ? AND canceled = 0 "
+        "ORDER BY id DESC LIMIT ?", (day + "-", day + "-~", n)).fetchall()
+    return [[r["slip_no"], models.order_number(r["slip_no"]), r["table_no"] or 0, (r["created_at"] or "")[11:16],
+             items_of(conn, r["slip_no"])] for r in reversed(rows)]
+
+
+def wire(conn, pics: dict | None = None) -> list[list]:
+    """Small list for the network:
+    [[no, busy, order, 'HH:MM', slip_no, picture id, items], ...]."""
+    pics = pics or {}
+    return [[t["no"], 1 if t["busy"] else 0, t["order"], t["since"][11:16], t["slip_no"],
+             pics.get(t["no"], ""), items_of(conn, t["slip_no"]) if t["slip_no"] else []]
             for t in states(conn)]

@@ -185,8 +185,8 @@ class App:
         self.show_tab("sell")
         self.tabs["sell"].ask_discount()
 
-    def key_tables(self):
-        """[F7 테이블]: the 8 tables (table-number mode)."""
+    def key_tables(self, char_mode: bool = False):
+        """[F7 테이블]: the 8 tables on the floor plan (table-number mode)."""
         from .. import tables
         if not tables.is_on(self.conn):
             dialogs.info("테이블 번호를 쓰려면\n[F5 설정 → 메뉴와 계산 방법 → 테이블 번호 쓰기]를 켜 주세요.",
@@ -196,7 +196,7 @@ class App:
             self.tables_dialog.lift()
             return
         from .table_ui import TablesDialog
-        self.tables_dialog = TablesDialog(self)
+        self.tables_dialog = TablesDialog(self, char_mode=char_mode)
         self.tables_dialog.run()
 
     def key_qty(self):
@@ -276,10 +276,17 @@ class App:
 
     # --------------------------------------------------------------- tables
     def push_tables(self):
-        """Send the table list to table-manager laptops ([] = mode off)."""
-        from .. import tables
-        if self.link is not None:
-            self.link.update_tables(tables.wire(self.conn) if tables.is_on(self.conn) else [])
+        """Send the table list (with each table's picture and order), the newest
+        orders (kitchen) and the table pictures to the table laptops."""
+        from .. import table_chars, tables
+        if self.link is None:
+            return
+        if tables.is_on(self.conn):
+            ids, pics = table_chars.wire_pics(self.conn)
+            rows = tables.wire(self.conn, ids)
+        else:
+            rows, pics = [], {}
+        self.link.update_tables(rows, tables.recent_orders(self.conn), pics)
 
     def tables_changed(self):
         """A table became free / busy (sale, tap here, or tap on the manager laptop)."""

@@ -511,7 +511,7 @@ def test_customer_screen_pay_step_and_order(fest, tmp_path):
         assert screen.money["change"].cget("text") == "500원"
         sent = []
         app.push_display = sent.append
-        app.link = object()                 # pretend the link is on
+        app.link = type("FakeLink", (), {"update_tables": lambda self, *a, **k: None})()   # pretend the link is on
         try:
             sell.next_step()
         finally:
