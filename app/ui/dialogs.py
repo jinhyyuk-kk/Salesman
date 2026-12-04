@@ -12,10 +12,10 @@ from . import retro
 TITLE = "매출 전표기"
 
 # kind -> (badge colour, badge text, title bar colour)
-_KINDS = {"info": ("#2060C0", "i", retro.NAVY),
-          "warn": ("#E0A000", "!", "#806000"),
-          "error": ("#C02020", "×", "#800000"),
-          "ask": ("#208040", "?", retro.NAVY)}
+_KINDS = {"info": ("#2563EB", "i", retro.NAVY),
+          "warn": ("#F59E0B", "!", retro.NAVY),
+          "error": ("#DC2626", "×", "#7F1D1D"),
+          "ask": ("#10B981", "?", retro.NAVY)}
 
 
 def _parent(parent):
@@ -27,7 +27,8 @@ class _Modal(tk.Toplevel):
         parent = _parent(parent)
         super().__init__(parent)
         self.title(title)
-        self.configure(bg=retro.PANEL)
+        self.configure(bg=retro.PANEL, highlightthickness=1, highlightbackground="#94A3B8",
+                       highlightcolor="#94A3B8")
         self.resizable(False, False)
         try:       # a hidden window (e.g. during login) would hide its transient too
             if parent.winfo_toplevel().winfo_viewable():
@@ -85,7 +86,7 @@ def message(kind, msg, parent=None, buttons=(("확인", True),), default=True, c
     body = tk.Frame(d, bg=retro.PANEL)
     body.pack(padx=18, pady=(14, 8))
     c = tk.Canvas(body, width=44, height=44, bg=retro.PANEL, highlightthickness=0)
-    c.create_oval(3, 3, 41, 41, fill=color, outline=retro.darker(color, 0.7), width=2)
+    c.create_oval(3, 3, 41, 41, fill=color, outline=color, width=1)
     c.create_text(22, 22, text=badge, fill=retro.WHITE, font=retro.F["big"])
     c.pack(side="left", anchor="n", padx=(0, 14))
     d.msg_lbl = tk.Label(body, text=str(msg), bg=retro.PANEL, fg=retro.BLACK, font=retro.F["button"],
@@ -100,12 +101,51 @@ def message(kind, msg, parent=None, buttons=(("확인", True),), default=True, c
     d.buttons = {}
     for text, value in buttons:
         b = retro.button(row, text, lambda v=value: press(v), width=9, font="button",
-                         bg="#FFD24D" if value == default else retro.PANEL)
+                         bg=retro.PRIMARY if value == default else retro.PANEL)
         b.pack(side="left", padx=6)
         d.buttons[text] = b
     d.bind("<Return>", lambda e: press(default))
     d.bind("<KP_Enter>", lambda e: press(default))
     return d.run()
+
+
+NOTICE_MS = 2000        # the "판매 완료" notice closes by itself after this many ms
+
+
+def toast(msg, parent=None, ms=NOTICE_MS):
+    """A notice over the window that closes by itself (no button, no waiting).
+    It does not take the keyboard, so the next order can be typed right away.
+    The first line is shown big. A click closes it early. Returns the frame."""
+    root = _parent(parent).winfo_toplevel()
+    old = getattr(root, "_toast", None)
+    if old is not None:
+        try:
+            old.destroy()
+        except tk.TclError:
+            pass
+    first, _, rest = str(msg).partition("\n")
+    f = tk.Frame(root, bg=retro.NAVY, padx=28, pady=18)
+    tk.Label(f, text=first, bg=retro.NAVY, fg=retro.AMBER, font=retro.F["big"]).pack()
+    if rest.strip():
+        tk.Label(f, text=rest.strip("\n"), bg=retro.NAVY, fg=retro.WHITE, font=retro.F["button"],
+                 justify="center").pack(pady=(8, 0))
+    f.place(relx=0.5, rely=0.42, anchor="center")
+    f.lift()
+    root._toast = f
+    f.msg = str(msg)
+
+    def close(e=None):
+        try:
+            if f.winfo_exists():
+                f.destroy()
+        except tk.TclError:
+            pass
+        if getattr(root, "_toast", None) is f:
+            root._toast = None
+    for w in (f, *f.winfo_children()):
+        w.bind("<Button-1>", close)
+    f.after(ms, close)
+    return f
 
 
 def info(msg, parent=None):
@@ -178,7 +218,7 @@ def choose_set_menu(parent, title, slots, below=None):
     vars_ = []
     n_choice = 0
     for qty, options in slots:
-        box = tk.Frame(d, bg=retro.PANEL, relief="groove", bd=2)
+        box = tk.Frame(d, bg=retro.PANEL, relief="flat", bd=2)
         box.pack(fill="x", padx=12, pady=4)
         var = tk.IntVar(value=options[0][0])
         vars_.append(var)
@@ -194,7 +234,7 @@ def choose_set_menu(parent, title, slots, below=None):
         for i, (pid, name, price) in enumerate(options):
             color = "#FFFFFF"
             tk.Radiobutton(row, text=f"{name}\n{price:,}원", value=pid, variable=var, indicatoron=0,
-                           bd=3, width=10, font=retro.F["button"], bg=color, selectcolor="#9FC5FF",
+                           bd=0, width=10, font=retro.F["button"], bg=color, selectcolor=retro.SELECT,
                            activebackground=retro.darker(color), padx=4, pady=4
                            ).grid(row=i // 4, column=i % 4, padx=2, pady=2, sticky="nsew")
 
@@ -203,7 +243,7 @@ def choose_set_menu(parent, title, slots, below=None):
         d.destroy()
     btns = tk.Frame(d, bg=retro.PANEL)
     btns.pack(fill="x", padx=12, pady=(6, 10))
-    retro.button(btns, "담기 (Enter)", ok, bg="#FFD24D", font="button", width=12).pack(side="left", padx=4)
+    retro.button(btns, "담기 (Enter)", ok, bg=retro.PRIMARY, font="button", width=12).pack(side="left", padx=4)
     retro.button(btns, "취소 (Esc)", d.cancel, width=10).pack(side="right", padx=4)
     d.bind("<Return>", ok)
     d.bind("<KP_Enter>", ok)
@@ -257,7 +297,7 @@ def choose_set_group(parent, sets, quick_keys=None, below=None, title="[세트] 
                            {s["id"]: quick_keys.get(s["main"]) for s in sets if s.get("main")})
     state = {"set": None, "picks": {}, "opt_keys": {}}   # opt_keys: digit -> (slot index, pid)
 
-    box1 = tk.Frame(d, bg=retro.PANEL, relief="groove", bd=2)
+    box1 = tk.Frame(d, bg=retro.PANEL, relief="flat", bd=2)
     box1.pack(fill="x", padx=12, pady=4)
     retro.label(box1, "① 어떤 세트?", bg=retro.PANEL, font="bold", fg=retro.NAVY).pack(anchor="w", padx=8, pady=(4, 2))
     row1 = tk.Frame(box1, bg=retro.PANEL)
@@ -267,18 +307,18 @@ def choose_set_group(parent, sets, quick_keys=None, below=None, title="[세트] 
         k = set_keys.get(s["id"])
         text = (f"{k}. " if k else "") + f"{s['name']}\n{s['price']:,}원"
         color = retro.category_color("세트")
-        tk.Radiobutton(row1, text=text, value=s["id"], variable=set_var, indicatoron=0, bd=3, width=14,
-                       font=retro.F["button"], bg=color, selectcolor="#9FC5FF",
+        tk.Radiobutton(row1, text=text, value=s["id"], variable=set_var, indicatoron=0, bd=0, width=14,
+                       font=retro.F["button"], bg=color, selectcolor=retro.SELECT,
                        activebackground=retro.darker(color), padx=4, pady=4,
                        command=lambda sid=s["id"]: pick_set(sid)
                        ).grid(row=i // 3, column=i % 3, padx=2, pady=2, sticky="nsew")
 
-    box2 = tk.Frame(d, bg=retro.PANEL, relief="groove", bd=2)
+    box2 = tk.Frame(d, bg=retro.PANEL, relief="flat", bd=2)
     box2.pack(fill="x", padx=12, pady=4)
 
-    final = tk.Frame(d, bg=retro.BLACK, relief="sunken", bd=4)
+    final = tk.Frame(d, bg=retro.DIGITAL_BG, relief="flat", bd=4)
     final.pack(fill="x", padx=12, pady=(6, 2))
-    tk.Label(final, text="최종 가격", bg=retro.BLACK, fg=retro.AMBER, font=retro.F["bold"]).pack(side="left", padx=8)
+    tk.Label(final, text="최종 가격", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["bold"]).pack(side="left", padx=8)
     price_lbl = retro.digital(final, font="change", text="-")
     price_lbl.pack(side="right", fill="x", expand=True)
     what_lbl = retro.label(d, "", bg=retro.PANEL, font="bold", justify="left", wraplength=460)
@@ -320,8 +360,8 @@ def choose_set_group(parent, sets, quick_keys=None, below=None, title="[세트] 
                 if k:
                     state["opt_keys"][k] = (si, pid)
                 tk.Radiobutton(row, text=(f"{k}. " if k else "") + f"{name}\n{price:,}원", value=pid,
-                               variable=var, indicatoron=0, bd=3, width=12, font=retro.F["button"],
-                               bg="#FFFFFF", selectcolor="#9FC5FF", activebackground=retro.darker("#FFFFFF"),
+                               variable=var, indicatoron=0, bd=0, width=12, font=retro.F["button"],
+                               bg="#FFFFFF", selectcolor=retro.SELECT, activebackground=retro.darker("#FFFFFF"),
                                padx=4, pady=4, command=lambda si=si, pid=pid: pick_option(si, pid)
                                ).grid(row=j // 4, column=j % 4, padx=2, pady=2, sticky="nsew")
             state.setdefault("vars", {})[si] = var
@@ -404,7 +444,7 @@ def choose_set_group(parent, sets, quick_keys=None, below=None, title="[세트] 
 
     btns = tk.Frame(d, bg=retro.PANEL)
     btns.pack(fill="x", padx=12, pady=(6, 10))
-    retro.button(btns, "담기 (Enter)", ok, bg="#FFD24D", font="button", width=12).pack(side="left", padx=4)
+    retro.button(btns, "담기 (Enter)", ok, bg=retro.PRIMARY, font="button", width=12).pack(side="left", padx=4)
     retro.button(btns, "취소 (Esc)", d.cancel, width=10).pack(side="right", padx=4)
     d.bind("<Return>", ok)
     d.bind("<KP_Enter>", ok)

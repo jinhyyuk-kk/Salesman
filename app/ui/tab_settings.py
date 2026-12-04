@@ -47,9 +47,9 @@ class SettingsTab(Tab):
         retro.label(box, "백업 (안전하게 복사해 두기)", font="title").pack(anchor="w", padx=8, pady=(6, 2))
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=4)
-        self.backup_btn = retro.button(row, "데이터 백업", self.backup, bg="#CFF2C2")
+        self.backup_btn = retro.button(row, "데이터 백업", self.backup, bg=retro.OK_BG)
         self.backup_btn.pack(side="left", padx=2)
-        self.restore_btn = retro.button(row, "백업 불러오기", self.restore, bg="#FFC8C8")
+        self.restore_btn = retro.button(row, "백업 불러오기", self.restore, bg=retro.DANGER_BG)
         self.restore_btn.pack(side="left", padx=2)
         self.backup_info = retro.label(box, "", font="small", justify="left")
         self.backup_info.pack(anchor="w", padx=8, pady=(0, 2))
@@ -63,7 +63,7 @@ class SettingsTab(Tab):
         retro.label(box, "행사 날 자동 켜기", font="title").pack(anchor="w", padx=8, pady=(6, 2))
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=(2, 8))
-        retro.button(row, "날짜 정하기", self.edit_schedule, bg="#FFE7A0").pack(side="left")
+        retro.button(row, "날짜 정하기", self.edit_schedule, bg=retro.SOFT_PRIMARY).pack(side="left")
         self.sched_lbl = retro.label(row, "", font="small", justify="left")
         self.sched_lbl.pack(side="left", padx=8)
         self.show_schedule()
@@ -82,8 +82,8 @@ class SettingsTab(Tab):
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=4)
         retro.label(row, "연결 번호", font="bold").pack(side="left")
-        self.code_lbl = tk.Label(row, text="----", bg=retro.BLACK, fg=retro.GREEN, font=retro.F["change"],
-                                 relief="sunken", bd=3, padx=10)
+        self.code_lbl = tk.Label(row, text="----", bg=retro.DIGITAL_BG, fg=retro.GREEN, font=retro.F["change"],
+                                 relief="flat", bd=3, padx=10)
         self.code_lbl.pack(side="left", padx=6)
         retro.button(row, "번호 바꾸기", self.new_code, font="small").pack(side="left", padx=2)
         row = tk.Frame(box, bg=retro.PANEL)
@@ -162,7 +162,7 @@ class SettingsTab(Tab):
         retro.label(box, "축제 메뉴: 에그마요 2,500 · 햄치즈 2,000 · 망고주스 1,500 · 쿨피스 1,500\n"
                          "세트: 에그마요+음료 3,500 · 햄치즈+음료 3,000 (음료는 망고주스/쿨피스 중 고르기)",
                     font="small", justify="left").pack(anchor="w", padx=8)
-        retro.button(box, "축제 메뉴 넣기", self.add_festival, bg="#CFF2C2").pack(anchor="w", padx=8, pady=4)
+        retro.button(box, "축제 메뉴 넣기", self.add_festival, bg=retro.OK_BG).pack(anchor="w", padx=8, pady=4)
         self.group_sets = tk.IntVar()
         tk.Checkbutton(box, text="세트를 버튼 하나로 묶기 (세트 → 메뉴 → 음료 순서로 고르기)",
                        variable=self.group_sets, command=self.toggle_group, bg=retro.PANEL,

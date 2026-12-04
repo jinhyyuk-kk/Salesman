@@ -48,32 +48,32 @@ class ReportTab(Tab):
         self.cards = {}
         for i, (key, title) in enumerate((("total", "총 매출"), ("count", "판매 건수"),
                                           ("avg", "평균 판매액"), ("best", "가장 많이 팔린 상품"))):
-            c = retro.panel(cards, relief="sunken", bd=3, bg=retro.BLACK)
+            c = retro.panel(cards, relief="flat", bd=3, bg=retro.DIGITAL_BG)
             c.grid(row=0, column=i, sticky="nsew", padx=2)
             cards.columnconfigure(i, weight=1, uniform="card")
-            tk.Label(c, text=title, bg=retro.BLACK, fg=retro.AMBER, font=retro.F["bold"]).pack(anchor="w", padx=6)
-            v = tk.Label(c, text="-", bg=retro.BLACK, fg=retro.GREEN, font=retro.F["card"], anchor="e")
+            tk.Label(c, text=title, bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["bold"]).pack(anchor="w", padx=6)
+            v = tk.Label(c, text="-", bg=retro.DIGITAL_BG, fg=retro.GREEN, font=retro.F["card"], anchor="e")
             v.pack(fill="x", padx=6, pady=(0, 4))
             self.cards[key] = v
 
         tog = retro.panel(self.frame)
         tog.pack(side="top", fill="x", padx=4, pady=2)
         for key, text in VIEWS:
-            tk.Radiobutton(tog, text=text, value=key, variable=self.view, indicatoron=0, bd=3, padx=8, pady=2,
-                           font=retro.F["bold"], bg=retro.PANEL, selectcolor="#9FC5FF",
+            tk.Radiobutton(tog, text=text, value=key, variable=self.view, indicatoron=0, bd=0, padx=8, pady=2,
+                           font=retro.F["bold"], bg=retro.BTN, selectcolor=retro.SELECT,
                            command=self.render).pack(side="left", padx=1, pady=3)
         self.set_toggle = tk.Frame(tog, bg=retro.PANEL)
         self.set_toggle.pack(side="right", padx=4)
         for key, text in (("set", "세트 그대로"), ("unpack", "구성품으로 풀기")):
-            tk.Radiobutton(self.set_toggle, text=text, value=key, variable=self.setmode, indicatoron=0, bd=3,
-                           padx=6, pady=2, font=retro.F["normal"], bg=retro.PANEL, selectcolor="#FFC8DC",
+            tk.Radiobutton(self.set_toggle, text=text, value=key, variable=self.setmode, indicatoron=0, bd=0,
+                           padx=6, pady=2, font=retro.F["normal"], bg=retro.BTN, selectcolor="#FFC8DC",
                            command=self.render).pack(side="left", padx=1)
 
         exp = retro.panel(self.frame)
         exp.pack(side="bottom", fill="x", padx=4, pady=(2, 4))
         self.exp_btns = {}
-        for kind, text, bg in (("xlsx", "엑셀로 저장", "#CFF2C2"), ("hwpx", "한글로 저장", "#BFE3FF"),
-                               ("pdf", "PDF로 저장", "#FFC8C8")):
+        for kind, text, bg in (("xlsx", "엑셀로 저장", retro.OK_BG), ("hwpx", "한글로 저장", "#BFE3FF"),
+                               ("pdf", "PDF로 저장", retro.DANGER_BG)):
             b = retro.button(exp, text, lambda k=kind: self.export(k), bg=bg)
             b.pack(side="left", padx=2, pady=3)
             self.exp_btns[kind] = b

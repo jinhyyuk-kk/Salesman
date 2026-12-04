@@ -24,7 +24,7 @@ class PayDialog(tk.Toplevel):
         super().__init__(root)
         self.sell = sell
         self.title("결제")
-        self.configure(bg=retro.PANEL)
+        self.configure(bg=retro.PANEL, highlightthickness=1, highlightbackground="#94A3B8", highlightcolor="#94A3B8")
         self.resizable(False, False)
         self.transient(root)
         self.protocol("WM_DELETE_WINDOW", self.cancel)
@@ -34,9 +34,9 @@ class PayDialog(tk.Toplevel):
         body = tk.Frame(self, bg=retro.PANEL)
         body.pack(padx=12, pady=8)
 
-        box = tk.Frame(body, bg=retro.BLACK, relief="sunken", bd=3)
+        box = tk.Frame(body, bg=retro.DIGITAL_BG, relief="flat", bd=3)
         box.pack(fill="x", pady=(0, 6))
-        tk.Label(box, text="받을 금액", bg=retro.BLACK, fg=retro.AMBER, font=retro.F["bold"]).pack(side="left", padx=6)
+        tk.Label(box, text="받을 금액", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["bold"]).pack(side="left", padx=6)
         self.total_lbl = retro.digital(box, font="change", text=retro.won(sell.cart.total))
         self.total_lbl.pack(side="right", fill="x", expand=True)
 
@@ -44,9 +44,9 @@ class PayDialog(tk.Toplevel):
         methods.pack(fill="x", pady=(0, 4))
         retro.label(methods, "결제", font="bold").pack(side="left", padx=(0, 4))
         for m in models.PAY_METHODS:
-            tk.Radiobutton(methods, text=m, value=m, variable=sell.pay, indicatoron=0, bd=3,
-                           font=retro.F["button"], bg=retro.PANEL, selectcolor="#9FC5FF",
-                           activebackground=retro.darker(retro.PANEL), padx=8, pady=4,
+            tk.Radiobutton(methods, text=m, value=m, variable=sell.pay, indicatoron=0, bd=0,
+                           font=retro.F["button"], bg=retro.BTN, selectcolor=retro.SELECT,
+                           activebackground=retro.darker(retro.BTN, 0.9), padx=8, pady=4,
                            command=self.on_method).pack(side="left", fill="x", expand=True, padx=1)
 
         # card / transfer: nothing to type
@@ -63,14 +63,14 @@ class PayDialog(tk.Toplevel):
         tk.Label(row, text="00원" if sell.hundreds else "원", bg=retro.PANEL,
                  font=retro.F["num_bold"]).pack(side="right")
         self.entry = tk.Entry(row, textvariable=sell.received, font=retro.F["change"], width=9,
-                              justify="right", bg="#FFFFC0", relief="sunken", bd=3)
+                              justify="right", bg=retro.WARN_BG, relief="flat", bd=3)
         self.entry.pack(side="right", padx=4)
         hint = "15 → 1,500원 · 비우면 딱 맞게" if sell.hundreds else "비우면 딱 맞게"
         retro.label(cash, hint, font="small", fg=retro.GREY_TEXT).pack(anchor="e")
 
-        chg = tk.Frame(cash, bg=retro.BLACK, relief="sunken", bd=3)
+        chg = tk.Frame(cash, bg=retro.DIGITAL_BG, relief="flat", bd=3)
         chg.pack(fill="x", pady=6)
-        tk.Label(chg, text="거스름돈", bg=retro.BLACK, fg=retro.AMBER, font=retro.F["bold"]).pack(side="left", padx=6)
+        tk.Label(chg, text="거스름돈", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["bold"]).pack(side="left", padx=6)
         self.change_lbl = retro.digital(chg, font="change", text="-")
         self.change_lbl.pack(side="right", fill="x", expand=True)
 
@@ -88,14 +88,14 @@ class PayDialog(tk.Toplevel):
                 side="left", fill="x", expand=True, padx=1)
         quick = tk.Frame(cash, bg=retro.PANEL)
         quick.pack(fill="x", pady=(4, 0))
-        retro.button(quick, "딱 맞게", sell.exact_received, bg="#CFF2C2", font="normal").pack(
+        retro.button(quick, "딱 맞게", sell.exact_received, bg=retro.OK_BG, font="normal").pack(
             side="left", fill="x", expand=True, padx=2)
         retro.button(quick, "지우기", lambda: sell.received.set(""), font="normal").pack(
             side="left", fill="x", expand=True, padx=2)
 
         self.btns = btns = tk.Frame(body, bg=retro.PANEL)
         btns.pack(fill="x", pady=(8, 0))
-        retro.button(btns, "판매 완료 (Enter)", self.done, bg="#FFD24D", font="button", pady=6).pack(
+        retro.button(btns, "판매 완료 (Enter)", self.done, bg=retro.PRIMARY, font="button", pady=6).pack(
             side="left", fill="x", expand=True, padx=2)
         retro.button(btns, "취소 (Esc)", self.cancel, font="button", pady=6).pack(side="left", padx=2)
 

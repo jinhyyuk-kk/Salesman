@@ -57,9 +57,9 @@ class ScheduleDialog(dialogs._Modal):
         mrow.pack(fill="x", pady=(8, 2))
         retro.label(mrow, "이 노트북은", font="bold").pack(side="left")
         for value, text in (("cashier", "계산대"), ("customer", "손님 화면")):
-            tk.Radiobutton(mrow, text=text, value=value, variable=self.mode, indicatoron=0, bd=3,
-                           font=retro.F["bold"], bg=retro.PANEL, selectcolor="#9FC5FF", padx=10,
-                           activebackground=retro.darker(retro.PANEL)).pack(side="left", padx=2)
+            tk.Radiobutton(mrow, text=text, value=value, variable=self.mode, indicatoron=0, bd=0,
+                           font=retro.F["bold"], bg=retro.BTN, selectcolor=retro.SELECT, padx=10,
+                           activebackground=retro.darker(retro.BTN, 0.9)).pack(side="left", padx=2)
         retro.label(body, "· 켜질 때 10초 동안 [오늘은 안 켜기]를 누를 수 있어요.\n"
                           "· 다른 프로그램은 X를 누른 것처럼 닫아요. (저장 안 한 내용이 있으면 그 프로그램이 물어봐요)\n"
                           "· 끝내기: 계산대는 Alt+F4, 손님 화면은 Ctrl+Q",
@@ -68,7 +68,7 @@ class ScheduleDialog(dialogs._Modal):
         self.note.pack(anchor="w", pady=(4, 0))
         btns = tk.Frame(self, bg=retro.PANEL)
         btns.pack(pady=(0, 12))
-        retro.button(btns, "저장", self.ok, width=10, bg="#FFD24D", font="button").pack(side="left", padx=6)
+        retro.button(btns, "저장", self.ok, width=10, bg=retro.PRIMARY, font="button").pack(side="left", padx=6)
         retro.button(btns, "취소", self.cancel, width=10, font="button").pack(side="left", padx=6)
         self.days_entry.bind("<Return>", lambda e: self.ok())
         self.first_focus = self.days_entry
@@ -122,7 +122,7 @@ class FestivalNotice(tk.Frame):
         self.msg.pack(pady=4)
         row = tk.Frame(box, bg=retro.NAVY)
         row.pack(pady=24)
-        retro.button(row, "지금 시작", self.go, bg="#FFD24D", font="big", padx=16).pack(side="left", padx=8)
+        retro.button(row, "지금 시작", self.go, bg=retro.PRIMARY, font="big", padx=16).pack(side="left", padx=8)
         retro.button(row, "오늘은 안 켜기", self.cancel, font="big", padx=16).pack(side="left", padx=8)
         root.bind("<Return>", lambda e: self.go())
         root.bind("<Escape>", lambda e: self.cancel())

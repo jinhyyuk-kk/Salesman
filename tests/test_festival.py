@@ -159,6 +159,7 @@ def fest(data_dir, monkeypatch):
     calls = {"info": [], "warn": [], "group": []}
     answers = {}
     monkeypatch.setattr(dialogs, "info", lambda msg, parent=None: calls["info"].append(msg))
+    monkeypatch.setattr(dialogs, "toast", lambda msg, parent=None, ms=0: calls["info"].append(msg))
     monkeypatch.setattr(dialogs, "warn", lambda msg, parent=None: calls["warn"].append(msg))
     monkeypatch.setattr(dialogs, "yesno", lambda msg, parent=None: True)
     real_group = dialogs.choose_set_group
@@ -791,3 +792,45 @@ def test_pay_window_opens_on_enter(fest):
     assert sell.cart.is_empty() and "02번" in calls["info"][-1] and "거스름돈" not in calls["info"][-1]
     slip = app.conn.execute("SELECT pay_method FROM slips ORDER BY id DESC").fetchone()
     assert slip["pay_method"] == "카드"
+
+
+def test_sale_notice_closes_by_itself_after_2_seconds(data_dir):
+    """The 'NN번 주문서 번호…' notice disappears on its own and never takes the keyboard."""
+    from app.ui import dialogs, retro
+    root = new_tk_root()
+    retro.init(root)
+    root.geometry("800x600+0+0")
+    try:
+        pump(root, 0.2)
+        assert dialogs.NOTICE_MS == 2000
+        f = dialogs.toast("07번 주문서 번호가 맞는지 확인해주세요!\n\n합계 3,500원", root, ms=300)
+        pump(root, 0.1)
+        assert f.winfo_ismapped() and root._toast is f
+        assert [w.cget("text") for w in f.winfo_children()][0] == "07번 주문서 번호가 맞는지 확인해주세요!"
+        assert root.grab_current() is None                # nothing waits for a click
+        pump(root, 0.5)
+        assert not f.winfo_exists() and root._toast is None
+        g = dialogs.toast("08번", root, ms=5000)          # a new notice replaces the old one;
+        h = dialogs.toast("09번", root, ms=5000)          # a click closes it early
+        assert not g.winfo_exists()
+        pump(root, 0.1)
+        h.event_generate("<Button-1>", x=5, y=5)
+        pump(root, 0.1)
+        assert not h.winfo_exists()
+    finally:
+        root.destroy()
+
+
+def test_order_strip_goes_back_after_sale(fest, monkeypatch):
+    from app.ui import dialogs
+    app, ids, calls, answers = fest
+    monkeypatch.setattr(dialogs, "NOTICE_MS", 200)
+    sell = app.tabs["sell"]
+    sell.add(ids["망고주스"])
+    sell.enter_pay()
+    pump(app.root, 0.1)
+    sell.checkout()
+    assert sell.order_title.cget("text") == "방금 판 주문" and sell.order_lbl.cget("text") == "01번"
+    pump(app.root, 0.5)
+    assert sell.order_title.cget("text") == "주문 번호" and sell.order_lbl.cget("text") == "02번"
+    assert sell.change_lbl.cget("text") == "-"

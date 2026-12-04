@@ -57,7 +57,7 @@ class LoginFrame(tk.Frame):
                 first_entry = e
         self.msg = retro.label(inner, "", font="bold", fg=retro.ERROR_FG)
         self.msg.pack(pady=(2, 2))
-        retro.button(inner, btn_text, self.submit, bg="#FFD24D", font="button", padx=16).pack(pady=(4, 0))
+        retro.button(inner, btn_text, self.submit, bg=retro.PRIMARY, font="button", padx=16).pack(pady=(4, 0))
         if on_customer is not None:
             tk.Frame(inner, bg=retro.GREY_TEXT, height=1).pack(fill="x", pady=(14, 6))
             retro.label(inner, "이 노트북은 손님에게 보여 주는 화면인가요?", font="small",

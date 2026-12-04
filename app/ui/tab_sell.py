@@ -34,7 +34,8 @@ class SellTab(Tab):
         self.stage = "pick"         # "pick" products -> Enter -> "pay" (받을 금액) -> Enter -> sold
         self._pay_total = 0
         self.hundreds = True        # 받은 돈 is typed without the last "00" (15 -> 1,500원)
-        self._last_done = None      # (order no, change) of the sale just finished
+        self._last_done = None      # (order no, change) of the sale just finished (2 seconds)
+        self._done_job = None
         self.pay_dialog = None      # '받은 금액을 입력하세요' window (cash only)
 
         # ---- right: cart (packed first so it keeps its width)
@@ -42,30 +43,30 @@ class SellTab(Tab):
         right.pack(side="right", fill="y", padx=(2, 4), pady=4)
         right.pack_propagate(False)
 
-        box = tk.Frame(right, bg=retro.BLACK, relief="sunken", bd=4)
+        box = tk.Frame(right, bg=retro.DIGITAL_BG, relief="flat", bd=4)
         box.pack(fill="x", padx=6, pady=(6, 4))
-        self.total_title = tk.Label(box, text="합계", bg=retro.BLACK, fg=retro.AMBER, font=retro.F["status"])
+        self.total_title = tk.Label(box, text="합계", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["status"])
         self.total_title.pack(side="left", padx=(8, 0))
         self.total_lbl = retro.digital(box, text="0원")
         self.total_lbl.pack(side="right", fill="x", expand=True)
 
         # order number (the paper 주문서 number) — the same number the customer screen shows
-        orow = tk.Frame(right, bg=retro.BLACK, relief="sunken", bd=3)
+        orow = tk.Frame(right, bg=retro.DIGITAL_BG, relief="flat", bd=3)
         orow.pack(fill="x", padx=6, pady=(0, 4))
-        self.order_title = tk.Label(orow, text="주문 번호", bg=retro.BLACK, fg=retro.AMBER,
+        self.order_title = tk.Label(orow, text="주문 번호", bg=retro.DIGITAL_BG, fg=retro.AMBER,
                                     font=retro.F["bold"])
         self.order_title.pack(side="left", padx=6)
         self.order_lbl = retro.digital(orow, font="change", fg=retro.AMBER, text="01번")
         self.order_lbl.pack(side="right", fill="x", expand=True)
 
         # bottom part of the right panel (packed bottom-up so the tree gets the rest)
-        self.checkout_btn = retro.button(right, NEXT_TEXT, self.next_step, bg="#FFD24D",
+        self.checkout_btn = retro.button(right, NEXT_TEXT, self.next_step, bg=retro.PRIMARY,
                                          font="button", pady=6)
         self.checkout_btn.pack(side="bottom", fill="x", padx=6, pady=(4, 6))
 
-        chg = tk.Frame(right, bg=retro.BLACK, relief="sunken", bd=3)
+        chg = tk.Frame(right, bg=retro.DIGITAL_BG, relief="flat", bd=3)
         chg.pack(side="bottom", fill="x", padx=6, pady=2)
-        tk.Label(chg, text="거스름돈", bg=retro.BLACK, fg=retro.AMBER, font=retro.F["bold"]).pack(side="left", padx=6)
+        tk.Label(chg, text="거스름돈", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["bold"]).pack(side="left", padx=6)
         self.change_lbl = retro.digital(chg, font="change", fg=retro.GREEN, text="-")
         self.change_lbl.pack(side="right", fill="x", expand=True)
 
@@ -78,9 +79,9 @@ class SellTab(Tab):
         retro.label(pay, "결제", font="bold").pack(side="left", padx=(0, 4))
         self.pay = tk.StringVar(value="현금")
         for m in models.PAY_METHODS:
-            tk.Radiobutton(pay, text=m, value=m, variable=self.pay, indicatoron=0, bd=3,
-                           font=retro.F["bold"], bg=retro.PANEL, selectcolor="#9FC5FF",
-                           activebackground=retro.darker(retro.PANEL), padx=8, pady=2,
+            tk.Radiobutton(pay, text=m, value=m, variable=self.pay, indicatoron=0, bd=0,
+                           font=retro.F["bold"], bg=retro.BTN, selectcolor=retro.SELECT,
+                           activebackground=retro.darker(retro.BTN, 0.9), padx=8, pady=2,
                            command=self.update_totals).pack(side="left", fill="x", expand=True, padx=1)
 
         ctl = tk.Frame(right, bg=retro.PANEL)
@@ -89,7 +90,7 @@ class SellTab(Tab):
         retro.button(ctl, "−", self.dec, width=3).pack(side="left", padx=1)
         retro.button(ctl, "삭제", self.remove).pack(side="left", padx=1)
         retro.button(ctl, "수량 F8", self.ask_qty).pack(side="left", padx=1)
-        retro.button(ctl, "전체 지우기 Esc", self.clear, bg="#FFC8C8").pack(side="right", padx=1)
+        retro.button(ctl, "전체 지우기 Esc", self.clear, bg=retro.DANGER_BG).pack(side="right", padx=1)
 
         fr, self.tv = retro.tree(right, ("name", "qty", "price", "amount"),
                                  ("상품", "수량", "단가", "금액"), (150, 44, 76, 86),
@@ -98,7 +99,7 @@ class SellTab(Tab):
         self.tv.bind("<<TreeviewSelect>>", self._on_select)
 
         # ---- left: category filter + button grid + pager
-        left = retro.panel(self.frame, relief="sunken")
+        left = retro.panel(self.frame, relief="flat")
         left.pack(side="left", fill="both", expand=True, padx=(4, 2), pady=4)
         self.catbar = tk.Frame(left, bg=retro.PANEL)
         self.catbar.pack(side="top", fill="x", padx=4, pady=4)
@@ -147,7 +148,7 @@ class SellTab(Tab):
                 text = ("[세트] " if p["is_set"] else "") + p["name"] + f"\n{p['price']:,}원"
             color = retro.category_color(cat)
             b = tk.Button(self.grid, text=text, bg=color, activebackground=retro.darker(color),
-                          relief="raised", bd=3, font=retro.F["button"], wraplength=BTN_W - 16)
+                          relief="flat", bd=3, font=retro.F["button"], wraplength=BTN_W - 16)
             b.configure(command=lambda pid=pid, b=b: self.add(pid, b))
             self.buttons.append((pid, cat, b, text))
         self._menu = [[p["name"], p["price"], p["is_set"]] for p in quick][:20]
@@ -168,16 +169,15 @@ class SellTab(Tab):
         if self.filter not in cats:
             self.filter = "전체"
         for c in cats:
-            color = retro.PANEL if c == "전체" else retro.category_color(c)
-            b = tk.Button(self.catbar, text=c, bg=color, activebackground=retro.darker(color),
-                          bd=3, font=retro.F["bold"], padx=8, command=lambda c=c: self.set_filter(c))
-            b.pack(side="left", padx=1)
+            color = retro.BTN if c == "전체" else retro.category_color(c)
+            b = retro.button(self.catbar, c, lambda c=c: self.set_filter(c), bg=color, padx=12, pady=4)
+            b.pack(side="left", padx=2)
             self.cat_buttons[c] = b
         self._mark_filter()
 
     def _mark_filter(self):
         for c, b in self.cat_buttons.items():
-            b.configure(relief="sunken" if c == self.filter else "raised")
+            retro.mark(b, c == self.filter)
 
     def set_filter(self, cat):
         self.filter = cat
@@ -542,8 +542,18 @@ class SellTab(Tab):
         msg = f"{order:02d}번 주문서 번호가 맞는지 확인해주세요!\n\n합계 {retro.won(total)}"
         if change is not None:
             msg += f"\n받은 돈 {retro.won(received)}\n거스름돈 {retro.won(change)}"
-        msg += f"\n\n(전표번호 {slip_no})"
-        dialogs.info(msg, self.app.root)
+        msg += f"\n(전표번호 {slip_no})"
+        dialogs.toast(msg, self.app.root)          # closes by itself after 2 seconds
+        if self._done_job is not None:
+            self.frame.after_cancel(self._done_job)
+        self._done_job = self.frame.after(dialogs.NOTICE_MS, self._forget_done)
+
+    def _forget_done(self):
+        """2 seconds after a sale: the order strip shows the next number again."""
+        self._done_job = None
+        if self._last_done is not None:
+            self._last_done = None
+            self.update_totals()
 
     # ---------------------------------------------------------------- keys
     def _active(self, event) -> bool:

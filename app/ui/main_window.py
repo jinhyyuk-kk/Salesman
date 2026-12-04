@@ -93,7 +93,7 @@ class App:
             pass
 
         def sep():
-            tk.Frame(bar, bg="#5050B0", width=2).pack(side="left", fill="y", padx=8, pady=5)
+            tk.Frame(bar, bg="#475569", width=1).pack(side="left", fill="y", padx=8, pady=5)
         tk.Label(bar, text="매출 전표기", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["status"]).pack(side="left")
         sep()
         self.shop_label = tk.Label(bar, text=models.shop_name(self.conn), bg=retro.NAVY, fg=retro.WHITE,
@@ -116,7 +116,7 @@ class App:
         self.status_label.bind("<Configure>", lambda e: self._fit_status())
 
         # F-key bar (bottom) is packed before the body so it always stays visible
-        fbar = tk.Frame(root, bg=retro.PANEL, relief="raised", bd=2)
+        fbar = tk.Frame(root, bg=retro.BG, relief="flat", bd=2)
         fbar.pack(side="bottom", fill="x")
         self.fkeys = {}
         keys = [("F1", "판매", lambda: self.show_tab("sell")),
@@ -128,13 +128,12 @@ class App:
                 ("F9", "세트", self.key_sets),
                 ("F12", "판매완료", self.key_checkout)]
         for key, text, fn in keys:
-            b = tk.Button(fbar, text=f"{key} {text}", command=fn, bg=retro.PANEL,
-                          activebackground=retro.darker(retro.PANEL), relief="raised", bd=3,
-                          font=retro.F["fkey"], padx=4, pady=3)
-            b.pack(side="left", fill="x", expand=True, padx=1, pady=2)
+            b = retro.button(fbar, f"{key} {text}", fn, bg=retro.FKEY_BG, font="fkey", padx=4, pady=6)
+            b.pack(side="left", fill="x", expand=True, padx=2, pady=3)
             self.fkeys[key] = b
             root.bind_all(f"<{key}>", lambda e, fn=fn: (fn(), "break")[1])
-        self.fkeys["F12"].configure(bg="#FFD24D", activebackground=retro.darker("#FFD24D"))
+        self.fkeys["F12"].configure(bg=retro.PRIMARY, fg=retro.WHITE, activeforeground=retro.WHITE,
+                                    activebackground=retro.darker(retro.PRIMARY, 0.9))
 
         self.body = tk.Frame(root, bg=retro.BG)
         self.body.pack(side="top", fill="both", expand=True)
@@ -163,7 +162,7 @@ class App:
         tab = self.tabs[name]
         tab.frame.pack(fill="both", expand=True)
         for i, key in enumerate(("F1", "F2", "F3", "F4", "F5")):
-            self.fkeys[key].configure(relief="sunken" if TABS[i] == name else "raised")
+            retro.mark(self.fkeys[key], TABS[i] == name, retro.FKEY_BG)
         tab.on_show()
 
     def mark_changed(self, *kinds):

@@ -45,13 +45,13 @@ class SlipsTab(Tab):
 
         actions = retro.panel(self.frame)
         actions.pack(side="bottom", fill="x", padx=4, pady=(2, 4))
-        retro.button(actions, "전표 취소", self.cancel_slip, bg="#FFC8C8").pack(side="left", padx=2, pady=3)
-        self.print_btn = retro.button(actions, "이 전표 출력하기", self.print_slip, bg="#CFF2C2")
+        retro.button(actions, "전표 취소", self.cancel_slip, bg=retro.DANGER_BG).pack(side="left", padx=2, pady=3)
+        self.print_btn = retro.button(actions, "이 전표 출력하기", self.print_slip, bg=retro.OK_BG)
         self.print_btn.pack(side="left", padx=2)
         self.more_btn = retro.button(actions, "더 보기", self.load_more)
         self.more_btn.pack(side="right", padx=2)
 
-        pw = tk.PanedWindow(self.frame, orient="vertical", bg=retro.BG, sashwidth=6, sashrelief="raised")
+        pw = tk.PanedWindow(self.frame, orient="vertical", bg=retro.BG, sashwidth=6, sashrelief="flat")
         pw.pack(fill="both", expand=True, padx=4, pady=2)
         top, self.tv = retro.tree(pw, ("no", "time", "pay", "total", "state"),
                                   ("전표번호", "시간", "결제", "합계", "상태"),

@@ -19,6 +19,7 @@ def ui(data_dir, monkeypatch):
     calls = {"info": [], "warn": [], "error": [], "yesno": [], "ask": [], "choose": []}
     answers = {"yesno": True, "ask": None, "choose": None}
     monkeypatch.setattr(dialogs, "info", lambda msg, parent=None: calls["info"].append(msg))
+    monkeypatch.setattr(dialogs, "toast", lambda msg, parent=None, ms=0: calls["info"].append(msg))
     monkeypatch.setattr(dialogs, "warn", lambda msg, parent=None: calls["warn"].append(msg))
     monkeypatch.setattr(dialogs, "error", lambda msg, parent=None: calls["error"].append(msg))
     monkeypatch.setattr(dialogs, "yesno", lambda msg, parent=None: calls["yesno"].append(msg) or answers["yesno"])
@@ -93,7 +94,7 @@ def test_sell_flow(ui):
     assert total == 6300
     # not enough cash -> red warning, nothing saved
     sell.received.set("50")            # 00 is added: 50 -> 5,000원
-    assert "모자람" in sell.change_lbl.cget("text") and sell.total_lbl.cget("fg") == "#FF3030"
+    assert "모자람" in sell.change_lbl.cget("text") and sell.total_lbl.cget("fg") == __import__("app.ui.retro", fromlist=["RED"]).RED
     sell.checkout()
     assert calls["warn"] and "모자라요" in calls["warn"][-1]
     assert app.conn.execute("SELECT COUNT(*) FROM slips").fetchone()[0] == 0

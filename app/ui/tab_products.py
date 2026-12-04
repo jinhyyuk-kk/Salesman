@@ -26,7 +26,7 @@ class ProductsTab(Tab):
             self.page_btns[key] = b
         self.template_btn = retro.button(top, "빈 양식 받기", self.save_template, font="normal")
         self.template_btn.pack(side="right", padx=2)
-        self.import_btn = retro.button(top, "엑셀로 상품 넣기", self.import_excel, bg="#CFF2C2")
+        self.import_btn = retro.button(top, "엑셀로 상품 넣기", self.import_excel, bg=retro.OK_BG)
         self.import_btn.pack(side="right", padx=2)
 
         self.pages = {k: tk.Frame(self.frame, bg=retro.BG) for k in ("normal", "set", "cat")}
@@ -44,8 +44,7 @@ class ProductsTab(Tab):
         self.page = key
         self.pages[key].pack(fill="both", expand=True)
         for k, b in self.page_btns.items():
-            b.configure(relief="sunken" if k == key else "raised",
-                        bg="#9FC5FF" if k == key else retro.PANEL)
+            retro.mark(b, k == key)
 
     def reload(self):
         self.load_categories()
@@ -98,9 +97,9 @@ class ProductsTab(Tab):
 
         btns = tk.Frame(form, bg=retro.PANEL)
         btns.pack(fill="x", padx=6, pady=8)
-        for i, (text, fn, bg) in enumerate((("새 상품 추가", self.add_product, "#CFF2C2"),
+        for i, (text, fn, bg) in enumerate((("새 상품 추가", self.add_product, retro.OK_BG),
                                             ("고치기", self.edit_product, retro.PANEL),
-                                            ("숨기기", self.hide_product, "#FFC8C8"),
+                                            ("숨기기", self.hide_product, retro.DANGER_BG),
                                             ("다시 보이기", self.show_product, retro.PANEL),
                                             ("입력 비우기", self.clear_normal_form, retro.PANEL))):
             retro.button(btns, text, fn, bg=bg).grid(row=i // 2, column=i % 2, sticky="ew", padx=2, pady=2)
@@ -275,7 +274,7 @@ class ProductsTab(Tab):
         self.comp_box.pack(side="top", fill="x")
         pb = tk.Frame(pick, bg=retro.PANEL)
         pb.pack(side="top", fill="x", pady=(2, 0))
-        retro.button(pb, "구성품 추가", self.add_component, bg="#CFF2C2", font="normal").pack(
+        retro.button(pb, "구성품 추가", self.add_component, bg=retro.OK_BG, font="normal").pack(
             side="left", fill="x", expand=True, padx=(0, 2))
         retro.button(pb, "고르는 메뉴로 추가", self.add_choice, bg="#BFE3FF", font="normal").pack(
             side="left", fill="x", expand=True)
@@ -291,14 +290,14 @@ class ProductsTab(Tab):
                     "→ [고르는 메뉴로 추가]", font="small", fg=retro.GREY_TEXT, justify="left",
                     wraplength=400).pack(anchor="w", padx=8)
         self.discount_lbl = tk.Label(form, text="", bg=retro.PANEL, font=retro.F["bold"], anchor="w",
-                                     justify="left", wraplength=400, relief="sunken", bd=1)
+                                     justify="left", wraplength=400, relief="flat", bd=1)
         self.discount_lbl.pack(fill="x", padx=8, pady=4)
 
         btns = tk.Frame(form, bg=retro.PANEL)
         btns.pack(fill="x", padx=6, pady=(0, 6))
-        for i, (text, fn, bg) in enumerate((("새 세트로 저장", self.add_set, "#CFF2C2"),
+        for i, (text, fn, bg) in enumerate((("새 세트로 저장", self.add_set, retro.OK_BG),
                                             ("고치기", self.edit_set, retro.PANEL),
-                                            ("숨기기", self.hide_set, "#FFC8C8"),
+                                            ("숨기기", self.hide_set, retro.DANGER_BG),
                                             ("다시 보이기", self.show_set, retro.PANEL),
                                             ("새로 만들기 (비우기)", self.clear_set_form, retro.PANEL))):
             retro.button(btns, text, fn, bg=bg).grid(row=i // 2, column=i % 2, sticky="ew", padx=2, pady=2)
@@ -395,7 +394,7 @@ class ProductsTab(Tab):
         text = models.set_discount_text(regular, price)
         if units < 2:
             text += "\n세트에는 상품이 2개 이상 들어가야 해요."
-        self.discount_lbl.configure(text=text, bg=retro.WARN_BG if price > regular[1] or units < 2 else "#E8FFE0")
+        self.discount_lbl.configure(text=text, bg=retro.WARN_BG if price > regular[1] or units < 2 else retro.OK_BG)
 
     def _picked(self):
         i = self.comp_box.current()
@@ -554,9 +553,9 @@ class ProductsTab(Tab):
         retro.label(form, "예) 아이스크림, 문구, 체험", font="small", fg=retro.GREY_TEXT).pack(anchor="w", padx=8)
         btns = tk.Frame(form, bg=retro.PANEL)
         btns.pack(fill="x", padx=6, pady=8)
-        for i, (text, fn, bg) in enumerate((("분류 추가", self.add_category, "#CFF2C2"),
+        for i, (text, fn, bg) in enumerate((("분류 추가", self.add_category, retro.OK_BG),
                                             ("이름 바꾸기", self.rename_category, retro.PANEL),
-                                            ("지우기", self.delete_category, "#FFC8C8"))):
+                                            ("지우기", self.delete_category, retro.DANGER_BG))):
             retro.button(btns, text, fn, bg=bg).grid(row=0, column=i, sticky="ew", padx=2)
             btns.columnconfigure(i, weight=1)
         retro.label(form, "'기타'와 '세트'는 바꾸거나 지울 수 없어요.\n분류를 지우면 그 분류의 상품은 '기타'로 가요.",
@@ -703,7 +702,7 @@ class ImportPreview(tk.Toplevel):
 
         # full text of the selected row's note (long messages do not fit the column)
         self.detail = tk.Label(self, text="", bg="#FFFFFF", fg=retro.ERROR_FG, font=retro.F["bold"],
-                               anchor="w", justify="left", wraplength=860, relief="sunken", bd=2,
+                               anchor="w", justify="left", wraplength=860, relief="flat", bd=2,
                                height=2, padx=6)
         self.detail.pack(side="bottom", fill="x", padx=10, pady=(0, 4))
         fr, tv = retro.tree(self, ("row", "kind", "name", "price", "status", "note"),
@@ -733,9 +732,9 @@ class ImportPreview(tk.Toplevel):
 
         has_ok = any(x.status in ("new", "changed") for x in plan.products + plan.sets)
         if plan.problem_count:
-            self.go_btn = retro.button(bottom, "문제 있는 줄 빼고 넣기", self.confirm, bg="#FFD24D")
+            self.go_btn = retro.button(bottom, "문제 있는 줄 빼고 넣기", self.confirm, bg=retro.PRIMARY)
         else:
-            self.go_btn = retro.button(bottom, "넣기", self.confirm, bg="#CFF2C2", width=10)
+            self.go_btn = retro.button(bottom, "넣기", self.confirm, bg=retro.OK_BG, width=10)
         self.go_btn.pack(side="left")
         if not has_ok:
             self.go_btn.configure(state="disabled")

@@ -99,7 +99,7 @@ class FilePicker(dialogs._Modal):
         top = tk.Frame(self, bg=retro.PANEL)
         top.pack(fill="x", padx=8, pady=(6, 2))
         retro.button(top, "▲ 위로", self.go_up, font="normal").pack(side="left")
-        self.path_lbl = tk.Label(top, text="", bg=retro.WHITE, relief="sunken", bd=2, anchor="w",
+        self.path_lbl = tk.Label(top, text="", bg=retro.WHITE, relief="flat", bd=2, anchor="w",
                                  font=retro.F["normal"], width=52)
         self.path_lbl.pack(side="left", fill="x", expand=True, padx=6)
 
@@ -131,7 +131,7 @@ class FilePicker(dialogs._Modal):
         self.note.pack(anchor="w", padx=10)
         row = tk.Frame(self, bg=retro.PANEL)
         row.pack(pady=(2, 10))
-        retro.button(row, "저장" if mode == "save" else "열기", self.ok, width=10, bg="#FFD24D",
+        retro.button(row, "저장" if mode == "save" else "열기", self.ok, width=10, bg=retro.PRIMARY,
                      font="button").pack(side="left", padx=6)
         retro.button(row, "취소", self.cancel, width=10, font="button").pack(side="left", padx=6)
         self.name_entry.bind("<Return>", lambda e: self.ok())
