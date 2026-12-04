@@ -638,6 +638,8 @@ class CustomerSetup(tk.Frame):
         retro.button(ads, "광고 사진 넣기", self.pick_ads, font="bold").pack(side="left", padx=4)
         retro.button(ads, "행사 날 자동 켜기", self.edit_schedule, font="bold", bg=retro.SOFT_PRIMARY).pack(
             side="left", padx=4)
+        retro.button(ads, "캐릭터 그림 넣기", self.pick_character, font="bold", bg=retro.SELECT).pack(
+            side="left", padx=4)
         self.ads_lbl = retro.label(ads, "", font="small")
         self.ads_lbl.pack(side="left", padx=4)
         self.builtin = tk.IntVar(value=1 if cfg.get("builtin_ads", True) else 0)
@@ -653,6 +655,10 @@ class CustomerSetup(tk.Frame):
                     fg=retro.GREY_TEXT).pack(pady=(8, 0))
         e.bind("<Return>", lambda ev: self.submit())
         e.focus_set()
+
+    def pick_character(self):
+        from .character_ui import pick_character
+        pick_character(self)
 
     def _count_ads(self):
         n = len(list_ads(ads_dir()))

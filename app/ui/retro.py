@@ -229,15 +229,54 @@ def image(name: str, sub: int = 1):
     key = (name, sub)
     if key in _IMAGES:
         return _IMAGES[key]
-    try:
-        from .. import paths
-        img = tk.PhotoImage(master=_ROOT, file=paths.resource_path("assets", name))
-        if sub > 1:
-            img = img.subsample(sub, sub)
-    except tk.TclError:
-        img = None
+    img = _user_character(name, sub)        # the user's own picture in data/characters
+    if img is None:
+        try:
+            from .. import paths
+            img = tk.PhotoImage(master=_ROOT, file=paths.resource_path("assets", name))
+            if sub > 1:
+                img = img.subsample(sub, sub)
+        except tk.TclError:
+            img = None
     _IMAGES[key] = img
     return img
+
+
+def _user_character(name: str, sub: int):
+    """A picture the user put in data/characters for the place of a built-in mascot
+    picture, fitted into the same square (so no screen changes size). None if there is
+    none or it cannot be read (then the built-in 전표콩 is shown)."""
+    from .. import characters
+    slot = characters.BUILTIN_SLOT.get(name)
+    path = characters.find(slot) if slot else None
+    if not path:
+        return None
+    try:
+        import base64
+        import io
+        from PIL import Image                    # only when a user picture exists
+        box = (96 if name == "mascot_small.png" else 256) // max(1, sub)
+        with Image.open(path) as im:
+            im = im.convert("RGBA")
+            im.thumbnail((box, box), Image.LANCZOS)
+            canvas = Image.new("RGBA", (box, box), (0, 0, 0, 0))
+            canvas.paste(im, ((box - im.width) // 2, (box - im.height) // 2), im)
+        buf = io.BytesIO()
+        canvas.save(buf, "PNG")
+        return tk.PhotoImage(master=_ROOT, data=base64.b64encode(buf.getvalue()).decode("ascii"))
+    except Exception:            # a broken picture must never stop the app
+        log_user_picture_error(path)
+        return None
+
+
+def log_user_picture_error(path: str) -> None:
+    import logging
+    logging.getLogger("salesslip").warning("character picture could not be read: %s", os.path.basename(path))
+
+
+def reset_images() -> None:
+    """Forget loaded pictures (after the user changed a character picture)."""
+    _IMAGES.clear()
 
 
 def mascot(parent, name="mascot.png", sub=1, bg=None, **kw) -> tk.Label:

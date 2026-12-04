@@ -5,7 +5,7 @@ import os
 import tkinter as tk
 
 from .. import cart as cart_mod, db, models, paths
-from . import dialogs, filepick, retro
+from . import character_ui, dialogs, filepick, retro
 from .main_window import Tab
 
 
@@ -53,20 +53,31 @@ class SettingsTab(Tab):
         self.restore_btn.pack(side="left", padx=2)
         self.backup_info = retro.label(box, "", font="small", justify="left")
         self.backup_info.pack(anchor="w", padx=8, pady=(0, 2))
-        retro.label(box, "자동 저장: 켜짐", font="bold", fg=retro.PRIMARY).pack(anchor="w", padx=8)
-        retro.label(box, "· 판매하는 동안 장바구니는 누를 때마다 바로 저장돼요.\n"
-                         "· 프로그램을 끌 때와 30분마다 자동으로 백업해요. (최근 10개만 남겨요)",
-                    font="small", justify="left").pack(anchor="w", padx=8, pady=(0, 8))
+        retro.label(box, "자동 저장: 켜짐  (장바구니는 누를 때마다 저장, 끌 때와 30분마다 자동 백업)",
+                    font="small", fg=retro.PRIMARY).pack(anchor="w", padx=8, pady=(0, 6))
         # festival-day start
         box = retro.panel(wrap)
         box.pack(fill="x", pady=4)
-        retro.label(box, "행사 날 자동 켜기", font="title").pack(anchor="w", padx=8, pady=(6, 2))
         row = tk.Frame(box, bg=retro.PANEL)
-        row.pack(fill="x", padx=8, pady=(2, 8))
-        retro.button(row, "날짜 정하기", self.edit_schedule, bg=retro.SOFT_PRIMARY).pack(side="left")
+        row.pack(fill="x", padx=8, pady=6)
+        retro.label(row, "행사 날 자동 켜기", font="title").pack(side="left")
+        retro.button(row, "날짜 정하기", self.edit_schedule, bg=retro.SOFT_PRIMARY).pack(side="left", padx=8)
         self.sched_lbl = retro.label(row, "", font="small", justify="left")
-        self.sched_lbl.pack(side="left", padx=8)
+        self.sched_lbl.pack(side="left")
         self.show_schedule()
+
+        # the user's own character pictures (instead of 전표콩) — right column, it has room
+        box = retro.panel(side)
+        box.pack(fill="x", pady=4)
+        retro.label(box, "캐릭터 그림", font="title").pack(anchor="w", padx=8, pady=(6, 2))
+        row = tk.Frame(box, bg=retro.PANEL)
+        row.pack(fill="x", padx=8, pady=2)
+        retro.button(row, "그림 넣기", self.pick_character, bg=retro.SELECT).pack(side="left")
+        retro.button(row, "폴더 열기", lambda: character_ui.open_folder(self.app.root)).pack(side="left", padx=4)
+        retro.button(row, "전표콩으로", self.reset_character).pack(side="left")
+        self.char_lbl = retro.label(box, "", font="small", justify="left", fg=retro.GREY_TEXT)
+        self.char_lbl.pack(anchor="w", padx=8, pady=(2, 8))
+        self.show_character()
         self._snapshot = ""
 
     # ------------------------------------------------- customer screen (link)
@@ -251,6 +262,18 @@ class SettingsTab(Tab):
         from .. import autostart
         from .autostart_ui import summary
         self.sched_lbl.configure(text=summary(autostart.load()))
+
+    def show_character(self):
+        from .. import characters
+        self.char_lbl.configure(text=characters.summary())
+
+    def pick_character(self):
+        character_ui.pick_character(self.app.root)
+        self.show_character()
+
+    def reset_character(self):
+        character_ui.reset(self.app.root)
+        self.show_character()
 
     def edit_schedule(self):
         from .autostart_ui import edit_schedule
