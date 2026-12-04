@@ -596,7 +596,7 @@ def test_cute_font_and_mascot_load(data_dir):
     from app.ui import retro
     root = new_tk_root()
     try:
-        retro.init(root)
+        retro.init(root, skin="cute")
         assert retro.CUTE == "Jua", retro.CUTE
         assert retro.F["button"].actual("family") == "Jua"
         img = retro.image("mascot.png")
@@ -656,5 +656,67 @@ def test_fit_inside_moves_windows_up_and_left(data_dir):
         assert x + 300 <= right and y + 200 <= bottom
         assert (x, y) >= (left, top)
         assert retro.fit_inside(root, left + 10, top + 10, 300, 200) == (left + 10, top + 10)
+    finally:
+        root.destroy()
+
+
+def test_skins(data_dir):
+    """편의점 is the default; the saved skin is used at the next start; 귀여운 has the
+    mascot and Jua; 레트로 has raised 3D buttons; the user's own picture shows in every skin."""
+    from app.ui import retro
+    assert retro.saved_skin() == "store"
+    for name in ("store", "cute", "retro"):
+        root = new_tk_root()
+        try:
+            retro.init(root, skin=name)
+            assert retro.SKIN == name and retro.BG == retro.SKINS[name]["BG"]
+            b = retro.button(root, "가")
+            assert b.cget("relief") == ("raised" if name == "retro" else "flat")
+            assert b.cget("bg") == retro.SKINS[name]["BTN"]
+            has = retro.image("mascot.png") is not None
+            assert has == (name == "cute")
+            if name != "cute":
+                assert retro.F["button"].actual("family") != "Jua"
+        finally:
+            root.destroy()
+    retro.save_skin("retro")
+    assert retro.saved_skin() == "retro"
+    root = new_tk_root()
+    try:
+        retro.init(root)
+        assert retro.SKIN == "retro" and retro.NAVY == "#000080"
+    finally:
+        root.destroy()
+    import pytest
+    with pytest.raises(ValueError):
+        retro.save_skin("nope")
+    retro.save_skin("store")
+
+
+
+def test_splash_runs_and_closes(data_dir):
+    """The start-up picture (780x540) shows, the bar follows the steps, then it closes
+    and calls on_done."""
+    from app.ui import retro, splash
+    img_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets", "splash.png")
+    from PIL import Image
+    with Image.open(img_path) as im:
+        assert im.size == (780, 540)
+    root = new_tk_root()
+    try:
+        retro.init(root)
+        s = splash.Splash(root)
+        assert s.win is not None
+        s.to(0.5)
+        x1 = root.tk.call(s.canvas, "coords", s.bar)
+        assert 380 < float(x1[2]) < 400
+        done = []
+        s.finish(lambda: done.append(1))
+        for _ in range(100):
+            if done:
+                break
+            root.update()
+            time.sleep(0.03)
+        assert done == [1] and s.win is None
     finally:
         root.destroy()

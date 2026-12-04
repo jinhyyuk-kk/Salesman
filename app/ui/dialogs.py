@@ -11,11 +11,12 @@ from . import retro
 
 TITLE = "매출 전표기"
 
-# kind -> (badge colour, badge text, title bar colour)
-_KINDS = {"info": (retro.PRIMARY, "i", retro.NAVY),
-          "warn": ("#D08A1E", "!", retro.NAVY),
-          "error": (retro.DANGER, "×", "#6E2418"),
-          "ask": (retro.PRIMARY, "?", retro.NAVY)}
+def _kind(kind):
+    """kind -> (badge colour, badge text, title bar colour) in the current skin."""
+    return {"info": (retro.PRIMARY, "i", retro.NAVY),
+            "warn": (retro.WARN_BADGE, "!", retro.NAVY),
+            "error": (retro.DANGER, "×", retro.ERROR_BAR),
+            "ask": (retro.PRIMARY, "?", retro.NAVY)}[kind]
 
 
 def _parent(parent):
@@ -84,7 +85,7 @@ class _Modal(tk.Toplevel):
 
 def message(kind, msg, parent=None, buttons=(("확인", True),), default=True, cancel=None):
     """A message box in the app's own look. Returns the value of the pressed button."""
-    color, badge, bar = _KINDS[kind]
+    color, badge, bar = _kind(kind)
     d = _Modal(parent, TITLE, bar=bar)
     d.result = cancel
     body = tk.Frame(d, bg=retro.PANEL)

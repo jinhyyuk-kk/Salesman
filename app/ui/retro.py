@@ -1,60 +1,132 @@
-"""The app's look (cute pastel, with the mascot 전표콩; sized for touch). Every colour, font and widget style lives here.
+"""The app's look. Every colour, font and widget style lives here.
 (The module keeps its old name "retro" so the rest of the code did not have to change.)
+
+Three skins (chosen in 설정, kept in data/skin.json so it is known before the
+database opens; a new skin is used from the next start):
+    store  편의점 (default) — a convenience-store till: bright white screen, dark
+           top bar with an orange stripe, strong coloured tiles, a green pay button
+    cute   귀여운           — pastel colours, the round Jua font and the mascot 전표콩
+    retro  레트로           — an old grey Windows-98-style till: raised 3D buttons,
+           navy bars, green digits on a black display
+All colours are our own (not any real shop's or program's).
 
 Fonts are chosen ONCE at start-up (``init``) from ``tkinter.font.families()``
 and cached as named Font objects; widgets reuse them.
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
 
-# ------------------------------------------------------------- colours ---
-# Cute pastel look: cream background, soft cocoa bars and text, a pink stripe,
-# pastel product tiles, a mint pay button, and the app's own mascot '전표콩'
-# (tools/make_mascot.py). Only a few small pictures: light on a 2 GB laptop.
-BG = "#FDF3EE"          # window background (cream pink)
-PANEL = "#FFFFFF"       # panels
-NAVY = "#7A5C61"        # top bar, title bars, chosen tab (rosy cocoa; old name kept)
-WHITE = "#FFFFFF"
-BLACK = "#4A3B3F"       # normal text (soft dark cocoa)
-DIGITAL_BG = "#FFF0F4"  # the big total box (pink tint)
-GREEN = "#1E9E78"       # total / change digits (mint green)
-GREEN_ON_DARK = "#A8F0D4"  # the same meaning on a dark background
-AMBER = "#E8668E"       # labels on the total box, notices (rose pink)
-RED = "#E5484D"         # not enough money
-STRIPE = "#FFF7F9"
-GREY_TEXT = "#8C7A80"
-CANCELED = "#C2B4B8"
-WARN_BG = "#FFF1C9"
-ERROR_FG = "#D93A48"
-BORDER = "#EED9DF"
-ACCENT = "#FF9EB5"      # pink stripe under the top bar, focus ring
-PRIMARY = "#2FAE8A"     # the main button of a window: mint (white text)
-SOFT_PRIMARY = "#D9F4EA"
-SELECT = "#FFD6E2"      # chosen option / selected row (pink tint, dark text)
-OK_BG = "#D9F4EA"
-DANGER_BG = "#FFE0E3"
-DANGER = "#E5484D"      # red button (white text)
-WARM_BG = "#FFF7F0"
-INFO_BG = "#E1EEFB"      # light blue button
-BTN = "#F7EDF0"          # a plain button
-FKEY_BG = "#FFFFFF"      # the bottom function-key bar
-BAR_LINE = "#96787D"     # thin lines on the dark bars
-OUTLINE = "#D2B3BB"      # outline of pop-up windows
+# --------------------------------------------------------------- skins ---
+SKIN_NAMES = {"store": "편의점", "cute": "귀여운", "retro": "레트로"}
+DEFAULT_SKIN = "store"
 
-# product tiles: pastel colours with dark cocoa text
-CATEGORY_COLORS = {
-    "음료": "#BFE3FF",
-    "과자": "#FFE4A8",
-    "세트": "#FFC4D6",
-    "음식": "#C9F0D8",
-    "기타": "#E9E1F2",
+_COLOR_KEYS = ("BG", "PANEL", "NAVY", "WHITE", "BLACK", "DIGITAL_BG", "GREEN", "GREEN_ON_DARK", "AMBER",
+               "RED", "STRIPE", "GREY_TEXT", "CANCELED", "WARN_BG", "ERROR_FG", "BORDER", "ACCENT", "PRIMARY",
+               "SOFT_PRIMARY", "SELECT", "OK_BG", "DANGER_BG", "DANGER", "WARM_BG", "INFO_BG", "BTN",
+               "FKEY_BG", "BAR_LINE", "OUTLINE", "WARN_BADGE", "ERROR_BAR",
+               "BUSY_BG", "FREE_BG", "WAIT_BG", "PLACE_BG", "ALERT_BG")
+
+SKINS: dict[str, dict] = {
+    "store": dict(
+        BG="#EDEFF2", PANEL="#FFFFFF", NAVY="#202327", WHITE="#FFFFFF", BLACK="#1E2124",
+        DIGITAL_BG="#FFF3EC", GREEN="#0A8F4E", GREEN_ON_DARK="#5BE39A", AMBER="#F05A28", RED="#E0262B",
+        STRIPE="#F6F7F9", GREY_TEXT="#6B7078", CANCELED="#B0B4BA", WARN_BG="#FFF0BF", ERROR_FG="#D3262B",
+        BORDER="#D9DCE1", ACCENT="#F05A28", PRIMARY="#0A9B55", SOFT_PRIMARY="#DDF4E7", SELECT="#FFD9C7",
+        OK_BG="#DDF4E7", DANGER_BG="#FDE1DE", DANGER="#D3262B", WARM_BG="#FFF7F0", INFO_BG="#E1EEFA",
+        BTN="#EEF0F3", FKEY_BG="#FFFFFF", BAR_LINE="#3E4248", OUTLINE="#8E949C", WARN_BADGE="#D08A1E",
+        ERROR_BAR="#6E2418", BUSY_BG="#FFD9C7", FREE_BG="#DDF4E7", WAIT_BG="#FFF0BF", PLACE_BG="#E4E7EB",
+        ALERT_BG="#FFF3D6",
+        CATEGORY_COLORS={"음료": "#2F86D0", "과자": "#F2A81D", "세트": "#E8513A", "음식": "#2E9E5B",
+                         "기타": "#6F7680"},
+        EXTRA=["#8A62C2", "#1A9E96", "#C9518D", "#6E8F25", "#B9772E", "#4A6FA8"],
+        font="plain", mascot=False, raised=False),
+    "cute": dict(
+        BG="#FDF3EE", PANEL="#FFFFFF", NAVY="#7A5C61", WHITE="#FFFFFF", BLACK="#4A3B3F",
+        DIGITAL_BG="#FFF0F4", GREEN="#1E9E78", GREEN_ON_DARK="#A8F0D4", AMBER="#E8668E", RED="#E5484D",
+        STRIPE="#FFF7F9", GREY_TEXT="#8C7A80", CANCELED="#C2B4B8", WARN_BG="#FFF1C9", ERROR_FG="#D93A48",
+        BORDER="#EED9DF", ACCENT="#FF9EB5", PRIMARY="#2FAE8A", SOFT_PRIMARY="#D9F4EA", SELECT="#FFD6E2",
+        OK_BG="#D9F4EA", DANGER_BG="#FFE0E3", DANGER="#E5484D", WARM_BG="#FFF7F0", INFO_BG="#E1EEFB",
+        BTN="#F7EDF0", FKEY_BG="#FFFFFF", BAR_LINE="#96787D", OUTLINE="#D2B3BB", WARN_BADGE="#D08A1E",
+        ERROR_BAR="#6E2418", BUSY_BG="#FFD3DE", FREE_BG="#D4F3E6", WAIT_BG="#FFF1C9", PLACE_BG="#F3E9E4",
+        ALERT_BG="#FFF4D6",
+        CATEGORY_COLORS={"음료": "#BFE3FF", "과자": "#FFE4A8", "세트": "#FFC4D6", "음식": "#C9F0D8",
+                         "기타": "#E9E1F2"},
+        EXTRA=["#FFD3B8", "#D9D2FF", "#BDEDE6", "#F7CDEB", "#E3F2B8", "#F2DCC4"],
+        font="cute", mascot=True, raised=False),
+    "retro": dict(
+        BG="#C0C0C0", PANEL="#D4D0C8", NAVY="#000080", WHITE="#FFFFFF", BLACK="#000000",
+        DIGITAL_BG="#000000", GREEN="#00FF00", GREEN_ON_DARK="#00FF00", AMBER="#FFB000", RED="#FF3030",
+        STRIPE="#E8F0FF", GREY_TEXT="#5A5A5A", CANCELED="#8A8A8A", WARN_BG="#FFF3A0", ERROR_FG="#C00000",
+        BORDER="#808080", ACCENT="#808080", PRIMARY="#008000", SOFT_PRIMARY="#CFF2C2", SELECT="#FFF3A0",
+        OK_BG="#CFF2C2", DANGER_BG="#FFD0D0", DANGER="#C00000", WARM_BG="#FFFBE6", INFO_BG="#BFE3FF",
+        BTN="#D4D0C8", FKEY_BG="#D4D0C8", BAR_LINE="#4040A0", OUTLINE="#404040", WARN_BADGE="#C08000",
+        ERROR_BAR="#800000", BUSY_BG="#FFC8DC", FREE_BG="#CFF2C2", WAIT_BG="#FFF3A0", PLACE_BG="#B8B8B8",
+        ALERT_BG="#FFF3A0",
+        CATEGORY_COLORS={"음료": "#BFE3FF", "과자": "#FFF4A8", "세트": "#FFC8DC", "음식": "#CFF2C2",
+                         "기타": "#E4E4E4"},
+        EXTRA=["#FFD9B3", "#D9CCFF", "#C2F0EE", "#F2D0F0", "#E0F0B0", "#F5E0C0"],
+        font="retro", mascot=False, raised=True),
 }
-_EXTRA = ["#FFD3B8", "#D9D2FF", "#BDEDE6", "#F7CDEB", "#E3F2B8", "#F2DCC4"]
+
+SKIN = DEFAULT_SKIN
+RAISED = False          # 3D raised buttons and sunken boxes (레트로)
+SHOW_MASCOT = False     # the built-in mascot 전표콩 (귀여운). The user's own pictures always show.
+FONT_STYLE = "plain"
+CATEGORY_COLORS: dict = {}
+_EXTRA: list = []
+
+
+def apply_skin(name: str) -> str:
+    """Make ``name`` the current skin (sets this module's colour names). Must run
+    before any widget is made; returns the skin used (unknown names -> default)."""
+    global SKIN, RAISED, SHOW_MASCOT, FONT_STYLE, CATEGORY_COLORS, _EXTRA
+    if name not in SKINS:
+        name = DEFAULT_SKIN
+    s = SKINS[name]
+    g = globals()
+    for k in _COLOR_KEYS:
+        g[k] = s[k]
+    CATEGORY_COLORS = dict(s["CATEGORY_COLORS"])
+    _EXTRA = list(s["EXTRA"])
+    RAISED = bool(s["raised"])
+    SHOW_MASCOT = bool(s["mascot"])
+    FONT_STYLE = s["font"]
+    SKIN = name
+    return name
+
+
+def _skin_path(create: bool = True) -> str:
+    from .. import paths
+    return os.path.join(paths.data_dir(create), "skin.json")
+
+
+def saved_skin() -> str:
+    try:
+        with open(_skin_path(create=False), encoding="utf-8") as f:
+            name = json.load(f).get("skin")
+    except (OSError, ValueError, AttributeError):
+        return DEFAULT_SKIN
+    return name if name in SKINS else DEFAULT_SKIN
+
+
+def save_skin(name: str) -> None:
+    if name not in SKINS:
+        raise ValueError(name)
+    path = _skin_path()
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"skin": name}, f)
+    os.replace(tmp, path)
+
+
+apply_skin(DEFAULT_SKIN)     # names exist from import time; init() applies the saved skin
+
 
 # touch: nothing you press is smaller than about a fingertip
 TOUCH = 44              # px, smallest height of a pressable thing
@@ -134,19 +206,28 @@ def _pick(candidates, families, default):
     return default
 
 
-def init(root: tk.Misc) -> None:
-    """Choose fonts once, create cached Font objects and the ttk styles."""
+_RETRO_PROP = ["굴림", "Gulim", "돋움", "Dotum"]
+_RETRO_MONO = ["굴림체", "GulimChe", "돋움체", "DotumChe"]
+
+
+def init(root: tk.Misc, skin: str | None = None) -> None:
+    """Apply the skin (the saved one when ``skin`` is None), choose fonts once,
+    create cached Font objects and the ttk styles."""
     global FAMILY, FIXED, CUTE, _ROOT
     if F and _ROOT is root:
         return
+    apply_skin(saved_skin() if skin is None else skin)
     F.clear()           # a new Tk root (fonts belong to one Tk interpreter)
     _IMAGES.clear()
-    load_private_fonts()
     _ROOT = root
+    if FONT_STYLE == "cute":
+        load_private_fonts()
     families = set(tkfont.families(root))
-    FAMILY = _pick(_PROP, families, tkfont.nametofont("TkDefaultFont").actual("family"))
-    FIXED = _pick(_MONO, families, tkfont.nametofont("TkFixedFont").actual("family"))
-    CUTE = _pick(_CUTE, families, FAMILY)
+    prop = (_RETRO_PROP + _PROP) if FONT_STYLE == "retro" else _PROP
+    mono = (_RETRO_MONO + _MONO) if FONT_STYLE == "retro" else _MONO
+    FAMILY = _pick(prop, families, tkfont.nametofont("TkDefaultFont").actual("family"))
+    FIXED = _pick(mono, families, tkfont.nametofont("TkFixedFont").actual("family"))
+    CUTE = _pick(_CUTE, families, FAMILY) if FONT_STYLE == "cute" else FAMILY
     cute_w = "normal" if CUTE != FAMILY else "bold"      # Jua is already thick
 
     def mk(name, family, size, weight="normal"):
@@ -184,9 +265,9 @@ def init(root: tk.Misc) -> None:
     root.option_add("*Listbox.Background", WHITE)
     # flat, modern controls everywhere (also for widgets made without the helpers below)
     for cls in ("Button", "Radiobutton", "Checkbutton"):
-        root.option_add(f"*{cls}.relief", "flat")
-        root.option_add(f"*{cls}.offRelief", "flat")
-        root.option_add(f"*{cls}.overRelief", "flat")
+        root.option_add(f"*{cls}.relief", "raised" if RAISED else "flat")
+        root.option_add(f"*{cls}.offRelief", "raised" if RAISED else "flat")
+        root.option_add(f"*{cls}.overRelief", "raised" if RAISED else "flat")
         root.option_add(f"*{cls}.highlightThickness", 0)
     root.option_add("*Checkbutton.selectColor", WHITE)
     root.option_add("*Label.foreground", BLACK)
@@ -203,8 +284,13 @@ def _ttk_styles(root):
     style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])     # no sunken frame
     style.configure("Treeview.Heading", background=BTN, foreground=BLACK, font=F["bold"],
                     relief="flat", borderwidth=0, padding=(6, 8))
-    style.map("Treeview", background=[("selected", SELECT)], foreground=[("selected", BLACK)])
-    style.map("Treeview.Heading", background=[("active", darker(BTN, 0.94))], relief=[("active", "flat")])
+    if RAISED:      # 레트로: raised column heads, navy selected row with white text
+        style.configure("Treeview.Heading", relief="raised", borderwidth=2)
+        style.map("Treeview", background=[("selected", NAVY)], foreground=[("selected", WHITE)])
+        style.map("Treeview.Heading", background=[("active", darker(BTN, 0.94))], relief=[("active", "raised")])
+    else:
+        style.map("Treeview", background=[("selected", SELECT)], foreground=[("selected", BLACK)])
+        style.map("Treeview.Heading", background=[("active", darker(BTN, 0.94))], relief=[("active", "flat")])
     style.map("TCombobox", fieldbackground=[("readonly", WHITE), ("disabled", STRIPE)],
               selectbackground=[("readonly", WHITE)], selectforeground=[("readonly", BLACK)],
               background=[("readonly", BTN)])
@@ -230,7 +316,9 @@ def image(name: str, sub: int = 1):
     if key in _IMAGES:
         return _IMAGES[key]
     img = _user_character(name, sub)        # the user's own picture in data/characters
-    if img is None:
+    if img is None and name.startswith("mascot") and not SHOW_MASCOT:
+        pass                                # this skin has no built-in mascot
+    elif img is None:
         try:
             from .. import paths
             img = tk.PhotoImage(master=_ROOT, file=paths.resource_path("assets", name))
@@ -325,31 +413,37 @@ def won(n) -> str:
     return f"{int(n):,}원"
 
 
-def panel(parent, relief="raised", bd=2, bg=PANEL, **kw) -> tk.Frame:
-    """A white card with a thin border. (``relief``/``bd`` are accepted for old callers;
-    the card is always flat.)"""
+def panel(parent, relief="raised", bd=2, bg=None, **kw) -> tk.Frame:
+    """A card: flat with a thin border, or (레트로 skin) a raised 3D box.
+    (``relief``/``bd`` are only used by the 레트로 skin.)"""
+    bg = bg or PANEL
+    if RAISED:
+        kw.setdefault("highlightthickness", 0)
+        return tk.Frame(parent, relief=relief, bd=bd, bg=bg, **kw)
     kw.setdefault("highlightthickness", 1)
     kw.setdefault("highlightbackground", BORDER)
     kw.setdefault("highlightcolor", BORDER)
     return tk.Frame(parent, relief="flat", bd=0, bg=bg, **kw)
 
 
-def label(parent, text="", font="normal", bg=None, fg=BLACK, **kw) -> tk.Label:
-    return tk.Label(parent, text=text, font=F[font], bg=bg or parent.cget("bg"), fg=fg, **kw)
+def label(parent, text="", font="normal", bg=None, fg=None, **kw) -> tk.Label:
+    return tk.Label(parent, text=text, font=F[font], bg=bg or parent.cget("bg"), fg=fg or BLACK, **kw)
 
 
-def button(parent, text, command=None, bg=BTN, font="bold", width=None, **kw) -> tk.Button:
-    """Flat button. Dark colours get white text automatically."""
-    if bg == PANEL:                  # old callers: a plain button, a key cap on the paper panel
+def button(parent, text, command=None, bg=None, font="bold", width=None, **kw) -> tk.Button:
+    """A button (flat, or raised 3D in the 레트로 skin). Dark colours get white text automatically."""
+    bg = bg or BTN
+    if bg == PANEL and not RAISED:   # old callers: a plain button, a key cap on the paper panel
         bg = BTN
     fg = kw.pop("fg", WHITE if is_dark(bg) else BLACK)
     kw.setdefault("padx", 12)
     kw.setdefault("pady", 8)         # touch: about a fingertip high
     edge = darker(bg, 0.78)          # a thin darker edge, like a printed key
+    look = (dict(relief="raised", bd=3, highlightthickness=0) if RAISED else
+            dict(relief="flat", bd=0, highlightthickness=1, highlightbackground=edge, highlightcolor=edge))
     b = tk.Button(parent, text=text, command=command, bg=bg, fg=fg, activebackground=darker(bg, 0.88),
-                  activeforeground=fg, disabledforeground=CANCELED, relief="flat", bd=0,
-                  highlightthickness=1, highlightbackground=edge, highlightcolor=edge,
-                  font=F[font], cursor="hand2", **kw)
+                  activeforeground=fg, disabledforeground=CANCELED, font=F[font], cursor="hand2",
+                  **look, **kw)
     if width:
         b.configure(width=width)
     return b
@@ -361,20 +455,22 @@ def mark(btn, on: bool, base=None) -> None:
     btn._base_bg = base
     bg, fg = (NAVY, WHITE) if on else (base, WHITE if is_dark(base) else BLACK)
     edge = NAVY if on else darker(base, 0.78)
-    btn.configure(bg=bg, fg=fg, activebackground=darker(bg, 0.9), activeforeground=fg, relief="flat",
+    btn.configure(bg=bg, fg=fg, activebackground=darker(bg, 0.9), activeforeground=fg,
+                  relief=("sunken" if on else "raised") if RAISED else "flat",
                   highlightbackground=edge, highlightcolor=edge)
 
 
 def entry(parent, width=20, var=None, justify="left", font="normal", **kw) -> tk.Entry:
     kw.setdefault("bg", WHITE)
+    look = (dict(relief="sunken", bd=3, highlightthickness=0) if RAISED else
+            dict(relief="flat", bd=7, highlightthickness=2, highlightbackground=BORDER, highlightcolor=ACCENT))
     return tk.Entry(parent, width=width, textvariable=var, justify=justify, font=F[font],
-                    relief="flat", bd=7, highlightthickness=2, highlightbackground=BORDER,
-                    highlightcolor=ACCENT, insertbackground=BLACK, **kw)
+                    insertbackground=BLACK, **look, **kw)
 
 
-def digital(parent, font="total", fg=GREEN, **kw) -> tk.Label:
+def digital(parent, font="total", fg=None, **kw) -> tk.Label:
     """Display-glass box with bright digits (the big total display)."""
-    return tk.Label(parent, bg=DIGITAL_BG, fg=fg, font=F[font], anchor="e", padx=12, **kw)
+    return tk.Label(parent, bg=DIGITAL_BG, fg=fg or GREEN, font=F[font], anchor="e", padx=12, **kw)
 
 
 def radio(parent, text, value, variable, command=None, font="button", **kw) -> tk.Radiobutton:
@@ -383,11 +479,12 @@ def radio(parent, text, value, variable, command=None, font="button", **kw) -> t
     kw.setdefault("pady", 8)
     bg = kw.pop("bg", BTN)
     edge = darker(bg, 0.78)
-    return tk.Radiobutton(parent, text=text, value=value, variable=variable, indicatoron=0, bd=0,
+    look = (dict(bd=3, relief="raised", offrelief="raised", highlightthickness=0) if RAISED else
+            dict(bd=0, highlightthickness=1, highlightbackground=edge, highlightcolor=edge))
+    return tk.Radiobutton(parent, text=text, value=value, variable=variable, indicatoron=0,
                           font=F[font], bg=bg, fg=BLACK, selectcolor=SELECT,
-                          activebackground=darker(bg, 0.9), highlightthickness=1,
-                          highlightbackground=edge, highlightcolor=edge,
-                          cursor="hand2", command=command, **kw)
+                          activebackground=darker(bg, 0.9), cursor="hand2", command=command,
+                          **look, **kw)
 
 
 def titlebar(win, title, on_close, bg=None) -> tk.Frame:
@@ -425,8 +522,9 @@ def titlebar(win, title, on_close, bg=None) -> tk.Frame:
 
 def tree(parent, columns, headings, widths, anchors=None, height=10, show="headings"):
     """A striped Treeview with a vertical scrollbar. Returns (frame, tree)."""
-    fr = tk.Frame(parent, bg=WHITE, relief="flat", bd=0, highlightthickness=1,
-                  highlightbackground=BORDER, highlightcolor=BORDER)
+    fr = (tk.Frame(parent, bg=WHITE, relief="sunken", bd=2, highlightthickness=0) if RAISED else
+          tk.Frame(parent, bg=WHITE, relief="flat", bd=0, highlightthickness=1,
+                   highlightbackground=BORDER, highlightcolor=BORDER))
     tv = ttk.Treeview(fr, columns=columns, show=show, height=height, selectmode="browse")
     sb = ttk.Scrollbar(fr, orient="vertical", command=tv.yview)
     tv.configure(yscrollcommand=sb.set)

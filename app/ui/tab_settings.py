@@ -17,6 +17,7 @@ class SettingsTab(Tab):
         wrap.pack(side="left", fill="both", expand=True, padx=(0, 4))
         side = tk.Frame(outer, bg=retro.BG)
         side.pack(side="left", fill="both", expand=True, padx=(4, 0))
+        self._build_look(side)
         self._build_link(side)
         self._build_menu(side)
 
@@ -83,6 +84,34 @@ class SettingsTab(Tab):
         retro.button(row, "전표콩으로", self.reset_character).pack(side="left")
         self.show_character()
         self._snapshot = ""
+
+    # ---------------------------------------------------------------- skin
+    def _build_look(self, parent):
+        box = retro.panel(parent)
+        box.pack(fill="x", pady=4)
+        row = tk.Frame(box, bg=retro.PANEL)
+        row.pack(fill="x", padx=8, pady=6)
+        retro.label(row, "화면 스킨", font="title").pack(side="left", padx=(0, 8))
+        self.skin = tk.StringVar(value=retro.SKIN)
+        for key, name in retro.SKIN_NAMES.items():
+            retro.radio(row, name, key, self.skin, command=self.change_skin, font="bold").pack(
+                side="left", padx=2)
+
+    def change_skin(self):
+        name = self.skin.get()
+        if name == retro.SKIN:
+            return
+        try:
+            retro.save_skin(name)
+        except OSError:
+            dialogs.error("스킨을 저장하지 못했어요. 프로그램 폴더에 쓸 수 있는지 확인해 주세요.", self.app.root)
+            self.skin.set(retro.SKIN)
+            return
+        if dialogs.yesno(f"'{retro.SKIN_NAMES[name]}' 스킨으로 바꿨어요.\n"
+                         "프로그램을 다시 켜야 바뀌어요. 지금 다시 켤까요?", self.app.root):
+            self.app.restart()
+        else:
+            self.app.flash_status("다음에 켤 때 새 스킨으로 보여요.")
 
     # ------------------------------------------------- customer screen (link)
     def _build_link(self, parent):

@@ -67,7 +67,7 @@ def test_broken_picture_falls_back_to_builtin(data_dir):
         f.write(b"not a picture")
     root = new_tk_root()
     try:
-        retro.init(root)
+        retro.init(root, skin="cute")
         img = retro.image("mascot.png")
         assert img is not None and img.width() == 256                    # 전표콩, no crash
     finally:

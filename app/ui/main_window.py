@@ -409,10 +409,15 @@ class App:
             self.root.after(AUTO_BACKUP_MS, self._periodic_backup)
 
     # --------------------------------------------------------------- close
-    def on_close(self):
+    def restart(self):
+        """Close cleanly (same as the X) and start the program again (e.g. a new skin)."""
+        if self.on_close():
+            paths.relaunch()
+
+    def on_close(self) -> bool:
         unsaved = [t for t in self.tabs.values() if t.has_unsaved()]
         if unsaved and not dialogs.yesno("저장하지 않은 내용이 있어요. 그냥 닫을까요?", self.root):
-            return
+            return False
         self.closing = True
         self.set_status("끝내는 중…")
         self.root.update_idletasks()
@@ -432,6 +437,7 @@ class App:
         if self.watchdog:
             self.watchdog.stop()
         self.root.destroy()
+        return True
 
 
 class Tab:

@@ -36,8 +36,11 @@ def run_app(customer_mode: bool = False, festival: bool = False) -> int:
     from app.ui.login import LoginFrame
     from app.ui.main_window import App, fit_to_screen, set_icon
 
+    from app.ui.splash import Splash
+
     watchdog = guard.setup()
     root = tk.Tk()
+    root.withdraw()                      # the start-up picture shows first
     root.title("매출 전표기")
     root.minsize(800, 600)
     fit_to_screen(root)
@@ -45,12 +48,17 @@ def run_app(customer_mode: bool = False, festival: bool = False) -> int:
     set_icon(root)
     root.report_callback_exception = guard.make_tk_callback_handler(lambda m: dialogs.error(m, root))
     guard.install_tk_heartbeat(root, watchdog)
+    splash = Splash(root)
+    splash.to(0.25)
     try:
         conn = db.connect()
     except Exception:
         guard.log.exception("database open failed")
+        splash.close()
+        root.deiconify()
         dialogs.error("저장 파일을 열 수 없어요. 프로그램 폴더에 쓸 수 있는지 확인해 주세요.", root)
         return 1
+    splash.to(0.6)
 
     def start():
         from app import presets
@@ -80,21 +88,26 @@ def run_app(customer_mode: bool = False, festival: bool = False) -> int:
         else:
             login()
 
-    if festival:
-        from app import autostart
-        from app.ui.autostart_ui import FestivalNotice
+    def ready():
+        root.deiconify()
+        if festival:
+            from app import autostart
+            from app.ui.autostart_ui import FestivalNotice
 
-        def go():
-            autostart.close_other_windows()
-            root.after(20000, autostart.close_other_windows)   # programs that start a bit later
-            try:
-                root.attributes("-fullscreen", True)
-            except tk.TclError:
-                pass
+            def go():
+                autostart.close_other_windows()
+                root.after(20000, autostart.close_other_windows)   # programs that start a bit later
+                try:
+                    root.attributes("-fullscreen", True)
+                except tk.TclError:
+                    pass
+                begin()
+            root.after(100, lambda: FestivalNotice(root, go, root.destroy))
+        else:
             begin()
-        root.after(100, lambda: FestivalNotice(root, go, root.destroy))
-    else:
-        begin()
+
+    splash.to(0.8)
+    splash.finish(ready)
     root.mainloop()
     return 0
 

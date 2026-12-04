@@ -42,14 +42,15 @@ def set_data_dir(path: str | None) -> None:
     _data_dir_override = os.path.abspath(path) if path else None
 
 
-def data_dir() -> str:
+def data_dir(create: bool = True) -> str:
     if _data_dir_override:
         d = _data_dir_override
     elif is_frozen():
         d = os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "data")
     else:
         d = os.path.join(PROJECT_ROOT, "data")
-    os.makedirs(d, exist_ok=True)
+    if create:
+        os.makedirs(d, exist_ok=True)
     return d
 
 
@@ -65,3 +66,22 @@ def backup_dir() -> str:
 
 def error_log_path() -> str:
     return os.path.join(data_dir(), "error.log")
+
+
+def relaunch_command(extra: list[str] | None = None) -> list[str]:
+    """The command that starts this program again (same exe / script, same data folder)."""
+    cmd = [sys.executable] if is_frozen() else [sys.executable, os.path.join(PROJECT_ROOT, "main.py")]
+    if _data_dir_override:
+        cmd += ["--data-dir", _data_dir_override]
+    return cmd + list(extra or [])
+
+
+def relaunch(extra: list[str] | None = None) -> bool:
+    """Start a new copy of the program (it opens its own window). False if it could not start."""
+    import subprocess
+    try:
+        subprocess.Popen(relaunch_command(extra), close_fds=True, cwd=app_dir())
+        return True
+    except OSError:
+        return False
+

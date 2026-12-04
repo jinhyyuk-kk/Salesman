@@ -27,11 +27,7 @@ from . import dialogs, retro
 
 log = logging.getLogger("salesslip")
 
-BUSY_BG = "#FFD3DE"
-FREE_BG = "#D4F3E6"
-WAIT_BG = "#FFF1C9"
-PLACE_BG = "#F3E9E4"        # kitchen / counter / doors on the floor plan
-ALERT_BG = "#FFF4D6"
+# table colours come from the skin: retro.BUSY_BG / retro.FREE_BG / retro.WAIT_BG / retro.PLACE_BG / retro.ALERT_BG
 ALERT_SECS = 10
 
 # relative positions (x, y, w, h) on the floor plan
@@ -146,7 +142,7 @@ class FloorBoard(tk.Frame):
         self.data: dict[int, dict] = {}
         self._shown = None
         for text, x, y, w, h in PLACES:
-            box = tk.Label(self, text=text, bg=PLACE_BG, fg=retro.GREY_TEXT,
+            box = tk.Label(self, text=text, bg=retro.PLACE_BG, fg=retro.GREY_TEXT,
                            font=retro.F["c_label" if big else "bold"], highlightthickness=1,
                            highlightbackground=retro.BORDER)
             box.place(relx=x, rely=y, relwidth=w, relheight=h)
@@ -155,19 +151,19 @@ class FloorBoard(tk.Frame):
 
     def _tile(self, no: int):
         f_no, f_state, f_items = ("c_mid", "c_label", "normal") if self.big else ("big", "bold", "small")
-        tile = tk.Frame(self, bg=FREE_BG, highlightthickness=2, highlightbackground=retro.OUTLINE,
+        tile = tk.Frame(self, bg=retro.FREE_BG, highlightthickness=2, highlightbackground=retro.OUTLINE,
                         cursor="hand2")
         x, y, w, h = tile_place(no)
         tile.place(relx=x, rely=y, relwidth=w, relheight=h)
-        head = tk.Frame(tile, bg=FREE_BG)
+        head = tk.Frame(tile, bg=retro.FREE_BG)
         head.pack(fill="x", padx=4, pady=(2, 0))
-        n = tk.Label(head, text=f"{no}번", bg=FREE_BG, fg=retro.BLACK, font=retro.F[f_no])
+        n = tk.Label(head, text=f"{no}번", bg=retro.FREE_BG, fg=retro.BLACK, font=retro.F[f_no])
         n.pack(side="left")
-        s = tk.Label(head, text="", bg=FREE_BG, fg=retro.BLACK, font=retro.F[f_state])
+        s = tk.Label(head, text="", bg=retro.FREE_BG, fg=retro.BLACK, font=retro.F[f_state])
         s.pack(side="right")
-        pic = tk.Label(tile, bg=FREE_BG, bd=0)
-        cname = tk.Label(tile, text="", bg=FREE_BG, fg=retro.GREY_TEXT, font=retro.F[f_state])
-        items = tk.Label(tile, text="", bg=FREE_BG, fg=retro.BLACK, font=retro.F[f_items],
+        pic = tk.Label(tile, bg=retro.FREE_BG, bd=0)
+        cname = tk.Label(tile, text="", bg=retro.FREE_BG, fg=retro.GREY_TEXT, font=retro.F[f_state])
+        items = tk.Label(tile, text="", bg=retro.FREE_BG, fg=retro.BLACK, font=retro.F[f_items],
                          justify="left", anchor="nw")
         items.pack(side="bottom", fill="x", padx=5, pady=(0, 3))
         tile.bind("<Configure>", lambda e, lb=items: lb.configure(wraplength=max(40, e.width - 12)))
@@ -200,11 +196,11 @@ class FloorBoard(tk.Frame):
             p = self.tiles[no]
             want = pending.get(no)
             if want:
-                bg, state, fg = WAIT_BG, ("비우는 중…" if want == "free" else "바꾸는 중…"), retro.BLACK
+                bg, state, fg = retro.WAIT_BG, ("비우는 중…" if want == "free" else "바꾸는 중…"), retro.BLACK
             elif t["busy"]:
-                bg, state, fg = BUSY_BG, "사용 중", retro.ERROR_FG
+                bg, state, fg = retro.BUSY_BG, "사용 중", retro.ERROR_FG
             else:
-                bg, state, fg = FREE_BG, "비어 있음", retro.PRIMARY
+                bg, state, fg = retro.FREE_BG, "비어 있음", retro.PRIMARY
             if t["busy"]:
                 head = []
                 if t.get("since"):
@@ -570,7 +566,7 @@ class ManagerScreen:
             return
         order = self.alerts.pop(0)
         _, num, table, at, items = order[:5]
-        box = tk.Frame(self.frame, bg=ALERT_BG, highlightthickness=6, highlightbackground=retro.ACCENT,
+        box = tk.Frame(self.frame, bg=retro.ALERT_BG, highlightthickness=6, highlightbackground=retro.ACCENT,
                        cursor="hand2")
         box.place(relx=0.5, rely=0.5, relwidth=0.86, relheight=0.84, anchor="center")
         self.alert_box = box
@@ -582,14 +578,14 @@ class ManagerScreen:
         except (TypeError, ValueError):
             table, num = 0, 0
         big = f"{table}번 테이블" if table else f"주문 {num:02d}번"
-        tk.Label(box, text=big, bg=ALERT_BG, fg=retro.ERROR_FG, font=retro.F["c_huge"]).pack(pady=(14, 0))
+        tk.Label(box, text=big, bg=retro.ALERT_BG, fg=retro.ERROR_FG, font=retro.F["c_huge"]).pack(pady=(14, 0))
         sub = f"주문 {num:02d}번 · {at}" if table else f"포장 · {at}"
-        tk.Label(box, text=sub, bg=ALERT_BG, fg=retro.GREY_TEXT, font=retro.F["c_label"]).pack()
-        tk.Label(box, text=items_text(_items(items), 7), bg=ALERT_BG, fg=retro.BLACK,
+        tk.Label(box, text=sub, bg=retro.ALERT_BG, fg=retro.GREY_TEXT, font=retro.F["c_label"]).pack()
+        tk.Label(box, text=items_text(_items(items), 7), bg=retro.ALERT_BG, fg=retro.BLACK,
                  font=retro.F["c_mid"], justify="left").pack(pady=(10, 0))
-        self.more_lbl = tk.Label(box, text="", bg=ALERT_BG, fg=retro.ERROR_FG, font=retro.F["c_label"])
+        self.more_lbl = tk.Label(box, text="", bg=retro.ALERT_BG, fg=retro.ERROR_FG, font=retro.F["c_label"])
         self.more_lbl.pack(side="bottom", pady=(0, 4))
-        self.left_lbl = tk.Label(box, text="", bg=ALERT_BG, fg=retro.GREY_TEXT, font=retro.F["c_label"])
+        self.left_lbl = tk.Label(box, text="", bg=retro.ALERT_BG, fg=retro.GREY_TEXT, font=retro.F["c_label"])
         self.left_lbl.pack(side="bottom", pady=(0, 2))
         for w in [box] + list(box.winfo_children()):
             w.bind("<Button-1>", lambda e: self.close_alert())
