@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import os
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import ttk
 
 from .. import importer, models
-from . import dialogs, retro
+from . import dialogs, filepick, retro
 from .main_window import Tab
 
 
@@ -655,9 +655,7 @@ class ProductsTab(Tab):
 
     # =============================================================== import
     def save_template(self):
-        path = filedialog.asksaveasfilename(parent=self.app.root, title="빈 양식 저장",
-                                            initialfile="상품_양식.xlsx", defaultextension=".xlsx",
-                                            filetypes=[("엑셀 파일", "*.xlsx")])
+        path = filepick.ask_save(self.app.root, "빈 양식 저장", "상품_양식.xlsx", ".xlsx", "엑셀 파일")
         if not path:
             return
         self.app.run_job(lambda c: importer.make_template(path), button=self.template_btn,
@@ -665,8 +663,7 @@ class ProductsTab(Tab):
                          on_done=lambda p: dialogs.info(f"빈 양식을 저장했어요.\n{p}", self.app.root))
 
     def import_excel(self):
-        path = filedialog.askopenfilename(parent=self.app.root, title="상품 엑셀 파일 고르기",
-                                          filetypes=[("엑셀 파일", "*.xlsx")])
+        path = filepick.ask_open(self.app.root, "상품 엑셀 파일 고르기", (".xlsx",), "엑셀 파일")
         if not path:
             return
         self.app.run_job(lambda c: importer.read_file(path, c), button=self.import_btn,

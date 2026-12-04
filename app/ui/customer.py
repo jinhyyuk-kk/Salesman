@@ -135,10 +135,10 @@ class AdLoader:
 
 def add_ad_photos(parent, folder: str | None = None) -> int:
     """Copy photos the user picks into the ads folder. Returns how many."""
-    from tkinter import filedialog
+    from . import filepick
     folder = folder or ads_dir()
-    files = filedialog.askopenfilenames(parent=parent, title="광고 사진 고르기 (여러 장 골라도 돼요)",
-                                        filetypes=[("사진", " ".join("*" + e for e in AD_EXT))])
+    files = filepick.ask_open(parent, "광고 사진 고르기 (Ctrl을 누르고 여러 장 골라도 돼요)", AD_EXT, "사진",
+                              initialdir=filepick._home("Pictures"), multiple=True)
     n = 0
     for f in files or ():
         try:
@@ -580,6 +580,8 @@ class CustomerSetup(tk.Frame):
         ads = tk.Frame(inner, bg=retro.PANEL)
         ads.pack(pady=(10, 0))
         retro.button(ads, "광고 사진 넣기", self.pick_ads, font="normal").pack(side="left", padx=4)
+        retro.button(ads, "행사 날 자동 켜기", self.edit_schedule, font="normal", bg="#FFE7A0").pack(
+            side="left", padx=4)
         self.ads_lbl = retro.label(ads, "", font="small")
         self.ads_lbl.pack(side="left", padx=4)
         self.builtin = tk.IntVar(value=1 if cfg.get("builtin_ads", True) else 0)
@@ -602,6 +604,10 @@ class CustomerSetup(tk.Frame):
 
     def _save_builtin(self):
         save_settings(builtin_ads=bool(self.builtin.get()))
+
+    def edit_schedule(self):
+        from .autostart_ui import edit_schedule
+        edit_schedule(self, "customer")
 
     def _save_touch(self):
         save_settings(touch_lock=bool(self.touch.get()))
@@ -628,8 +634,9 @@ class CustomerSetup(tk.Frame):
         self.on_start(code, [peer] if peer else [])
 
 
-def start(root, on_back=None):
-    """Setup page, then the customer screen in the same window."""
+def start(root, on_back=None, auto=False):
+    """Setup page, then the customer screen in the same window.
+    auto (festival day): skip the setup page and use the saved link number."""
     def go(code, peers):
         lk = link_mod.DisplayLink(code, peers, listen_port=link_mod.DISPLAY_PORT, send_port=link_mod.CASHIER_PORT)
         if not lk.start():
@@ -643,4 +650,9 @@ def start(root, on_back=None):
         root._customer_screen = screen
         if screen.touch_lock:      # full screen: no title bar or X button to tap by mistake
             root.after(300, lambda: screen.set_full(True))
+    if auto:
+        cfg = load_settings()
+        peer = cfg.get("peer", "")
+        go(cfg.get("code", ""), [peer] if peer else [])
+        return
     CustomerSetup(root, go, on_back)

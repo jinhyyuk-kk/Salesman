@@ -5,6 +5,7 @@ and cached as named Font objects; widgets reuse them.
 """
 from __future__ import annotations
 
+import sys
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
@@ -102,6 +103,9 @@ def init(root: tk.Misc) -> None:
     mk("c_part", FAMILY, 13)
     root.option_add("*Font", F["normal"])
     root.option_add("*Background", BG)
+    # Tk's activeForeground option has the class "Background", so the line above would also
+    # turn the text of a pointed-at / just-touched button pale grey. Keep it black.
+    root.option_add("*activeForeground", BLACK)
     root.option_add("*Entry.Background", WHITE)
     root.option_add("*Listbox.Background", WHITE)
     _ttk_styles(root)
@@ -122,6 +126,40 @@ def _ttk_styles(root):
 
 
 # ------------------------------------------------------------- helpers ---
+
+def _grab_keyboard(widget) -> None:
+    # Windows: a new window of a program that is not in front does not get the keys
+    # without -force. X11 (Linux): plain focus is enough, and Tk 8.6.14 can crash
+    # in TkSetFocusWin on "focus -force" after focus windows were destroyed while
+    # no window manager runs (seen under Xvfb), so -force is not used there.
+    if sys.platform == "win32":
+        widget.focus_force()
+    else:
+        widget.focus_set()
+
+
+def force_focus(widget) -> None:
+    """Give the keyboard to ``widget``, but only once its window is on screen
+    (focus on a window that is not mapped yet is not kept reliably by Tk)."""
+    try:
+        if widget.winfo_ismapped():
+            _grab_keyboard(widget)
+            return
+        top = widget.winfo_toplevel()
+    except tk.TclError:
+        return
+
+    def mapped(e=None):
+        if e is not None and e.widget is not top:     # children's <Map> come here too
+            return
+        try:
+            top.unbind("<Map>", bind_id)
+            if widget.winfo_exists() and widget.winfo_ismapped():
+                _grab_keyboard(widget)
+        except tk.TclError:
+            pass
+    bind_id = top.bind("<Map>", mapped, add="+")
+
 
 def won(n) -> str:
     return f"{int(n):,}원"

@@ -5,6 +5,8 @@
     SalesSlip.exe --selftest --data-dir DIR    no window: sell, export, check; exit 0/1
     SalesSlip.exe --screenshot --data-dir DIR --out OUT   demo data, one PNG per screen
     SalesSlip.exe --customer                  start as the customer screen (2nd laptop)
+    SalesSlip.exe --autostart                 run by Windows at log-in (festival-day start):
+                                              quits at once unless today is a chosen day
 
 Heavy libraries (openpyxl, reportlab, hwpx) are imported lazily inside the
 export/import functions so the password window appears quickly.
@@ -21,12 +23,13 @@ def parse_args(argv=None):
     p.add_argument("--selftest", action="store_true")
     p.add_argument("--screenshot", action="store_true")
     p.add_argument("--customer", action="store_true", help="start as the customer screen")
+    p.add_argument("--autostart", action="store_true", help="festival-day start (Windows log-in)")
     p.add_argument("--out", default="screenshots")
     p.add_argument("--shots", default="all", help="comma separated shot names (screenshot mode)")
     return p.parse_args(argv)
 
 
-def run_app(customer_mode: bool = False) -> int:
+def run_app(customer_mode: bool = False, festival: bool = False) -> int:
     import tkinter as tk
     from app import db, guard
     from app.ui import dialogs, retro
@@ -60,14 +63,31 @@ def run_app(customer_mode: bool = False) -> int:
         app.worker.extra_pollers.append(lambda: guard.drain_messages(lambda m: dialogs.error(m, root)))
         root.after(200, app.tabs["sell"].offer_recovery)
 
-    def customer():
+    def customer(auto=False):
         from app.ui import customer as customer_mod
-        customer_mod.start(root, on_back=lambda: LoginFrame(root, conn, start, customer))
+        customer_mod.start(root, on_back=lambda: LoginFrame(root, conn, start, customer), auto=auto)
 
-    if customer_mode:
-        customer()
+    def begin():
+        if customer_mode:
+            customer(auto=festival)
+        else:
+            LoginFrame(root, conn, start, customer)
+
+    if festival:
+        from app import autostart
+        from app.ui.autostart_ui import FestivalNotice
+
+        def go():
+            autostart.close_other_windows()
+            root.after(20000, autostart.close_other_windows)   # programs that start a bit later
+            try:
+                root.attributes("-fullscreen", True)
+            except tk.TclError:
+                pass
+            begin()
+        root.after(100, lambda: FestivalNotice(root, go, root.destroy))
     else:
-        LoginFrame(root, conn, start, customer)
+        begin()
     root.mainloop()
     return 0
 
@@ -82,6 +102,12 @@ def main(argv=None) -> int:
     if args.screenshot:
         from app.ui import shots
         return shots.run(args.out, None if args.shots == "all" else args.shots.split(","))
+    if args.autostart:
+        from app import autostart
+        sched = autostart.load()
+        if not autostart.is_festival_day(sched):
+            return 0                     # not a festival day: Windows starts as usual
+        return run_app(customer_mode=sched["mode"] == "customer", festival=True)
     return run_app(customer_mode=args.customer)
 
 

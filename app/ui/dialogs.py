@@ -1,38 +1,39 @@
-"""Simple dialogs. Standard ``messagebox`` for short messages; small custom
-modal windows (Korean buttons) for typing a value or choosing an option."""
+"""The app's own dialog windows, drawn with plain Tk in the retro look —
+no Windows message boxes or file windows anywhere (see filepick.py for files).
+
+Message boxes: info / warn / error / yesno. Small modal windows for typing a
+value or choosing an option."""
 from __future__ import annotations
 
 import tkinter as tk
-from tkinter import messagebox
 
 from . import retro
 
 TITLE = "매출 전표기"
 
-
-def info(msg, parent=None):
-    messagebox.showinfo(TITLE, msg, parent=parent)
-
-
-def warn(msg, parent=None):
-    messagebox.showwarning(TITLE, msg, parent=parent)
+# kind -> (badge colour, badge text, title bar colour)
+_KINDS = {"info": ("#2060C0", "i", retro.NAVY),
+          "warn": ("#E0A000", "!", "#806000"),
+          "error": ("#C02020", "×", "#800000"),
+          "ask": ("#208040", "?", retro.NAVY)}
 
 
-def error(msg, parent=None):
-    messagebox.showerror(TITLE, msg, parent=parent)
-
-
-def yesno(msg, parent=None) -> bool:
-    return bool(messagebox.askyesno(TITLE, msg, parent=parent))
+def _parent(parent):
+    return parent if parent is not None else tk._get_default_root("dialog")
 
 
 class _Modal(tk.Toplevel):
     def __init__(self, parent, title):
+        parent = _parent(parent)
         super().__init__(parent)
         self.title(title)
         self.configure(bg=retro.PANEL)
         self.resizable(False, False)
-        self.transient(parent.winfo_toplevel())
+        try:       # a hidden window (e.g. during login) would hide its transient too
+            if parent.winfo_toplevel().winfo_viewable():
+                self.transient(parent.winfo_toplevel())
+        except tk.TclError:
+            pass
         self.result = None
         self.protocol("WM_DELETE_WINDOW", self.cancel)
         self.bind("<Escape>", lambda e: self.cancel())
@@ -45,24 +46,84 @@ class _Modal(tk.Toplevel):
         if below is not None:
             x = below.winfo_rootx()
             y = below.winfo_rooty() + below.winfo_height() + 2
-        else:
+        elif top.winfo_viewable():
             x = top.winfo_rootx() + (top.winfo_width() - w) // 2
             y = top.winfo_rooty() + (top.winfo_height() - h) // 3
+        else:                          # parent hidden: middle of the screen
+            x = (self.winfo_screenwidth() - w) // 2
+            y = (self.winfo_screenheight() - h) // 3
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         x = min(max(0, x), max(0, sw - w - 4))
         if y + h > sh - 40:            # no room under the button: open above it
             y = (below.winfo_rooty() - h - 2) if below is not None else sh - h - 40
         self.geometry(f"+{max(0, x)}+{max(0, y)}")
+        self.deiconify()
+        self.lift()
+        try:
+            self.attributes("-topmost", True)    # never hidden behind the full-screen window
+        except tk.TclError:
+            pass
         try:
             self.grab_set()
         except tk.TclError:
             pass
+        retro.force_focus(getattr(self, "first_focus", None) or self)
         self.wait_window()
         return self.result
 
     def cancel(self):
         self.result = None
         self.destroy()
+
+
+def message(kind, msg, parent=None, buttons=(("확인", True),), default=True, cancel=None):
+    """A message box in the app's own look. Returns the value of the pressed button."""
+    color, badge, bar = _KINDS[kind]
+    d = _Modal(parent, TITLE)
+    d.result = cancel
+    tk.Label(d, text=" " + TITLE, bg=bar, fg=retro.WHITE, font=retro.F["bold"], anchor="w").pack(fill="x")
+    body = tk.Frame(d, bg=retro.PANEL)
+    body.pack(padx=18, pady=(14, 8))
+    c = tk.Canvas(body, width=44, height=44, bg=retro.PANEL, highlightthickness=0)
+    c.create_oval(3, 3, 41, 41, fill=color, outline=retro.darker(color, 0.7), width=2)
+    c.create_text(22, 22, text=badge, fill=retro.WHITE, font=retro.F["big"])
+    c.pack(side="left", anchor="n", padx=(0, 14))
+    d.msg_lbl = tk.Label(body, text=str(msg), bg=retro.PANEL, fg=retro.BLACK, font=retro.F["button"],
+                         justify="left", wraplength=440, anchor="w")
+    d.msg_lbl.pack(side="left", fill="x")
+    row = tk.Frame(d, bg=retro.PANEL)
+    row.pack(pady=(4, 14))
+
+    def press(value):
+        d.result = value
+        d.destroy()
+    d.buttons = {}
+    for text, value in buttons:
+        b = retro.button(row, text, lambda v=value: press(v), width=9, font="button",
+                         bg="#FFD24D" if value == default else retro.PANEL)
+        b.pack(side="left", padx=6)
+        d.buttons[text] = b
+    d.bind("<Return>", lambda e: press(default))
+    d.bind("<KP_Enter>", lambda e: press(default))
+    return d.run()
+
+
+def info(msg, parent=None):
+    message("info", msg, parent)
+
+
+def warn(msg, parent=None):
+    message("warn", msg, parent)
+
+
+def error(msg, parent=None):
+    message("error", msg, parent)
+
+
+def yesno(msg, parent=None) -> bool:
+    """예 / 아니요. Enter = 예, Esc or closing = 아니요."""
+    return bool(message("ask", msg, parent, buttons=(("예", True), ("아니요", False)),
+                        default=True, cancel=False))
 
 
 def ask_text(parent, prompt, title=TITLE, show=None, initial="", width=24):
@@ -82,7 +143,7 @@ def ask_text(parent, prompt, title=TITLE, show=None, initial="", width=24):
     retro.button(row, "확인", ok, width=8).pack(side="left", padx=6)
     retro.button(row, "취소", d.cancel, width=8).pack(side="left", padx=6)
     e.bind("<Return>", ok)
-    e.focus_set()
+    d.first_focus = e
     return d.run()
 
 
@@ -148,7 +209,7 @@ def choose_set_menu(parent, title, slots, below=None):
     d.bind("<KP_Enter>", ok)
     d.ok = ok                      # tests / screenshots
     # take the keyboard so Enter / Esc work right away (without a click first)
-    d.after(30, lambda: d.winfo_exists() and d.focus_force())
+    d.after(30, lambda: d.winfo_exists() and retro.force_focus(d))
     return d.run(below=below)
 
 
@@ -354,5 +415,5 @@ def choose_set_group(parent, sets, quick_keys=None, below=None, title="[세트] 
     else:
         render_options()
         render_price()
-    d.after(30, lambda: d.winfo_exists() and d.focus_force())
+    d.after(30, lambda: d.winfo_exists() and retro.force_focus(d))
     return d.run(below=below)

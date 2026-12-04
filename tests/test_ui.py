@@ -109,10 +109,8 @@ def test_sell_flow(ui):
     assert sell.cart.is_empty() and not cart_mod.has_draft(app.conn)
     slip = app.conn.execute("SELECT * FROM slips").fetchone()
     assert slip["total"] == 6300 and slip["pay_method"] == "현금"
-    # card payment disables the cash box
-    sell.pay.set("카드")
-    sell.update_totals()
-    assert str(sell.received_entry.cget("state")) == "disabled"
+    # money is typed only in the pay window, never on the sell screen itself
+    assert not hasattr(sell, "received_entry")
 
 
 def test_clear_needs_confirmation(ui):
@@ -220,9 +218,9 @@ def test_report_tab_background_and_export(ui, tmp_path, monkeypatch):
     last = rt.tv.get_children()[-1]
     assert rt.tv.item(last, "values")[3] == "9,500"   # grand total same in unpacked view
     # export runs in the background; the button is disabled only meanwhile
-    from tkinter import filedialog
+    from app.ui import filepick
     out = tmp_path / "보고서.pdf"
-    monkeypatch.setattr(filedialog, "asksaveasfilename", lambda **kw: str(out))
+    monkeypatch.setattr(filepick, "ask_save", lambda *a, **kw: str(out))
     rt.export("pdf")
     assert str(rt.exp_btns["pdf"].cget("state")) == "disabled"
     assert str(rt.exp_btns["xlsx"].cget("state")) == "normal"
@@ -440,3 +438,146 @@ def test_status_text_is_shortened_not_clipped(ui):
     assert app.status_label.cget("text") == "짧은 글"
     app.clear_status()
     assert app.status_label.cget("text") == ""
+
+
+# ---------------------------------------------------------------- own dialogs
+def _find(w, cls, text=None):
+    out = []
+    for ch in w.winfo_children():
+        if isinstance(ch, cls) and (text is None or ch.cget("text") == text):
+            out.append(ch)
+        out.extend(_find(ch, cls, text))
+    return out
+
+
+def _new_toplevels(root, before):
+    return [w for w in root.winfo_children() if isinstance(w, tk.Toplevel) and w not in before]
+
+
+def test_own_message_boxes(data_dir):
+    """info / yesno are the app's own windows (no Windows message box), with keys."""
+
+    from app.ui import dialogs, retro
+    root = new_tk_root()
+    retro.init(root)
+    try:
+        got = {}
+
+        def press_yes_later():
+            d = _new_toplevels(root, [])[0]
+            got["title"] = d.title()
+            got["texts"] = [b.cget("text") for b in _find(d, tk.Button)]
+            got["msg"] = d.msg_lbl.cget("text")
+            d.buttons["예"].invoke()
+        root.after(300, press_yes_later)
+        assert dialogs.yesno("정말 지울까요?", root) is True
+        assert got == {"title": "매출 전표기", "texts": ["예", "아니요"], "msg": "정말 지울까요?"}
+
+        def esc_later():
+            d = _new_toplevels(root, [])[0]
+            d.focus_force()                  # keys go to the focused window (no window manager here)
+            d.update()
+            d.event_generate("<Escape>")
+        root.after(300, esc_later)
+        assert dialogs.yesno("정말 지울까요?", root) is False          # Esc = 아니요
+
+        def no_later():
+            _new_toplevels(root, [])[0].buttons["아니요"].invoke()
+        root.after(300, no_later)
+        assert dialogs.yesno("정말?", root) is False
+
+        def ok_later():
+            d = _new_toplevels(root, [])[0]
+            got["info"] = [b.cget("text") for b in _find(d, tk.Button)]
+            d.buttons["확인"].invoke()
+        root.after(300, ok_later)
+        assert dialogs.info("저장했어요!", root) is None
+        assert got["info"] == ["확인"]
+        # works while the main window is hidden (login time): shown in the middle of the screen
+        root.withdraw()
+
+        def hidden_later():
+            d = _new_toplevels(root, [])[0]
+            got["viewable"] = bool(d.winfo_viewable())
+            d.buttons["확인"].invoke()
+        root.after(400, hidden_later)
+        dialogs.error("저장 파일을 열 수 없어요.", root)
+        assert got["viewable"] is True
+    finally:
+        root.destroy()
+
+
+def test_own_file_picker(data_dir, tmp_path):
+
+    from app.ui import filepick, retro
+    root = new_tk_root()
+    retro.init(root)
+    try:
+        (tmp_path / "하위폴더").mkdir()
+        (tmp_path / "하위폴더" / "속.xlsx").write_bytes(b"x")
+        (tmp_path / "상품.xlsx").write_bytes(b"x" * 3000)
+        (tmp_path / "메모.txt").write_text("x")
+        dirs, files, note = filepick.list_folder(str(tmp_path), (".xlsx",))
+        assert [d[0] for d in dirs] == ["하위폴더"] and [f[0] for f in files] == ["상품.xlsx"]
+        assert filepick.list_folder(str(tmp_path / "없음"), ())[2] == "이 폴더는 열 수 없어요."
+        got = {}
+
+        def pick_later():
+            d = _new_toplevels(root, [])[0]
+            rows = [d.tv.item(i, "values")[0] for i in d.tv.get_children()]
+            got["rows"] = rows
+            d.tv.selection_set("d:하위폴더")
+            d._double()                                      # into the folder
+            got["inner"] = [d.tv.item(i, "values")[0] for i in d.tv.get_children()]
+            d.go_up()
+            d.tv.selection_set("f:상품.xlsx")
+            d.update()
+            got["name"] = d.name.get()
+            d.ok()
+        root.after(300, pick_later)
+        path = filepick.ask_open(root, "상품 엑셀 파일 고르기", (".xlsx",), "엑셀 파일", initialdir=str(tmp_path))
+        assert got["rows"] == ["[폴더] 하위폴더", "상품.xlsx"]       # 메모.txt is not shown
+        assert got["inner"] == ["속.xlsx"] and got["name"] == "상품.xlsx"
+        assert path == str(tmp_path / "상품.xlsx")
+
+        def cancel_later():
+            d = _new_toplevels(root, [])[0]
+            d.focus_force()
+            d.update()
+            d.event_generate("<Escape>")
+        root.after(300, cancel_later)
+        assert filepick.ask_open(root, "고르기", (".xlsx",), initialdir=str(tmp_path)) == ""
+
+        # save: extension added; an existing file asks first (our own yes/no)
+        def save_later():
+            d = _new_toplevels(root, [])[0]
+            d.name.set("보고서")
+            d.ok()
+        root.after(300, save_later)
+        out = filepick.ask_save(root, "저장", "매출.pdf", ".pdf", "PDF 파일", initialdir=str(tmp_path))
+        assert out == str(tmp_path / "보고서.pdf")
+
+        def overwrite_later():
+            d = _new_toplevels(root, [])[0]
+            d.name.set("상품.xlsx")
+            root.after(300, lambda: _new_toplevels(d, [])[0].buttons["아니요"].invoke())  # asked over the picker
+            d.ok()                                           # asked, said no → stays open
+            got["still_open"] = bool(d.winfo_exists())
+            d.cancel()
+        root.after(300, overwrite_later)
+        assert filepick.ask_save(root, "저장", "a.xlsx", ".xlsx", initialdir=str(tmp_path)) == ""
+        assert got["still_open"] is True
+
+        # several photos at once
+        (tmp_path / "a.png").write_bytes(b"x")
+        (tmp_path / "b.jpg").write_bytes(b"x")
+
+        def multi_later():
+            d = _new_toplevels(root, [])[0]
+            d.tv.selection_set(("f:a.png", "f:b.jpg"))
+            d.ok()
+        root.after(300, multi_later)
+        many = filepick.ask_open(root, "사진", (".png", ".jpg"), "사진", initialdir=str(tmp_path), multiple=True)
+        assert many == (str(tmp_path / "a.png"), str(tmp_path / "b.jpg"))
+    finally:
+        root.destroy()

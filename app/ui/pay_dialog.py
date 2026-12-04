@@ -1,4 +1,7 @@
-"""'받은 금액을 입력하세요' window (cash payment step of the sell tab).
+"""'받은 금액을 입력하세요' window: the payment step of the sell tab (Enter).
+
+Every sale goes through it. 현금: type the money (number pad for the touch
+screen); 카드 / 계좌이체: just confirm.
 
 It does not keep any money state of its own: the entry is bound to the sell
 tab's ``received`` variable, so the change box, the customer screen and
@@ -8,9 +11,11 @@ Esc / 취소 goes back to picking products.
 """
 import tkinter as tk
 
+from .. import models
 from . import retro
 
 PAD = (("7", "8", "9"), ("4", "5", "6"), ("1", "2", "3"), ("00", "0", "←"))
+QUICK_CASH = (1000, 5000, 10000, 50000)
 
 
 class PayDialog(tk.Toplevel):
@@ -18,7 +23,7 @@ class PayDialog(tk.Toplevel):
         root = sell.app.root
         super().__init__(root)
         self.sell = sell
-        self.title("받은 금액 입력")
+        self.title("결제")
         self.configure(bg=retro.PANEL)
         self.resizable(False, False)
         self.transient(root)
@@ -35,7 +40,24 @@ class PayDialog(tk.Toplevel):
         self.total_lbl = retro.digital(box, font="change", text=retro.won(sell.cart.total))
         self.total_lbl.pack(side="right", fill="x", expand=True)
 
-        row = tk.Frame(body, bg=retro.PANEL)
+        methods = tk.Frame(body, bg=retro.PANEL)
+        methods.pack(fill="x", pady=(0, 4))
+        retro.label(methods, "결제", font="bold").pack(side="left", padx=(0, 4))
+        for m in models.PAY_METHODS:
+            tk.Radiobutton(methods, text=m, value=m, variable=sell.pay, indicatoron=0, bd=3,
+                           font=retro.F["button"], bg=retro.PANEL, selectcolor="#9FC5FF",
+                           activebackground=retro.darker(retro.PANEL), padx=8, pady=4,
+                           command=self.on_method).pack(side="left", fill="x", expand=True, padx=1)
+
+        # card / transfer: nothing to type
+        self.other_part = tk.Frame(body, bg=retro.PANEL)
+        self.other_lbl = retro.label(self.other_part, "", font="big", fg=retro.NAVY)
+        self.other_lbl.pack(pady=30)
+
+        # cash: money box, change, number pad
+        self.cash_part = tk.Frame(body, bg=retro.PANEL)
+        cash = self.cash_part
+        row = tk.Frame(cash, bg=retro.PANEL)
         row.pack(fill="x", pady=2)
         retro.label(row, "받은 금액", font="button").pack(side="left")
         tk.Label(row, text="00원" if sell.hundreds else "원", bg=retro.PANEL,
@@ -44,29 +66,34 @@ class PayDialog(tk.Toplevel):
                               justify="right", bg="#FFFFC0", relief="sunken", bd=3)
         self.entry.pack(side="right", padx=4)
         hint = "15 → 1,500원 · 비우면 딱 맞게" if sell.hundreds else "비우면 딱 맞게"
-        retro.label(body, hint, font="small", fg=retro.GREY_TEXT).pack(anchor="e")
+        retro.label(cash, hint, font="small", fg=retro.GREY_TEXT).pack(anchor="e")
 
-        chg = tk.Frame(body, bg=retro.BLACK, relief="sunken", bd=3)
+        chg = tk.Frame(cash, bg=retro.BLACK, relief="sunken", bd=3)
         chg.pack(fill="x", pady=6)
         tk.Label(chg, text="거스름돈", bg=retro.BLACK, fg=retro.AMBER, font=retro.F["bold"]).pack(side="left", padx=6)
         self.change_lbl = retro.digital(chg, font="change", text="-")
         self.change_lbl.pack(side="right", fill="x", expand=True)
 
-        pad = tk.Frame(body, bg=retro.PANEL)
+        pad = tk.Frame(cash, bg=retro.PANEL)
         pad.pack(pady=2)
         for r, keys in enumerate(PAD):
             for c, k in enumerate(keys):
                 b = retro.button(pad, k, lambda k=k: self.press(k), font="button", width=5, pady=4,
                                  bg="#FFE0B0" if k == "←" else retro.PANEL)
                 b.grid(row=r, column=c, padx=2, pady=2, sticky="nsew")
-        quick = tk.Frame(body, bg=retro.PANEL)
+        money = tk.Frame(cash, bg=retro.PANEL)
+        money.pack(fill="x", pady=(4, 0))
+        for amt in QUICK_CASH:
+            retro.button(money, f"{amt:,}", lambda a=amt: sell.add_received(a), font="small", padx=1).pack(
+                side="left", fill="x", expand=True, padx=1)
+        quick = tk.Frame(cash, bg=retro.PANEL)
         quick.pack(fill="x", pady=(4, 0))
         retro.button(quick, "딱 맞게", sell.exact_received, bg="#CFF2C2", font="normal").pack(
             side="left", fill="x", expand=True, padx=2)
         retro.button(quick, "지우기", lambda: sell.received.set(""), font="normal").pack(
             side="left", fill="x", expand=True, padx=2)
 
-        btns = tk.Frame(body, bg=retro.PANEL)
+        self.btns = btns = tk.Frame(body, bg=retro.PANEL)
         btns.pack(fill="x", pady=(8, 0))
         retro.button(btns, "판매 완료 (Enter)", self.done, bg="#FFD24D", font="button", pady=6).pack(
             side="left", fill="x", expand=True, padx=2)
@@ -79,15 +106,37 @@ class PayDialog(tk.Toplevel):
         for k in ("F1", "F2", "F3", "F4", "F5", "F8", "F9"):     # no tab switching while paying
             self.bind(f"<{k}>", lambda e: "break")
         self._trace = sell.received.trace_add("write", lambda *_: self.refresh())
-        self.refresh()
+        self.on_method(place=False)
         self._place()
         self.lift()
-        self.entry.focus_force()   # keys (numbers, Enter, Esc) must come here, not the sell screen
-        self.entry.icursor("end")
+        self._focus()
         try:
             self.grab_set()        # the cart can't be changed by a stray tap while paying
         except tk.TclError:
             pass
+
+    def _focus(self):
+        """Keys (numbers, Enter, Esc) must come here, not to the sell screen."""
+        if self.sell.pay.get() == "현금":
+            retro.force_focus(self.entry)
+            self.entry.icursor("end")
+        else:
+            retro.force_focus(self)
+
+    def on_method(self, place=True):
+        """Show the money box only for cash."""
+        cash = self.sell.pay.get() == "현금"
+        self.cash_part.pack_forget()
+        self.other_part.pack_forget()
+        if cash:
+            self.cash_part.pack(fill="x", before=self.btns)
+        else:
+            self.other_lbl.configure(text=f"{self.sell.pay.get()}로 받아요")
+            self.other_part.pack(fill="x", before=self.btns)
+        self.sell.update_totals()
+        self.refresh()
+        if place:
+            self._focus()
 
     def _place(self):
         self.update_idletasks()

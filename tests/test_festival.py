@@ -386,7 +386,6 @@ def test_enter_twice_sells_with_hundreds(fest):
     sell.cart.add(ids["에그마요 세트"], choices=(ids["에그마요"], ids["망고주스"]))
     sell._digit(Ev(root), 4)                              # 4 = 쿨피스
     assert sell.cart.total == 5000 and sell.stage == "pick"
-    assert sell.unit_lbl.cget("text") == "00원"
     sell._enter(Ev(root))                                  # 1st Enter
     assert sell.stage == "pay" and sell.total_title.cget("text") == "받을 금액"
     assert sell.checkout_btn.cget("text").startswith("판매 완료")
@@ -459,7 +458,7 @@ def test_quick_cash_buttons_and_full_amount_mode(fest):
     st.hundreds.set(0)
     st.toggle_hundreds()
     assert m.get_setting(app.conn, "cash_hundreds") == "0"
-    assert sell.unit_lbl.cget("text") == "원" and sell.received.get() == ""
+    assert sell.hundreds is False and sell.received.get() == ""
     sell.received.set("4500")
     assert sell.received_amount() == 4500 and sell.change_lbl.cget("text") == "500원"
     sell.received.set("")
@@ -535,7 +534,7 @@ def test_customer_setup_has_ad_button(fest, monkeypatch, tmp_path):
     src = tmp_path / "광고.png"
     from PIL import Image
     Image.new("RGB", (40, 20), "red").save(src)
-    monkeypatch.setattr("tkinter.filedialog.askopenfilenames", lambda **kw: (str(src),))
+    monkeypatch.setattr("app.ui.filepick.ask_open", lambda *a, **kw: (str(src),))
     win = tk.Toplevel(app.root)
     f = customer.CustomerSetup(win, lambda code, peers: None)
     try:
@@ -778,10 +777,17 @@ def test_pay_window_opens_on_enter(fest):
     assert not d.winfo_exists() and sell.pay_dialog is None and sell.cart.is_empty()
     assert "01번 주문서 번호가 맞는지 확인해주세요!" in calls["info"][-1]
     assert "거스름돈 500원" in calls["info"][-1]
-    # card: no money window, Enter twice sells
+    # card: the same window opens, without the money box; switch method inside it
     sell._digit(Ev(root), 2)
+    sell._enter(Ev(root))
+    d = sell.pay_dialog
+    assert d.cash_part.winfo_manager() == "pack" and d.other_part.winfo_manager() == ""
     sell.pay.set("카드")
-    sell._enter(Ev(root))
-    assert sell.pay_dialog is None and sell.stage == "pay"
-    sell._enter(Ev(root))
-    assert sell.cart.is_empty() and "02번" in calls["info"][-1]
+    d.on_method()
+    assert d.cash_part.winfo_manager() == "" and d.other_lbl.cget("text") == "카드로 받아요"
+    d.update_idletasks()
+    assert d.winfo_reqheight() <= 600                      # fits an 800x600 screen
+    d.done()
+    assert sell.cart.is_empty() and "02번" in calls["info"][-1] and "거스름돈" not in calls["info"][-1]
+    slip = app.conn.execute("SELECT pay_method FROM slips ORDER BY id DESC").fetchone()
+    assert slip["pay_method"] == "카드"

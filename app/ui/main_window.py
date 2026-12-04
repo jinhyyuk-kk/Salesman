@@ -78,6 +78,7 @@ class App:
         self._tick_link()
         root.after(AUTO_BACKUP_MS, self._periodic_backup)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
+        root.bind("<F11>", lambda e: self.toggle_full())
 
     # -------------------------------------------------------------- layout
     def _build(self):
@@ -262,6 +263,12 @@ class App:
                 text = text.rstrip() + "…"
         if self.status_label.cget("text") != text:
             self.status_label.configure(text=text)
+
+    def toggle_full(self):
+        try:
+            self.root.attributes("-fullscreen", not bool(self.root.attributes("-fullscreen")))
+        except tk.TclError:
+            pass
 
     def flash_status(self, msg: str, ms: int = 4000):
         t = self.set_status(msg)

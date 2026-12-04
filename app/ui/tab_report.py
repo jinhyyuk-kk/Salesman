@@ -7,10 +7,9 @@ from __future__ import annotations
 
 import datetime as _dt
 import tkinter as tk
-from tkinter import filedialog
 
 from .. import export_excel, models, report
-from . import dialogs, retro
+from . import dialogs, filepick, retro
 from .main_window import Tab, WEEKDAYS
 from .tab_slips import parse_date
 
@@ -176,10 +175,8 @@ class ReportTab(Tab):
     def export(self, kind):
         names = {"xlsx": "엑셀 파일", "hwpx": "한글 파일", "pdf": "PDF 파일"}
         shop = models.shop_name(self.conn)
-        path = filedialog.asksaveasfilename(
-            parent=self.app.root, title="매출 보고서 저장", defaultextension=f".{kind}",
-            initialfile=export_excel.default_filename(shop, "매출보고서", kind),
-            filetypes=[(names[kind], f"*.{kind}")])
+        path = filepick.ask_save(self.app.root, "매출 보고서 저장",
+                                 export_excel.default_filename(shop, "매출보고서", kind), f".{kind}", names[kind])
         if not path:
             return
         start, end = self.start, self.end

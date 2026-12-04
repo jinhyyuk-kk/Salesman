@@ -9,7 +9,6 @@ from .main_window import Tab
 
 BTN_W = 140   # target button cell width (px)
 BTN_H = 66    # button cell height (px)
-QUICK_CASH = (1000, 5000, 10000, 50000)
 NEXT_TEXT = "받을 금액 보기  (Enter / F12)"
 DONE_TEXT = "판매 완료  (Enter / F12)"
 GROUP = -1    # the one "세트" button that holds every set (settings: group_sets)
@@ -70,30 +69,9 @@ class SellTab(Tab):
         self.change_lbl = retro.digital(chg, font="change", fg=retro.GREEN, text="-")
         self.change_lbl.pack(side="right", fill="x", expand=True)
 
-        quick = tk.Frame(right, bg=retro.PANEL)
-        quick.pack(side="bottom", fill="x", padx=6, pady=2)
-        self.cash_widgets = []
-        for amt in QUICK_CASH:
-            b = retro.button(quick, f"{amt:,}", lambda a=amt: self.add_received(a), font="small", padx=1)
-            b.pack(side="left", fill="x", expand=True, padx=1)
-            self.cash_widgets.append(b)
-        b = retro.button(quick, "딱 맞게", self.exact_received, font="small", bg="#CFF2C2", padx=1)
-        b.pack(side="left", fill="x", expand=True, padx=1)
-        self.cash_widgets.append(b)
-        b = retro.button(quick, "C", lambda: self.received.set(""), font="small", padx=2)
-        b.pack(side="left", padx=1)
-        self.cash_widgets.append(b)
-
-        rec = tk.Frame(right, bg=retro.PANEL)
-        rec.pack(side="bottom", fill="x", padx=6, pady=2)
-        retro.label(rec, "받은 돈", font="bold").pack(side="left")
+        # 받은 돈 is typed only in the '받은 금액을 입력하세요' window (pay_dialog.py)
         self.received = tk.StringVar()
         self.received.trace_add("write", lambda *_: self.update_totals())
-        self.received_entry = retro.entry(rec, width=12, var=self.received, justify="right", font="num_bold")
-        self.received_entry.pack(side="left", fill="x", expand=True, padx=6)
-        self.unit_lbl = retro.label(rec, "00원", font="num_bold")
-        self.unit_lbl.pack(side="left")
-        self.cash_widgets.append(self.received_entry)
 
         pay = tk.Frame(right, bg=retro.PANEL)
         pay.pack(side="bottom", fill="x", padx=6, pady=2)
@@ -405,7 +383,6 @@ class SellTab(Tab):
         if on != self.hundreds:
             self.hundreds = on
             self.received.set("")
-        self.unit_lbl.configure(text="00원" if on else "원")
 
     def received_amount(self):
         """Money received in won, or None if the box is empty / not a number."""
@@ -466,8 +443,6 @@ class SellTab(Tab):
         total = self.cart.total
         self.total_lbl.configure(text=retro.won(total))
         cash = self.pay.get() == "현금"
-        for w in self.cash_widgets:
-            w.configure(state="normal" if cash else "disabled")
         self.refresh_order()
         if not cash or not self.received.get().strip():
             if self._last_done and self._last_done[1] is not None:
@@ -517,14 +492,10 @@ class SellTab(Tab):
         self._pay_total = self.cart.total
         self.total_title.configure(text="받을 금액")
         self.checkout_btn.configure(text=DONE_TEXT)
-        if self.pay.get() == "현금":
-            self.received_entry.configure(bg="#FFFFC0")
-            self.update_totals()
-            from .pay_dialog import PayDialog
-            self.close_pay_dialog()
-            self.pay_dialog = PayDialog(self)
-            return
         self.update_totals()
+        from .pay_dialog import PayDialog       # every payment goes through this window
+        self.close_pay_dialog()
+        self.pay_dialog = PayDialog(self)
 
     def close_pay_dialog(self):
         d, self.pay_dialog = self.pay_dialog, None
@@ -536,10 +507,7 @@ class SellTab(Tab):
         self.stage = "pick"
         self.total_title.configure(text="합계")
         self.checkout_btn.configure(text=NEXT_TEXT)
-        self.received_entry.configure(bg=retro.WHITE)
         self.close_pay_dialog()
-        if self.app.root.focus_get() is self.received_entry:
-            self.frame.focus_set()     # number keys pick products again
         if push:
             self.update_totals()
 
@@ -584,10 +552,9 @@ class SellTab(Tab):
     def _digit(self, event, n):
         if not self._active(event) or isinstance(event.widget, (tk.Entry,)):
             return
-        if self.stage == "pay":       # numbers are money now, not products
+        if self.stage == "pay":       # numbers are money now (normally typed in the pay window)
             if self.pay.get() == "현금":
-                self.received_entry.focus_set()
-                self.received_entry.insert("end", str(n))
+                self.received.set(self.received.get() + str(n))
             return
         shown = getattr(self, "_shown", [])
         if 1 <= n <= len(shown):

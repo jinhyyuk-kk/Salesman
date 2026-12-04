@@ -3,10 +3,9 @@ from __future__ import annotations
 
 import datetime as _dt
 import tkinter as tk
-from tkinter import filedialog
 
 from .. import export_excel, models
-from . import dialogs, retro
+from . import dialogs, filepick, retro
 from .main_window import Tab, WEEKDAYS
 
 PAGE = 200
@@ -157,10 +156,10 @@ class SlipsTab(Tab):
             return
         slip = models.get_slip(self.conn, sid)
         names = {"xlsx": "엑셀 파일", "hwpx": "한글 파일", "pdf": "PDF 파일"}
-        path = filedialog.asksaveasfilename(
-            parent=self.app.root, title="전표 저장", defaultextension=f".{kind}",
-            initialfile=export_excel.default_filename(models.shop_name(self.conn), f"전표{slip['slip_no']}", kind),
-            filetypes=[(names[kind], f"*.{kind}")])
+        path = filepick.ask_save(
+            self.app.root, "전표 저장",
+            export_excel.default_filename(models.shop_name(self.conn), f"전표{slip['slip_no']}", kind),
+            f".{kind}", names[kind])
         if not path:
             return
 

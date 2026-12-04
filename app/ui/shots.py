@@ -15,7 +15,8 @@ from .. import db, demo, models, paths
 ALL_SHOTS = ("01_sell", "02_sell_set", "03_sets", "04_import", "05_report", "07_login", "08_small")
 EXTRA_SHOTS = ("09_products", "10_slips", "11_settings", "12_set_menu", "13_categories")
 FESTIVAL_SHOTS = ("14_festival_sell", "15_set_group", "16_customer", "17_customer_idle",
-                  "18_customer_done", "19_link_settings", "20_customer_setup")
+                  "18_customer_done", "19_link_settings", "20_customer_setup",
+                  "21_message_box", "22_file_picker", "23_schedule", "24_festival_notice")
 
 
 def _settle(root, secs=0.8):
@@ -389,6 +390,56 @@ def run_festival(out_dir: str, wanted) -> list[str]:
         _settle(root, 0.8)
         grab(swin, out("20_customer_setup"))
         done.append("20_customer_setup")
+        swin.destroy()
+
+    # the app's own dialog windows (no Windows message boxes)
+    def shoot_modal(name, opener, closer):
+        """Open a modal window, take its picture together with the main window, close it."""
+        def later():
+            tops = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)
+                    and w is not cwin and w.winfo_viewable()]
+            if tops:
+                _settle(root, 0.6)
+                grab(root, out(name))
+                done.append(name)
+                closer(tops[-1])
+        root.after(700, later)
+        opener()
+
+    if any(n in wanted for n in ("21_message_box", "22_file_picker", "23_schedule")):
+        app.show_tab("sell")
+        _settle(root, 0.3)
+    if "21_message_box" in wanted:
+        from . import dialogs
+        shoot_modal("21_message_box", lambda: dialogs.yesno("정말 지울까요?\n장바구니의 상품이 모두 빠져요.", root),
+                    lambda d: d.buttons["아니요"].invoke())
+    if "22_file_picker" in wanted:
+        from . import filepick
+        pics = os.path.join(data, "보고서 저장")
+        os.makedirs(os.path.join(pics, "지난 행사"), exist_ok=True)
+        for n in ("지혜's 22_매출보고서_20261203.xlsx", "지혜's 22_매출보고서_20261204.xlsx"):
+            with open(os.path.join(pics, n), "wb") as f:
+                f.write(b"x" * 20000)
+        shoot_modal("22_file_picker",
+                    lambda: filepick.ask_save(root, "매출 보고서 저장", "지혜's 22_매출보고서_20261205.xlsx",
+                                              ".xlsx", "엑셀 파일", initialdir=pics),
+                    lambda d: d.cancel())
+    if "23_schedule" in wanted:
+        from .. import autostart
+        from .autostart_ui import ScheduleDialog
+        autostart.save({"on": True, "days": ["2026-12-20", "2026-12-21"], "mode": "cashier"})
+        shoot_modal("23_schedule", lambda: ScheduleDialog(root).run(), lambda d: d.cancel())
+    if "24_festival_notice" in wanted:
+        from .autostart_ui import FestivalNotice
+        swin = tk.Toplevel(root)
+        swin.configure(bg=retro.NAVY)
+        swin.geometry(f"{root.winfo_width()}x{root.winfo_height()}+{root.winfo_x()}+{root.winfo_y()}")
+        note = FestivalNotice(swin, lambda: None, lambda: None)
+        note.left = 7
+        _settle(root, 1.2)
+        grab(swin, out("24_festival_notice"))
+        done.append("24_festival_notice")
+        note.cancel()
         swin.destroy()
 
     screen.close()

@@ -3,10 +3,9 @@ from __future__ import annotations
 
 import os
 import tkinter as tk
-from tkinter import filedialog
 
 from .. import cart as cart_mod, db, models, paths
-from . import dialogs, retro
+from . import dialogs, filepick, retro
 from .main_window import Tab
 
 
@@ -58,6 +57,16 @@ class SettingsTab(Tab):
         retro.label(box, "· 판매하는 동안 장바구니는 누를 때마다 바로 저장돼요.\n"
                          "· 프로그램을 끌 때와 30분마다 자동으로 백업해요. (최근 10개만 남겨요)",
                     font="small", justify="left").pack(anchor="w", padx=8, pady=(0, 8))
+        # festival-day start
+        box = retro.panel(wrap)
+        box.pack(fill="x", pady=4)
+        retro.label(box, "행사 날 자동 켜기", font="title").pack(anchor="w", padx=8, pady=(6, 2))
+        row = tk.Frame(box, bg=retro.PANEL)
+        row.pack(fill="x", padx=8, pady=(2, 8))
+        retro.button(row, "날짜 정하기", self.edit_schedule, bg="#FFE7A0").pack(side="left")
+        self.sched_lbl = retro.label(row, "", font="small", justify="left")
+        self.sched_lbl.pack(side="left", padx=8)
+        self.show_schedule()
         self._snapshot = ""
 
     # ------------------------------------------------- customer screen (link)
@@ -238,10 +247,19 @@ class SettingsTab(Tab):
         self.app.run_job(lambda c: db.make_backup(c, "sales"), button=self.backup_btn,
                          status="백업하는 중…", write=True, name="backup", on_done=done)
 
+    def show_schedule(self):
+        from .. import autostart
+        from .autostart_ui import summary
+        self.sched_lbl.configure(text=summary(autostart.load()))
+
+    def edit_schedule(self):
+        from .autostart_ui import edit_schedule
+        edit_schedule(self.app.root, "cashier")
+        self.show_schedule()
+
     def restore(self):
-        path = filedialog.askopenfilename(parent=self.app.root, title="불러올 백업 고르기",
-                                          initialdir=paths.backup_dir(),
-                                          filetypes=[("백업 파일", "*.db")])
+        path = filepick.ask_open(self.app.root, "불러올 백업 고르기", (".db",), "백업 파일",
+                                 initialdir=paths.backup_dir())
         if not path:
             return
         if not dialogs.yesno("백업을 불러오면 지금 데이터가 백업 때 내용으로 바뀌어요.\n계속할까요?", self.app.root):

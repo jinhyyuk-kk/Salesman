@@ -30,6 +30,13 @@ def resource_path(*parts: str) -> str:
     return os.path.join(resource_dir(), *parts)
 
 
+def app_dir() -> str:
+    """Folder the program is in (next to SalesSlip.exe when frozen)."""
+    if is_frozen():
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return PROJECT_ROOT
+
+
 def set_data_dir(path: str | None) -> None:
     global _data_dir_override
     _data_dir_override = os.path.abspath(path) if path else None
