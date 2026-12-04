@@ -21,6 +21,7 @@ class LoginFrame(tk.Frame):
         title_bar.pack(fill="x")
         tk.Label(title_bar, text="관리자 확인" if not self.first_run else "처음 설정",
                  bg=retro.NAVY, fg=retro.WHITE, font=retro.F["title"], anchor="w", padx=12).pack(fill="x", pady=6)
+        tk.Frame(box, bg=retro.ACCENT, height=4).pack(fill="x")
         inner = tk.Frame(box, bg=retro.PANEL)
         inner.pack(padx=30, pady=16)
         try:

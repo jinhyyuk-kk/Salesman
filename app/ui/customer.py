@@ -30,7 +30,6 @@ AD_EVERY_MS = 6000
 DONE_SECS = 2
 AD_EXT = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp")
 AD_BG = "#202327"
-DONE_BG = "#0B5E37"     # the pay-button green, darker
 
 
 # ------------------------------------------------------------ settings ---
@@ -178,28 +177,31 @@ class CustomerScreen:
 
     # -------------------------------------------------------------- layout
     def _build(self):
+        """Convenience-store customer display: dark bar with an orange stripe, a white
+        receipt list on the left, the amount to pay in big bold digits on the right."""
         w = self.win
         self.frame = tk.Frame(w, bg=retro.BG)
         self.frame.pack(fill="both", expand=True)
         bar = tk.Frame(self.frame, bg=retro.NAVY)
         bar.pack(side="top", fill="x")
         self.shop_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_shop"])
-        self.shop_lbl.pack(side="left", padx=12, pady=4)
+        self.shop_lbl.pack(side="left", padx=16, pady=8)
         if self.touch_lock:     # nothing to tap: the screen is run from the keyboard only
             tk.Label(bar, text="F11 전체 화면 · Ctrl+Q 끝내기", bg=retro.NAVY, fg=retro.CANCELED,
-                     font=retro.F["small"]).pack(side="right", padx=6)
+                     font=retro.F["small"]).pack(side="right", padx=8)
         else:
             for text, fn in (("끝내기", self.quit), ("전체 화면 F11", self.toggle_full)):
                 tk.Button(bar, text=text, command=fn, bg=retro.BAR_LINE, fg=retro.WHITE,
                           activebackground=retro.darker(retro.BAR_LINE, 0.8), activeforeground=retro.WHITE,
                           relief="flat", bd=0, font=retro.F["bold"], padx=12, pady=6,
-                          cursor="hand2").pack(side="right", padx=3, pady=4)
+                          cursor="hand2").pack(side="right", padx=3, pady=6)
         self.status_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"])
         self.status_lbl.pack(side="right", padx=10)
+        tk.Frame(self.frame, bg=retro.ACCENT, height=5).pack(side="top", fill="x")   # orange stripe
 
         # ads along the bottom
-        self.ad_box = tk.Frame(self.frame, bg=AD_BG, height=220, relief="flat", bd=3)
-        self.ad_box.pack(side="bottom", fill="x", padx=6, pady=(2, 6))
+        self.ad_box = tk.Frame(self.frame, bg=AD_BG, height=220, relief="flat", bd=0)
+        self.ad_box.pack(side="bottom", fill="x", padx=8, pady=(4, 8))
         self.ad_box.pack_propagate(False)
         self.ad_lbl = tk.Label(self.ad_box, bg=AD_BG, fg=retro.WHITE, font=retro.F["c_big"],
                                justify="center", wraplength=900)
@@ -208,67 +210,84 @@ class CustomerScreen:
 
         # middle: one of three pages
         mid = tk.Frame(self.frame, bg=retro.BG)
-        mid.pack(side="top", fill="both", expand=True, padx=6, pady=4)
+        mid.pack(side="top", fill="both", expand=True, padx=8, pady=(8, 4))
         mid.rowconfigure(0, weight=1)
         mid.columnconfigure(0, weight=1)
         self.pages = {}
 
-        # cart page
+        # ---- cart page
         cart = tk.Frame(mid, bg=retro.BG)
         cart.grid(row=0, column=0, sticky="nsew")
-        right = retro.panel(cart, width=400)
-        right.pack(side="right", fill="y", padx=(4, 0))
+        right = retro.panel(cart, width=420)
+        right.pack(side="right", fill="y", padx=(8, 0))
         right.pack_propagate(False)
-        tb = tk.Frame(right, bg=retro.DIGITAL_BG, relief="flat", bd=4)
-        tb.pack(fill="x", padx=6, pady=(6, 4))
+        tb = tk.Frame(right, bg=retro.DIGITAL_BG)
+        tb.pack(fill="x")
         self.total_title = tk.Label(tb, text="합계", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["c_mid"])
-        self.total_title.pack(anchor="w", padx=8)
+        self.total_title.pack(anchor="w", padx=14, pady=(10, 0))
         self.total_lbl = tk.Label(tb, text="0원", bg=retro.DIGITAL_BG, fg=retro.GREEN, font=retro.F["c_huge"],
-                                  anchor="e", padx=8)
+                                  anchor="e", padx=14)
         self.total_lbl.pack(fill="x")
+        self.count_lbl = tk.Label(tb, text="", bg=retro.DIGITAL_BG, fg=retro.GREY_TEXT, font=retro.F["c_part"],
+                                  anchor="e", padx=14)
+        self.count_lbl.pack(fill="x", pady=(0, 8))
         self.money = {}
-        for key, text in (("pay", "결제"), ("received", "받은 금액"), ("change", "거스름돈")):
-            row = tk.Frame(right, bg=retro.DIGITAL_BG, relief="flat", bd=3)
-            row.pack(fill="x", padx=6, pady=3)
-            tk.Label(row, text=text, bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["c_part"]).pack(side="left", padx=6)
-            lbl = tk.Label(row, text="-", bg=retro.DIGITAL_BG, fg=retro.GREEN, font=retro.F["c_num"], anchor="e", padx=6)
+        for key, text in (("pay", "결제 방법"), ("received", "받은 금액"), ("change", "거스름돈")):
+            tk.Frame(right, bg=retro.BORDER, height=1).pack(fill="x")
+            row = tk.Frame(right, bg=retro.PANEL)
+            row.pack(fill="x", padx=14, pady=8)
+            tk.Label(row, text=text, bg=retro.PANEL, fg=retro.GREY_TEXT, font=retro.F["c_label"]).pack(side="left")
+            big = key == "change"
+            lbl = tk.Label(row, text="-", bg=retro.PANEL, fg=retro.GREEN if big else retro.BLACK,
+                           font=retro.F["c_row" if big else "c_label"], anchor="e")
             lbl.pack(side="right", fill="x", expand=True)
             self.money[key] = lbl
+        tk.Frame(right, bg=retro.BORDER, height=1).pack(fill="x")
         self.more_lbl = retro.label(right, "", font="c_part", fg=retro.GREY_TEXT)
         self.more_lbl.pack(side="bottom", pady=6)
+
         left = retro.panel(cart, relief="flat", bg=retro.WHITE)
         left.pack(side="left", fill="both", expand=True)
-        head = tk.Frame(left, bg=retro.PANEL)
+        head = tk.Frame(left, bg=retro.BAR_LINE)
         head.pack(fill="x")
-        tk.Label(head, text="금액", bg=retro.PANEL, font=retro.F["c_part"], anchor="e", width=12).pack(side="right", padx=8)
-        tk.Label(head, text="수량", bg=retro.PANEL, font=retro.F["c_part"], anchor="e", width=5).pack(side="right")
-        tk.Label(head, text="상품", bg=retro.PANEL, font=retro.F["c_part"], anchor="w").pack(side="left", padx=8)
+        for text, kw, pk in (("금액", dict(anchor="e", width=10), dict(side="right", padx=12)),
+                             ("수량", dict(anchor="e", width=4), dict(side="right")),
+                             ("상품", dict(anchor="w"), dict(side="left", padx=12))):
+            tk.Label(head, text=text, bg=retro.BAR_LINE, fg=retro.WHITE, font=retro.F["c_label"], **kw).pack(
+                pady=6, **pk)
         self.rows = tk.Frame(left, bg=retro.WHITE)
         self.rows.pack(fill="both", expand=True)
         self.pages["cart"] = cart
 
-        # idle page: welcome + menu board
-        idle = retro.panel(mid, relief="flat", bg=retro.WARM_BG)
+        # ---- idle page: welcome + menu board (cards)
+        idle = retro.panel(mid, relief="flat", bg=retro.WHITE)
         idle.grid(row=0, column=0, sticky="nsew")
-        self.welcome = tk.Label(idle, text="어서 오세요!", bg=retro.WARM_BG, fg=retro.NAVY, font=retro.F["c_big"])
-        self.welcome.pack(pady=(12, 4))
-        self.menu_box = tk.Frame(idle, bg=retro.WARM_BG)
-        self.menu_box.pack(fill="both", expand=True, padx=20, pady=6)
+        self.welcome = tk.Label(idle, text="어서 오세요!", bg=retro.WHITE, fg=retro.BLACK, font=retro.F["c_big"])
+        self.welcome.pack(pady=(14, 2))
+        tk.Label(idle, text="오늘의 메뉴", bg=retro.WHITE, fg=retro.AMBER, font=retro.F["c_label"]).pack()
+        self.menu_box = tk.Frame(idle, bg=retro.WHITE)
+        self.menu_box.pack(fill="both", expand=True, padx=20, pady=(6, 10))
         self.pages["idle"] = idle
 
-        # sold: order number to check against the paper slip, then money
-        done = tk.Frame(mid, bg=DONE_BG, relief="flat", bd=3)
+        # ---- sold: order number to check against the paper slip, then money
+        done = retro.panel(mid, relief="flat", bg=retro.WHITE)
         done.grid(row=0, column=0, sticky="nsew")
-        self.done_order = tk.Label(done, text="", bg=DONE_BG, fg=retro.AMBER, font=retro.F["c_huge"])
-        self.done_order.pack(pady=(14, 0))
-        tk.Label(done, text="주문서 번호가 맞는지 확인해주세요!", bg=DONE_BG, fg=retro.WHITE,
-                 font=retro.F["c_big"]).pack(pady=(0, 10))
-        self.done_money = tk.Label(done, text="", bg=DONE_BG, fg="#D5E4D9", font=retro.F["c_mid"])
+        tk.Label(done, text="결제가 끝났어요. 감사합니다! 맛있게 드세요 :)", bg=retro.PRIMARY, fg=retro.WHITE,
+                 font=retro.F["c_mid"], pady=10).pack(fill="x")
+        tk.Label(done, text="주문 번호", bg=retro.WHITE, fg=retro.GREY_TEXT, font=retro.F["c_label"]).pack(
+            pady=(14, 0))
+        obox = tk.Frame(done, bg=retro.DIGITAL_BG, highlightthickness=3, highlightbackground=retro.ACCENT,
+                        highlightcolor=retro.ACCENT)
+        obox.pack()
+        self.done_order = tk.Label(obox, text="", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["c_huge"],
+                                   padx=30)
+        self.done_order.pack()
+        tk.Label(done, text="주문서 번호가 맞는지 확인해주세요!", bg=retro.WHITE, fg=retro.BLACK,
+                 font=retro.F["c_big"]).pack(pady=(8, 6))
+        self.done_money = tk.Label(done, text="", bg=retro.WHITE, fg=retro.GREY_TEXT, font=retro.F["c_mid"])
         self.done_money.pack()
-        self.done_change = tk.Label(done, text="", bg=DONE_BG, fg=retro.GREEN_ON_DARK, font=retro.F["c_big"])
+        self.done_change = tk.Label(done, text="", bg=retro.WHITE, fg=retro.GREEN, font=retro.F["c_big"])
         self.done_change.pack(pady=4)
-        tk.Label(done, text="감사합니다! 맛있게 드세요 :)", bg=DONE_BG, fg="#D5E4D9",
-                 font=retro.F["c_part"]).pack(side="bottom", pady=8)
         self.pages["done"] = done
 
         w.bind("<F11>", lambda e: self.toggle_full())
@@ -377,31 +396,36 @@ class CustomerScreen:
         for w in self.rows.winfo_children():
             w.destroy()
         lines = state.get("lines") or []
-        for i, ln in enumerate(lines):
+        count = 0
+        for ln in lines:
             try:
                 name, qty, amount, parts = ln[0], int(ln[1]), int(ln[2]), ln[3] if len(ln) > 3 else []
             except (TypeError, ValueError, IndexError):
                 continue
-            bg = retro.WHITE if i % 2 == 0 else retro.STRIPE
+            count += qty
+            bg = retro.WHITE
             row = tk.Frame(self.rows, bg=bg)
             row.pack(fill="x")
-            tk.Label(row, text=f"{amount:,}원", bg=bg, font=retro.F["c_num"], anchor="e", width=10).pack(side="right", padx=8)
-            tk.Label(row, text=f"×{qty}", bg=bg, font=retro.F["c_num"], anchor="e", width=4).pack(side="right")
-            tk.Label(row, text=str(name), bg=bg, font=retro.F["c_row"], anchor="w").pack(side="left", padx=8, pady=3)
+            tk.Label(row, text=f"{amount:,}원", bg=bg, font=retro.F["c_num"], anchor="e", width=10).pack(side="right", padx=12)
+            tk.Label(row, text=f"×{qty}", bg=bg, fg=retro.GREY_TEXT, font=retro.F["c_num"], anchor="e",
+                     width=4).pack(side="right")
+            tk.Label(row, text=str(name), bg=bg, font=retro.F["c_row"], anchor="w").pack(side="left", padx=12, pady=6)
             if parts:
                 tk.Label(self.rows, text="    └ " + " + ".join(map(str, parts)), bg=bg, fg=retro.GREY_TEXT,
-                         font=retro.F["c_part"], anchor="w").pack(fill="x")
+                         font=retro.F["c_part"], anchor="w").pack(fill="x", pady=(0, 4))
+            tk.Frame(self.rows, bg=retro.BORDER, height=1).pack(fill="x", padx=8)
+        self.count_lbl.configure(text=f"상품 {count}개" if count else "")
         try:
             cut = int(state.get("discount") or 0)
         except (TypeError, ValueError):
             cut = 0
         if cut:
             row = tk.Frame(self.rows, bg=retro.WARN_BG)
-            row.pack(fill="x", pady=(4, 0))
+            row.pack(fill="x", padx=8, pady=(6, 0))
             tk.Label(row, text=f"−{cut:,}원", bg=retro.WARN_BG, fg=retro.ERROR_FG, font=retro.F["c_num"],
-                     anchor="e", width=10).pack(side="right", padx=8)
+                     anchor="e", width=10).pack(side="right", padx=4)
             tk.Label(row, text=str(state.get("discount_text") or "할인"), bg=retro.WARN_BG, fg=retro.ERROR_FG,
-                     font=retro.F["c_row"], anchor="w").pack(side="left", padx=8, pady=3)
+                     font=retro.F["c_row"], anchor="w").pack(side="left", padx=4, pady=6)
         total = int(state.get("total") or 0)
         self.total_lbl.configure(text=f"{total:,}원")
         self.total_title.configure(text="받을 금액" if state.get("stage") == "pay" else "합계")
@@ -413,25 +437,32 @@ class CustomerScreen:
         self.more_lbl.configure(text=f"(위에 {more}줄 더 있어요)" if more else "")
 
     def _render_menu(self, menu):
+        """Menu board as cards: a coloured top line, the name, the price."""
         for w in self.menu_box.winfo_children():
             w.destroy()
         singles = [m for m in menu if not (len(m) > 2 and m[2])]
         sets = [m for m in menu if len(m) > 2 and m[2]]
-        col = 0
-        for title, items in (("단품", singles), ("세트 (음료 하나 고르기)", sets)):
+        cols = 5 if len(menu) > 8 else 4
+        r = 0
+        for title, items, color in (("단품", singles, retro.CATEGORY_COLORS["음료"]),
+                                    ("세트 (음료 하나 고르기)", sets, retro.CATEGORY_COLORS["세트"])):
             if not items:
                 continue
-            box = tk.Frame(self.menu_box, bg=retro.WARM_BG)
-            box.grid(row=0, column=col, sticky="nw", padx=24)
-            col += 1
-            tk.Label(box, text=title, bg=retro.WARM_BG, fg=retro.DANGER, font=retro.F["c_mid"]).pack(anchor="w", pady=(0, 6))
-            for m in items[:10]:
-                r = tk.Frame(box, bg=retro.WARM_BG)
-                r.pack(fill="x", pady=2)
-                tk.Label(r, text=str(m[0]), bg=retro.WARM_BG, font=retro.F["c_row"], anchor="w", width=12).pack(side="left")
-                tk.Label(r, text=f"{int(m[1]):,}원", bg=retro.WARM_BG, font=retro.F["c_num"], anchor="e").pack(side="left", padx=8)
-        for c in range(col):
-            self.menu_box.columnconfigure(c, weight=1)
+            tk.Label(self.menu_box, text=title, bg=retro.WHITE, fg=color, font=retro.F["c_label"]).grid(
+                row=r, column=0, columnspan=cols, sticky="w", pady=(6, 2))
+            r += 1
+            for i, m in enumerate(items[:10]):
+                card = tk.Frame(self.menu_box, bg=retro.WHITE, highlightthickness=1,
+                                highlightbackground=retro.BORDER, highlightcolor=retro.BORDER)
+                card.grid(row=r + i // cols, column=i % cols, sticky="nsew", padx=4, pady=4)
+                tk.Frame(card, bg=color, height=5).pack(fill="x")
+                tk.Label(card, text=str(m[0]), bg=retro.WHITE, fg=retro.BLACK, font=retro.F["c_label"]).pack(
+                    pady=(6, 0))
+                tk.Label(card, text=f"{int(m[1]):,}원", bg=retro.WHITE, fg=retro.AMBER,
+                         font=retro.F["c_label"]).pack(pady=(0, 6))
+            r += (min(len(items), 10) + cols - 1) // cols
+        for c in range(cols):
+            self.menu_box.columnconfigure(c, weight=1, uniform="card")
 
     # ----------------------------------------------------------------- ads
     def reload_ads(self):
@@ -451,8 +482,8 @@ class CustomerScreen:
         else:
             text = str(self.state.get("shop") or "맛있게 드세요!")
         self._ad_img = None
-        self.ad_lbl.configure(image="", text=text, bg=retro.DANGER, fg=retro.WHITE)
-        self.ad_box.configure(bg=retro.DANGER)
+        self.ad_lbl.configure(image="", text=text, bg=retro.ACCENT, fg=retro.WHITE)
+        self.ad_box.configure(bg=retro.ACCENT)
 
     def _on_ad_resize(self, event):
         size = (max(50, event.width - 10), max(50, event.height - 10))
@@ -566,8 +597,9 @@ class CustomerSetup(tk.Frame):
         cfg = load_settings()
         box = retro.panel(self, bd=3)
         box.place(relx=0.5, rely=0.45, anchor="center")
-        tk.Label(box, text=" 손님 화면 준비", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["bold"],
-                 anchor="w").pack(fill="x")
+        tk.Label(box, text="손님 화면 준비", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["title"],
+                 anchor="w", padx=12, pady=8).pack(fill="x")
+        tk.Frame(box, bg=retro.ACCENT, height=4).pack(fill="x")
         inner = tk.Frame(box, bg=retro.PANEL)
         inner.pack(padx=30, pady=16)
         retro.label(inner, "손님 화면", font="big").pack()
@@ -587,24 +619,26 @@ class CustomerSetup(tk.Frame):
         self.msg.pack(pady=2)
         row = tk.Frame(inner, bg=retro.PANEL)
         row.pack(pady=(4, 0))
-        retro.button(row, "손님 화면 시작", self.submit, bg=retro.PRIMARY, font="button", padx=16).pack(side="left", padx=4)
+        retro.button(row, "손님 화면 시작", self.submit, bg=retro.PRIMARY, font="button", padx=24, pady=12).pack(
+            side="left", padx=4)
         if on_back:
-            retro.button(row, "뒤로", lambda: (self.destroy(), on_back())).pack(side="left", padx=4)
+            retro.button(row, "뒤로", lambda: (self.destroy(), on_back()), font="button", pady=12).pack(
+                side="left", padx=4)
         ads = tk.Frame(inner, bg=retro.PANEL)
         ads.pack(pady=(10, 0))
-        retro.button(ads, "광고 사진 넣기", self.pick_ads, font="normal").pack(side="left", padx=4)
-        retro.button(ads, "행사 날 자동 켜기", self.edit_schedule, font="normal", bg=retro.SOFT_PRIMARY).pack(
+        retro.button(ads, "광고 사진 넣기", self.pick_ads, font="bold").pack(side="left", padx=4)
+        retro.button(ads, "행사 날 자동 켜기", self.edit_schedule, font="bold", bg=retro.SOFT_PRIMARY).pack(
             side="left", padx=4)
         self.ads_lbl = retro.label(ads, "", font="small")
         self.ads_lbl.pack(side="left", padx=4)
         self.builtin = tk.IntVar(value=1 if cfg.get("builtin_ads", True) else 0)
         tk.Checkbutton(inner, text="눈꽃 편지 트리 광고도 보여 주기", variable=self.builtin,
                        command=self._save_builtin, bg=retro.PANEL, activebackground=retro.PANEL,
-                       font=retro.F["normal"]).pack(pady=(4, 0))
+                       font=retro.F["bold"], padx=6, pady=6).pack(pady=(6, 0))
         self.touch = tk.IntVar(value=1 if cfg.get("touch_lock", True) else 0)
         tk.Checkbutton(inner, text="손님 화면 터치 막기 (키보드만: F11 전체 화면, Ctrl+Q 끝내기)",
                        variable=self.touch, command=self._save_touch, bg=retro.PANEL,
-                       activebackground=retro.PANEL, font=retro.F["normal"]).pack(pady=(2, 0))
+                       activebackground=retro.PANEL, font=retro.F["bold"], padx=6, pady=6).pack(pady=(0, 0))
         self._count_ads()
         retro.label(inner, "'방화벽' 창이 뜨면 [허용]을 눌러 주세요.", font="small",
                     fg=retro.GREY_TEXT).pack(pady=(8, 0))
