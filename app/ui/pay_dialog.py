@@ -22,6 +22,7 @@ class PayDialog(tk.Toplevel):
     def __init__(self, sell):
         root = sell.app.root
         super().__init__(root)
+        self.withdraw()            # shown only once it has its place (Windows: else it opens at 0,0)
         self.sell = sell
         self.title("결제")
         self.configure(bg=retro.PANEL)
@@ -161,6 +162,7 @@ class PayDialog(tk.Toplevel):
         x = min(max(0, x), max(0, sw - w - 4))
         y = min(max(0, y), max(0, sh - h - 40))
         self.geometry(f"+{x}+{y}")
+        self.deiconify()
 
     # ----------------------------------------------------------------- input
     def press(self, key):

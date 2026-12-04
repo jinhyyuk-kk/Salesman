@@ -960,4 +960,11 @@ def test_pay_window_fits_a_768_pixel_high_screen(fest):
     d.update_idletasks()
     assert d.winfo_reqheight() <= 728 - 40, d.winfo_reqheight()
     assert d.winfo_reqwidth() <= 1024
+    # opened in the middle of the main window, not in a corner of the screen
+    for _ in range(5):
+        root.update()
+    mid_d = d.winfo_rootx() + d.winfo_width() // 2
+    mid_r = root.winfo_rootx() + root.winfo_width() // 2
+    if d.winfo_width() < root.winfo_width():
+        assert abs(mid_d - mid_r) <= 40, (d.winfo_rootx(), d.winfo_width(), root.winfo_rootx(), root.winfo_width())
     sell.back_to_pick()
