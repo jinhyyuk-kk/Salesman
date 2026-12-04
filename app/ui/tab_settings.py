@@ -69,14 +69,16 @@ class SettingsTab(Tab):
         # the user's own character pictures (instead of 전표콩) — right column, it has room
         box = retro.panel(side)
         box.pack(fill="x", pady=4)
-        retro.label(box, "캐릭터 그림", font="title").pack(anchor="w", padx=8, pady=(6, 2))
+        head = tk.Frame(box, bg=retro.PANEL)
+        head.pack(fill="x", padx=8, pady=(6, 2))
+        retro.label(head, "캐릭터 그림", font="title").pack(side="left")
+        self.char_lbl = retro.label(head, "", font="small", fg=retro.GREY_TEXT)
+        self.char_lbl.pack(side="left", padx=8)
         row = tk.Frame(box, bg=retro.PANEL)
-        row.pack(fill="x", padx=8, pady=2)
+        row.pack(fill="x", padx=8, pady=(2, 8))
         retro.button(row, "그림 넣기", self.pick_character, bg=retro.SELECT).pack(side="left")
         retro.button(row, "폴더 열기", lambda: character_ui.open_folder(self.app.root)).pack(side="left", padx=4)
         retro.button(row, "전표콩으로", self.reset_character).pack(side="left")
-        self.char_lbl = retro.label(box, "", font="small", justify="left", fg=retro.GREY_TEXT)
-        self.char_lbl.pack(anchor="w", padx=8, pady=(2, 8))
         self.show_character()
         self._snapshot = ""
 

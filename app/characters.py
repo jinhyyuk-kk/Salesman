@@ -16,7 +16,7 @@ from . import paths
 
 EXTS = (".png", ".gif", ".jpg", ".jpeg", ".bmp", ".webp")
 SLOTS = {"hello": ("인사", "hello"), "cheer": ("축하", "cheer")}
-SLOT_TEXT = {"hello": "인사 그림", "cheer": "축하 그림"}
+SLOT_TEXT = {"hello": "인사", "cheer": "축하"}
 # built-in picture -> place
 BUILTIN_SLOT = {"mascot.png": "hello", "mascot_small.png": "hello", "mascot_cheer.png": "cheer"}
 
@@ -80,5 +80,5 @@ def summary() -> str:
     parts = []
     for slot in SLOTS:
         p = find(slot)
-        parts.append(f"{SLOT_TEXT[slot]}: {os.path.basename(p) if p else '전표콩 (기본)'}")
+        parts.append(f"{SLOT_TEXT[slot]}: {os.path.basename(p) if p else '전표콩'}")
     return " · ".join(parts)
