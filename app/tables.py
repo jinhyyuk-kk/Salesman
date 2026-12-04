@@ -164,3 +164,34 @@ def wire(conn, pics: dict | None = None, names: dict | None = None) -> list[list
              pics.get(t["no"], ""), items_of(conn, t["slip_no"]) if t["slip_no"] else [],
              names.get(t["no"], "")]
             for t in states(conn)]
+
+
+def congestion(conn, now=None) -> dict:
+    """How busy the shop is right now, for the cashier's second screen.
+    {"busy", "free", "count", "recent" (orders in the last 10 min), "oldest" (minutes
+    the longest table has been taken, or 0), "oldest_no", "level", "advice"}."""
+    now = now or _dt.datetime.now()
+    st = states(conn)
+    busy = [t for t in st if t["busy"]]
+    since = (now - _dt.timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+    recent = conn.execute("SELECT COUNT(*) FROM slips WHERE created_at >= ? AND created_at <= ? AND canceled = 0",
+                          (since, now.strftime("%Y-%m-%d %H:%M:%S"))).fetchone()[0]
+    oldest, oldest_no = 0, 0
+    for t in busy:
+        try:
+            mins = int((now - _dt.datetime.strptime(t["since"], "%Y-%m-%d %H:%M:%S")).total_seconds() // 60)
+        except (ValueError, TypeError):
+            continue
+        if mins > oldest:
+            oldest, oldest_no = mins, t["no"]
+    free = len(st) - len(busy)
+    if free == 0:
+        level, advice = "꽉 참", "빈 테이블이 없어요. 포장을 권하거나, 오래 앉은 테이블을 확인해 주세요."
+    elif free <= 2 or recent >= 8:
+        level, advice = "혼잡", "곧 꽉 차요. 다 먹은 테이블은 바로 비워 주세요."
+    elif len(busy) >= len(st) // 2 or recent >= 4:
+        level, advice = "보통", "손님이 꾸준히 와요."
+    else:
+        level, advice = "여유", "자리가 넉넉해요."
+    return {"busy": len(busy), "free": free, "count": len(st), "recent": recent, "oldest": oldest,
+            "oldest_no": oldest_no, "level": level, "advice": advice}

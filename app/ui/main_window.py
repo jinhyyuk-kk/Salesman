@@ -70,6 +70,7 @@ class App:
         self.link = None            # customer screen on another laptop (app/link.py)
         self.link_error = ""
         self.tables_dialog = None   # [F7 테이블] window while it is open
+        self.second_screen = None   # 계산원 투모니터: tables on the 2nd monitor
         self.devices_listening = False   # [연결된 기기 관리] is open: listen even with no saved device
         self._board_at = 0.0
 
@@ -86,6 +87,17 @@ class App:
         root.after(AUTO_BACKUP_MS, self._periodic_backup)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.bind("<F11>", lambda e: self.toggle_full())
+        root.after(1500, self._auto_second_screen)
+
+    def _auto_second_screen(self):
+        """A second monitor is connected and table mode is on: show the tables there."""
+        from .. import tables
+        try:
+            if (self.remote is None and not self.closing and self.second_screen is None
+                    and tables.is_on(self.conn) and len(retro.monitors(self.root)) > 1):
+                self.toggle_second_screen()
+        except Exception:
+            log.exception("second screen not opened")
 
     # -------------------------------------------------------------- layout
     def _build(self):
@@ -305,9 +317,27 @@ class App:
             rows, pics = [], {}
         self.link.update_tables(rows, tables.recent_orders(self.conn), pics)
 
+    def toggle_second_screen(self):
+        """Open / close the table status window on the second monitor."""
+        from .. import tables
+        if self.second_screen is not None:
+            self.second_screen.close()
+            return False
+        if not tables.is_on(self.conn):
+            dialogs.info("두 번째 화면은 테이블 현황을 보여 줘요.\n먼저 [테이블 번호 쓰기]를 켜 주세요.", self.root)
+            return False
+        from .second_screen import SecondScreen
+        self.second_screen = SecondScreen(self)
+        return True
+
     def tables_changed(self):
         """A table became free / busy (sale, tap here, or tap on the manager laptop)."""
         self.push_tables()
+        if self.second_screen is not None:
+            try:
+                self.second_screen.refresh()
+            except tk.TclError:
+                self.second_screen = None
         if self.tables_dialog is not None:
             try:
                 self.tables_dialog.refresh()

@@ -109,6 +109,8 @@ class SettingsTab(Tab):
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=(0, 6))
         retro.button(row, "연결된 기기 관리", self.open_devices, bg=retro.INFO_BG, font="small").pack(side="left")
+        retro.button(row, "두 번째 화면", self.app.toggle_second_screen, bg=retro.OK_BG, font="small").pack(
+            side="left", padx=4)
         self.power_lbl = retro.label(row, "", font="small", fg=retro.GREY_TEXT)
         self.power_lbl.pack(side="left", padx=8)
         self.update_kiosk_info()

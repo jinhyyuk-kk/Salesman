@@ -628,3 +628,44 @@ def test_picker_names_and_limit_in_the_window(tapp, tmp_path, monkeypatch):
         assert d.board.tiles[4]["name"].winfo_manager() == ""
     finally:
         d.destroy()
+
+
+def test_congestion_levels(conn, shop):
+    import datetime as _dt
+    tables.set_on(conn, True)
+    c = tables.congestion(conn)
+    assert c["level"] == "여유" and c["free"] == 8 and c["oldest"] == 0
+    now = _dt.datetime.now()
+    for no in range(1, 9):
+        tables.take(conn, no, f"x-{no}", now - _dt.timedelta(minutes=no * 5))
+    c = tables.congestion(conn, now)
+    assert c["level"] == "꽉 참" and c["free"] == 0
+    assert c["oldest_no"] == 8 and 39 <= c["oldest"] <= 40
+
+
+def test_second_screen_shows_tables(conn, shop):
+    from conftest import new_tk_root
+    root = new_tk_root()
+    from app.ui import retro
+    from app.ui.main_window import App
+    try:
+        retro.init(root)
+        tables.set_on(conn, True)
+        app = App(root, conn)
+        assert app.toggle_second_screen() is True
+        scr = app.second_screen
+        pump(root)
+        assert scr.level.cget("text") == "여유"
+        _sell(conn, shop)
+        app.tables_changed()
+        pump(root)
+        assert "사용 중 1 / 8" in scr.counts.cget("text")
+        assert scr.board.data[1]["busy"]
+        app.toggle_second_screen()
+        assert app.second_screen is None
+        app.on_close()
+    finally:
+        try:
+            root.destroy()
+        except Exception:
+            pass

@@ -656,3 +656,39 @@ def keep_on_screen(win) -> None:
                 pass
     win.bind("<Configure>", on_configure, add="+")
     win.after(50, check)
+
+
+def monitors(win) -> list[tuple[int, int, int, int]]:
+    """(left, top, right, bottom) of every monitor; the main one first.
+    Windows: EnumDisplayMonitors + GetMonitorInfoW (MONITORINFOF_PRIMARY = 1).
+    Elsewhere: one screen. Never raises."""
+    sw, sh = win.winfo_screenwidth(), win.winfo_screenheight()
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class _MonitorInfo(ctypes.Structure):
+                _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT),
+                            ("rcWork", wintypes.RECT), ("dwFlags", wintypes.DWORD)]
+            user32 = ctypes.windll.user32
+            user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MonitorInfo)]
+            found = []
+            Proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC,
+                                      ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+            def each(hmon, hdc, rect, data):
+                info = _MonitorInfo()
+                info.cbSize = ctypes.sizeof(_MonitorInfo)
+                if user32.GetMonitorInfoW(hmon, ctypes.byref(info)):
+                    r = info.rcMonitor
+                    found.append((bool(info.dwFlags & 1), (r.left, r.top, r.right, r.bottom)))
+                return True
+            cb = Proc(each)
+            user32.EnumDisplayMonitors(None, None, cb, 0)
+            if found:
+                found.sort(key=lambda m: not m[0])
+                return [r for _, r in found]
+        except Exception:
+            pass
+    return [(0, 0, sw, sh)]
