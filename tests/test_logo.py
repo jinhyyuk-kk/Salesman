@@ -45,3 +45,21 @@ def test_make_logo_reproducible(tmp_path):
     spec.loader.exec_module(mod)
     mod.main(str(tmp_path))
     assert {"logo.png", "logo_small.png", "icon.ico"} <= set(os.listdir(tmp_path))
+
+
+def test_mascot_files():
+    """전표콩 (the app's own mascot): drawn by tools/make_mascot.py, read by Tk as PNG."""
+    from PIL import Image
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for name, size in (("mascot.png", 256), ("mascot_cheer.png", 256), ("mascot_small.png", 96)):
+        im = Image.open(os.path.join(root, "assets", name))
+        assert im.mode == "RGBA" and im.size == (size, size)
+        assert im.getpixel((0, 0))[3] == 0          # see-through background
+
+
+def test_cute_font_is_bundled_with_its_licence():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    font = os.path.join(root, "assets", "fonts", "Jua-Regular.ttf")
+    lic = os.path.join(root, "assets", "fonts", "OFL_Jua.txt")
+    assert os.path.getsize(font) > 100_000
+    assert "SIL Open Font License" in open(lic, encoding="utf-8").read()

@@ -262,9 +262,14 @@ class CustomerScreen:
         # ---- idle page: welcome + menu board (cards)
         idle = retro.panel(mid, relief="flat", bg=retro.WHITE)
         idle.grid(row=0, column=0, sticky="nsew")
-        self.welcome = tk.Label(idle, text="어서 오세요!", bg=retro.WHITE, fg=retro.BLACK, font=retro.F["c_big"])
-        self.welcome.pack(pady=(8, 0))
-        tk.Label(idle, text="오늘의 메뉴", bg=retro.WHITE, fg=retro.AMBER, font=retro.F["c_label"]).pack()
+        hello = tk.Frame(idle, bg=retro.WHITE)
+        hello.pack(pady=(6, 0))
+        retro.mascot(hello, "mascot_small.png").pack(side="left", padx=(0, 12))     # 전표콩
+        words = tk.Frame(hello, bg=retro.WHITE)
+        words.pack(side="left")
+        self.welcome = tk.Label(words, text="어서 오세요!", bg=retro.WHITE, fg=retro.BLACK, font=retro.F["c_big"])
+        self.welcome.pack(anchor="w")
+        tk.Label(words, text="오늘의 메뉴", bg=retro.WHITE, fg=retro.AMBER, font=retro.F["c_label"]).pack(anchor="w")
         self.menu_box = tk.Frame(idle, bg=retro.WHITE)
         self.menu_box.pack(fill="both", expand=True, padx=20, pady=(2, 6))
         self.pages["idle"] = idle
@@ -276,9 +281,12 @@ class CustomerScreen:
                  font=retro.F["c_mid"], pady=10).pack(fill="x")
         tk.Label(done, text="주문 번호", bg=retro.WHITE, fg=retro.GREY_TEXT, font=retro.F["c_label"]).pack(
             pady=(14, 0))
-        obox = tk.Frame(done, bg=retro.DIGITAL_BG, highlightthickness=3, highlightbackground=retro.ACCENT,
+        orow = tk.Frame(done, bg=retro.WHITE)
+        orow.pack()
+        retro.mascot(orow, "mascot_cheer.png", sub=2).pack(side="left", padx=(0, 16))   # 전표콩 cheering
+        obox = tk.Frame(orow, bg=retro.DIGITAL_BG, highlightthickness=3, highlightbackground=retro.ACCENT,
                         highlightcolor=retro.ACCENT)
-        obox.pack()
+        obox.pack(side="left")
         self.done_order = tk.Label(obox, text="", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["c_huge"],
                                    padx=30)
         self.done_order.pack()
@@ -450,7 +458,8 @@ class CustomerScreen:
                                     ("세트 (음료 하나 고르기)", sets, retro.CATEGORY_COLORS["세트"])):
             if not items:
                 continue
-            tk.Label(self.menu_box, text=title, bg=retro.WHITE, fg=color, font=retro.F["c_label"]).grid(
+            tk.Label(self.menu_box, text=title, bg=retro.WHITE, fg=retro.darker(color, 0.55),
+                     font=retro.F["c_label"]).grid(
                 row=r, column=0, columnspan=cols, sticky="w", pady=(2, 0))
             r += 1
             for i, m in enumerate(items[:10]):

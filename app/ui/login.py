@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import tkinter as tk
 
-from .. import models, paths
+from .. import models
 from . import retro
 
 
@@ -24,11 +24,7 @@ class LoginFrame(tk.Frame):
         tk.Frame(box, bg=retro.ACCENT, height=4).pack(fill="x")
         inner = tk.Frame(box, bg=retro.PANEL)
         inner.pack(padx=30, pady=16)
-        try:
-            self._logo = tk.PhotoImage(file=paths.resource_path("assets", "logo_small.png"))
-            tk.Label(inner, image=self._logo, bg=retro.PANEL).pack(pady=(0, 4))
-        except tk.TclError:
-            pass
+        retro.mascot(inner, "mascot.png", sub=2).pack(pady=(0, 4))      # 전표콩
         retro.label(inner, "매출 전표기", font="big").pack()
         self.pw = tk.StringVar()
         self.pw2 = tk.StringVar()

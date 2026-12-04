@@ -86,10 +86,13 @@ def message(kind, msg, parent=None, buttons=(("확인", True),), default=True, c
     d.result = cancel
     body = tk.Frame(d, bg=retro.PANEL)
     body.pack(padx=18, pady=(14, 8))
-    c = tk.Canvas(body, width=44, height=44, bg=retro.PANEL, highlightthickness=0)
-    c.create_oval(3, 3, 41, 41, fill=color, outline=color, width=1)
-    c.create_text(22, 22, text=badge, fill=retro.WHITE, font=retro.F["big"])
-    c.pack(side="left", anchor="n", padx=(0, 14))
+    if kind in ("info", "ask") and retro.image("mascot_small.png") is not None:
+        retro.mascot(body, "mascot_small.png", bg=retro.PANEL).pack(side="left", anchor="n", padx=(0, 12))
+    else:
+        c = tk.Canvas(body, width=44, height=44, bg=retro.PANEL, highlightthickness=0)
+        c.create_oval(3, 3, 41, 41, fill=color, outline=color, width=1)
+        c.create_text(22, 22, text=badge, fill=retro.WHITE, font=retro.F["big"])
+        c.pack(side="left", anchor="n", padx=(0, 14))
     d.msg_lbl = tk.Label(body, text=str(msg), bg=retro.PANEL, fg=retro.BLACK, font=retro.F["button"],
                          justify="left", wraplength=440, anchor="w")
     d.msg_lbl.pack(side="left", fill="x")
@@ -125,10 +128,14 @@ def toast(msg, parent=None, ms=NOTICE_MS):
         except tk.TclError:
             pass
     first, _, rest = str(msg).partition("\n")
-    f = tk.Frame(root, bg=retro.NAVY, padx=28, pady=18)
-    tk.Label(f, text=first, bg=retro.NAVY, fg=retro.AMBER, font=retro.F["big"]).pack()
+    f = tk.Frame(root, bg=retro.WHITE, padx=24, pady=16, highlightthickness=3,
+                 highlightbackground=retro.ACCENT, highlightcolor=retro.ACCENT)
+    retro.mascot(f, "mascot_cheer.png", sub=2).pack(side="left", padx=(0, 14))      # 전표콩 cheering
+    text = tk.Frame(f, bg=retro.WHITE)
+    text.pack(side="left")
+    tk.Label(text, text=first, bg=retro.WHITE, fg=retro.AMBER, font=retro.F["big"]).pack()
     if rest.strip():
-        tk.Label(f, text=rest.strip("\n"), bg=retro.NAVY, fg=retro.WHITE, font=retro.F["button"],
+        tk.Label(text, text=rest.strip("\n"), bg=retro.WHITE, fg=retro.BLACK, font=retro.F["button"],
                  justify="center").pack(pady=(8, 0))
     f.place(relx=0.5, rely=0.42, anchor="center")
     f.lift()
@@ -143,7 +150,7 @@ def toast(msg, parent=None, ms=NOTICE_MS):
             pass
         if getattr(root, "_toast", None) is f:
             root._toast = None
-    for w in (f, *f.winfo_children()):
+    for w in (f, *f.winfo_children(), *text.winfo_children()):
         w.bind("<Button-1>", close)
     f.after(ms, close)
     return f

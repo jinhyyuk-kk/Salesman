@@ -113,8 +113,9 @@ class SellTab(Tab):
         self.grid = tk.Frame(left, bg=retro.PANEL)
         self.grid.pack(side="top", fill="both", expand=True, padx=4)
         self.grid.bind("<Configure>", self._on_grid_resize)
-        self.empty_lbl = retro.label(self.grid, "아직 상품이 없어요.\nF2 상품 화면에서 상품을 추가해 주세요.",
-                                     font="title", fg=retro.GREY_TEXT)
+        self.empty_lbl = retro.mascot(self.grid, "mascot.png", sub=2,
+                                      text="아직 상품이 없어요.\nF2 상품 화면에서 상품을 추가해 주세요.",
+                                      compound="top", font=retro.F["title"], fg=retro.GREY_TEXT)
 
         # ---- keys (work only while this tab is shown, never inside dialogs)
         root = self.app.root

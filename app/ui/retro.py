@@ -1,4 +1,4 @@
-"""The app's look (a convenience-store till: bright, bold tiles; sized for touch). Every colour, font and widget style lives here.
+"""The app's look (cute pastel, with the mascot 전표콩; sized for touch). Every colour, font and widget style lives here.
 (The module keeps its old name "retro" so the rest of the code did not have to change.)
 
 Fonts are chosen ONCE at start-up (``init``) from ``tkinter.font.families()``
@@ -6,55 +6,55 @@ and cached as named Font objects; widgets reuse them.
 """
 from __future__ import annotations
 
+import os
 import sys
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
 
 # ------------------------------------------------------------- colours ---
-# Convenience-store till: bright white screen, a dark top bar with an orange
-# stripe, strong coloured product tiles, a big green pay button, a bright total
-# box with large bold digits. Original colours (not any real shop's). No images:
-# cheap on a 2 GB laptop.
-BG = "#EDEFF2"          # window background
+# Cute pastel look: cream background, soft cocoa bars and text, a pink stripe,
+# pastel product tiles, a mint pay button, and the app's own mascot '전표콩'
+# (tools/make_mascot.py). Only a few small pictures: light on a 2 GB laptop.
+BG = "#FDF3EE"          # window background (cream pink)
 PANEL = "#FFFFFF"       # panels
-NAVY = "#202327"        # top bar, title bars, chosen tab (near-black; old name kept)
+NAVY = "#7A5C61"        # top bar, title bars, chosen tab (rosy cocoa; old name kept)
 WHITE = "#FFFFFF"
-BLACK = "#1E2124"       # normal text
-DIGITAL_BG = "#FFF3EC"  # the big total box (light orange tint)
-GREEN = "#0A8F4E"       # total / change digits (money green)
-GREEN_ON_DARK = "#5BE39A"  # the same meaning on a dark background
-AMBER = "#F05A28"       # labels on the total box, notices (store orange)
-RED = "#E0262B"         # not enough money
-STRIPE = "#F6F7F9"
-GREY_TEXT = "#6B7078"
-CANCELED = "#B0B4BA"
-WARN_BG = "#FFF0BF"
-ERROR_FG = "#D3262B"
-BORDER = "#D9DCE1"
-ACCENT = "#F05A28"      # orange stripe under the top bar, focus ring
-PRIMARY = "#0A9B55"     # the main button of a window: 결제 green (white text)
-SOFT_PRIMARY = "#DDF4E7"
-SELECT = "#FFD9C7"      # chosen option / selected row (orange tint, dark text)
-OK_BG = "#DDF4E7"
-DANGER_BG = "#FDE1DE"
-DANGER = "#D3262B"      # red button (white text)
+BLACK = "#4A3B3F"       # normal text (soft dark cocoa)
+DIGITAL_BG = "#FFF0F4"  # the big total box (pink tint)
+GREEN = "#1E9E78"       # total / change digits (mint green)
+GREEN_ON_DARK = "#A8F0D4"  # the same meaning on a dark background
+AMBER = "#E8668E"       # labels on the total box, notices (rose pink)
+RED = "#E5484D"         # not enough money
+STRIPE = "#FFF7F9"
+GREY_TEXT = "#8C7A80"
+CANCELED = "#C2B4B8"
+WARN_BG = "#FFF1C9"
+ERROR_FG = "#D93A48"
+BORDER = "#EED9DF"
+ACCENT = "#FF9EB5"      # pink stripe under the top bar, focus ring
+PRIMARY = "#2FAE8A"     # the main button of a window: mint (white text)
+SOFT_PRIMARY = "#D9F4EA"
+SELECT = "#FFD6E2"      # chosen option / selected row (pink tint, dark text)
+OK_BG = "#D9F4EA"
+DANGER_BG = "#FFE0E3"
+DANGER = "#E5484D"      # red button (white text)
 WARM_BG = "#FFF7F0"
-INFO_BG = "#E1EEFA"      # light blue button
-BTN = "#EEF0F3"          # a plain button
+INFO_BG = "#E1EEFB"      # light blue button
+BTN = "#F7EDF0"          # a plain button
 FKEY_BG = "#FFFFFF"      # the bottom function-key bar
-BAR_LINE = "#3E4248"     # thin lines on the dark bars
-OUTLINE = "#8E949C"      # outline of pop-up windows
+BAR_LINE = "#96787D"     # thin lines on the dark bars
+OUTLINE = "#D2B3BB"      # outline of pop-up windows
 
-# product tiles: strong colours (white or dark text is picked automatically)
+# product tiles: pastel colours with dark cocoa text
 CATEGORY_COLORS = {
-    "음료": "#2F86D0",
-    "과자": "#F2A81D",
-    "세트": "#E8513A",
-    "음식": "#2E9E5B",
-    "기타": "#6F7680",
+    "음료": "#BFE3FF",
+    "과자": "#FFE4A8",
+    "세트": "#FFC4D6",
+    "음식": "#C9F0D8",
+    "기타": "#E9E1F2",
 }
-_EXTRA = ["#8A62C2", "#1A9E96", "#C9518D", "#6E8F25", "#B9772E", "#4A6FA8"]
+_EXTRA = ["#FFD3B8", "#D9D2FF", "#BDEDE6", "#F7CDEB", "#E3F2B8", "#F2DCC4"]
 
 # touch: nothing you press is smaller than about a fingertip
 TOUCH = 44              # px, smallest height of a pressable thing
@@ -93,6 +93,40 @@ _MONO = ["Consolas", "D2Coding", "NanumGothicCoding", "나눔고딕코딩", "굴
          "Courier New"]
 
 
+# a round, friendly font for titles, buttons and big numbers: Jua (주아체, SIL OFL),
+# shipped in assets/fonts and loaded for this program only (nothing is installed)
+CUTE_FILE = ("assets", "fonts", "Jua-Regular.ttf")
+_CUTE = ["Jua", "주아"]
+CUTE = "TkDefaultFont"
+_loaded_fonts = False
+
+
+def load_private_fonts() -> bool:
+    """Make the bundled font usable by Tk without installing it. Windows:
+    AddFontResourceExW(FR_PRIVATE); Linux: fontconfig FcConfigAppFontAddFile.
+    Must run before the first Tk font is made. Returns True when added."""
+    global _loaded_fonts
+    if _loaded_fonts:
+        return True
+    try:
+        from .. import paths
+        path = paths.resource_path(*CUTE_FILE)
+        if not os.path.exists(path):
+            return False
+        import ctypes
+        if sys.platform == "win32":
+            FR_PRIVATE = 0x10
+            ok = ctypes.windll.gdi32.AddFontResourceExW(ctypes.c_wchar_p(path), FR_PRIVATE, None) > 0
+        else:
+            fc = ctypes.CDLL("libfontconfig.so.1")
+            fc.FcConfigAppFontAddFile.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+            ok = bool(fc.FcConfigAppFontAddFile(None, path.encode("utf-8")))
+    except (OSError, AttributeError, ImportError):
+        ok = False
+    _loaded_fonts = ok
+    return ok
+
+
 def _pick(candidates, families, default):
     for name in candidates:
         if name in families:
@@ -102,14 +136,18 @@ def _pick(candidates, families, default):
 
 def init(root: tk.Misc) -> None:
     """Choose fonts once, create cached Font objects and the ttk styles."""
-    global FAMILY, FIXED, _ROOT
+    global FAMILY, FIXED, CUTE, _ROOT
     if F and _ROOT is root:
         return
     F.clear()           # a new Tk root (fonts belong to one Tk interpreter)
+    _IMAGES.clear()
+    load_private_fonts()
     _ROOT = root
     families = set(tkfont.families(root))
     FAMILY = _pick(_PROP, families, tkfont.nametofont("TkDefaultFont").actual("family"))
     FIXED = _pick(_MONO, families, tkfont.nametofont("TkFixedFont").actual("family"))
+    CUTE = _pick(_CUTE, families, FAMILY)
+    cute_w = "normal" if CUTE != FAMILY else "bold"      # Jua is already thick
 
     def mk(name, family, size, weight="normal"):
         F[name] = tkfont.Font(root=root, name=f"retro_{name}", family=family, size=size, weight=weight)
@@ -117,25 +155,25 @@ def init(root: tk.Misc) -> None:
     mk("normal", FAMILY, 11)
     mk("bold", FAMILY, 11, "bold")
     mk("small", FAMILY, 10)
-    mk("title", FAMILY, 14, "bold")
-    mk("status", FAMILY, 12, "bold")
-    mk("button", FAMILY, 13, "bold")
-    mk("fkey", FAMILY, 12, "bold")
+    mk("title", CUTE, 15, cute_w)
+    mk("status", CUTE, 13, cute_w)
+    mk("button", CUTE, 14, cute_w)
+    mk("fkey", CUTE, 13, cute_w)
     mk("num", FIXED, 12)
     mk("num_bold", FIXED, 12, "bold")
-    mk("total", FAMILY, 32, "bold")
-    mk("change", FAMILY, 20, "bold")
-    mk("card", FAMILY, 16, "bold")
-    mk("big", FAMILY, 18, "bold")
+    mk("total", CUTE, 34, cute_w)
+    mk("change", CUTE, 21, cute_w)
+    mk("card", CUTE, 17, cute_w)
+    mk("big", CUTE, 19, cute_w)
     # customer screen (another laptop facing the customer): big and easy to read
-    mk("c_shop", FAMILY, 22, "bold")
-    mk("c_huge", FAMILY, 50, "bold")
-    mk("c_big", FAMILY, 30, "bold")
-    mk("c_mid", FAMILY, 20, "bold")
+    mk("c_shop", CUTE, 24, cute_w)
+    mk("c_huge", CUTE, 54, cute_w)
+    mk("c_big", CUTE, 30, cute_w)
+    mk("c_mid", CUTE, 21, cute_w)
     mk("c_row", FAMILY, 18, "bold")
     mk("c_num", FIXED, 18, "bold")
     mk("c_part", FAMILY, 13)
-    mk("c_label", FAMILY, 15, "bold")
+    mk("c_label", CUTE, 16, cute_w)
     root.option_add("*Font", F["normal"])
     root.option_add("*Background", BG)
     root.option_add("*Foreground", BLACK)
@@ -181,6 +219,34 @@ def _ttk_styles(root):
 
 
 # ------------------------------------------------------------- helpers ---
+
+_IMAGES: dict = {}
+
+
+def image(name: str, sub: int = 1):
+    """A picture from assets/ (PNG, read by Tk itself: no Pillow needed), made once
+    per Tk root; ``sub`` = 2 makes it half as big. Returns None when it cannot be read."""
+    key = (name, sub)
+    if key in _IMAGES:
+        return _IMAGES[key]
+    try:
+        from .. import paths
+        img = tk.PhotoImage(master=_ROOT, file=paths.resource_path("assets", name))
+        if sub > 1:
+            img = img.subsample(sub, sub)
+    except tk.TclError:
+        img = None
+    _IMAGES[key] = img
+    return img
+
+
+def mascot(parent, name="mascot.png", sub=1, bg=None, **kw) -> tk.Label:
+    """전표콩, the app's own mascot, as a label (empty if the picture is missing)."""
+    img = image(name, sub)
+    lbl = tk.Label(parent, bg=bg or parent.cget("bg"), bd=0, **kw)
+    if img is not None:
+        lbl.configure(image=img)
+    return lbl
 
 def _grab_keyboard(widget) -> None:
     # Windows: a new window of a program that is not in front does not get the keys

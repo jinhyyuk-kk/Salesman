@@ -806,7 +806,9 @@ def test_sale_notice_closes_by_itself_after_2_seconds(data_dir):
         f = dialogs.toast("07번 주문서 번호가 맞는지 확인해주세요!\n\n합계 3,500원", root, ms=300)
         pump(root, 0.1)
         assert f.winfo_ismapped() and root._toast is f
-        assert [w.cget("text") for w in f.winfo_children()][0] == "07번 주문서 번호가 맞는지 확인해주세요!"
+        shown = [w.cget("text") for box in f.winfo_children() for w in (box, *box.winfo_children())
+                 if isinstance(w, tk.Label) and w.cget("text")]
+        assert shown[0] == "07번 주문서 번호가 맞는지 확인해주세요!"      # first line, big
         assert root.grab_current() is None                # nothing waits for a click
         pump(root, 0.5)
         assert not f.winfo_exists() and root._toast is None

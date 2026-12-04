@@ -588,3 +588,19 @@ def test_own_file_picker(data_dir, tmp_path):
         assert many == (str(tmp_path / "a.png"), str(tmp_path / "b.jpg"))
     finally:
         root.destroy()
+
+
+def test_cute_font_and_mascot_load(data_dir):
+    """The bundled Jua font is used without installing it (Windows: AddFontResourceExW,
+    Linux: fontconfig), and Tk reads the mascot PNG by itself (no Pillow)."""
+    from app.ui import retro
+    root = new_tk_root()
+    try:
+        retro.init(root)
+        assert retro.CUTE == "Jua", retro.CUTE
+        assert retro.F["button"].actual("family") == "Jua"
+        img = retro.image("mascot.png")
+        assert img is not None and img.width() == 256
+        assert retro.image("mascot.png", 2).width() == 128
+    finally:
+        root.destroy()
