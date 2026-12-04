@@ -26,7 +26,7 @@ jobs:
         run: python tools/make_logo.py
 
       - name: Run tests (Windows)
-        run: python -m pytest -q -rs
+        run: python -m pytest -v -rs -o faulthandler_timeout=90
 
       # Same options as build.bat (keep both in sync)
       - name: Build exe
