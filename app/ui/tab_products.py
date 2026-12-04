@@ -682,6 +682,7 @@ class ImportPreview(tk.Toplevel):
 
     def __init__(self, tab: ProductsTab, plan: importer.ImportPlan, filename: str):
         super().__init__(tab.app.root)
+        self.withdraw()            # shown once placed (Windows: a frameless window else opens at 0,0)
         self.tab, self.plan = tab, plan
         self.title("엑셀로 상품 넣기 - 미리 보기")
         self.configure(bg=retro.PANEL)
@@ -744,6 +745,13 @@ class ImportPreview(tk.Toplevel):
             self.go_btn.configure(state="disabled")
         retro.button(bottom, "취소", self.destroy, width=8).pack(side="right")
         self.bind("<Escape>", lambda e: self.destroy())
+        self.deiconify()
+        self.lift()
+        try:
+            self.attributes("-topmost", True)    # never hidden behind the main window
+        except tk.TclError:
+            pass
+        retro.force_focus(self)
 
     def _on_select(self, _=None):
         sel = self.tv.selection()
