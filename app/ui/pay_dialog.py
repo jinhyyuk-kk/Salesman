@@ -34,17 +34,18 @@ class PayDialog(tk.Toplevel):
 
         box = tk.Frame(body, bg=retro.DIGITAL_BG, relief="flat", bd=3)
         box.pack(fill="x", pady=(0, 6))
-        tk.Label(box, text="받을 금액", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["bold"]).pack(side="left", padx=6)
+        head = tk.Frame(box, bg=retro.DIGITAL_BG)
+        head.pack(side="left", padx=6)
+        tk.Label(head, text="받을 금액", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["bold"]).pack(anchor="w")
+        cut = sell.cart.discount
+        # the discount is shown under "받을 금액" (one row less: the window fits a 768-px screen)
+        self.disc_lbl = tk.Label(head, text=(f"{models.discount_text(sell.cart.discount_spec)} "
+                                             f"(−{cut:,}원, 원래 {sell.cart.subtotal:,}원)") if cut else "할인 없음",
+                                 bg=retro.DIGITAL_BG, fg=retro.ERROR_FG if cut else retro.GREY_TEXT,
+                                 font=retro.F["bold" if cut else "small"])
+        self.disc_lbl.pack(anchor="w")
         self.total_lbl = retro.digital(box, font="change", text=retro.won(sell.cart.total))
         self.total_lbl.pack(side="right", fill="x", expand=True)
-        disc = tk.Frame(body, bg=retro.PANEL)
-        disc.pack(fill="x", pady=(0, 4))
-        cut = sell.cart.discount
-        self.disc_lbl = retro.label(disc, (f"{models.discount_text(sell.cart.discount_spec)}  "
-                                           f"(−{cut:,}원, 원래 {sell.cart.subtotal:,}원)") if cut else "할인 없음",
-                                    font="bold" if cut else "small", fg=retro.ERROR_FG if cut else retro.GREY_TEXT)
-        self.disc_lbl.pack(side="left")
-        retro.button(disc, "할인 F6", sell.ask_discount, bg=retro.WARN_BG, font="normal").pack(side="right")
 
         methods = tk.Frame(body, bg=retro.PANEL)
         methods.pack(fill="x", pady=(0, 4))
@@ -52,50 +53,58 @@ class PayDialog(tk.Toplevel):
         for m in models.PAY_METHODS:
             retro.radio(methods, m, m, sell.pay, command=self.on_method, pady=10).pack(
                 side="left", fill="x", expand=True, padx=2)
+        retro.button(methods, "할인 F6", sell.ask_discount, bg=retro.WARN_BG, font="button").pack(
+            side="left", fill="y", padx=(8, 0))
 
         # card / transfer: nothing to type
         self.other_part = tk.Frame(body, bg=retro.PANEL)
         self.other_lbl = retro.label(self.other_part, "", font="big", fg=retro.NAVY)
         self.other_lbl.pack(pady=30)
 
-        # cash: money box, change, number pad
+        # cash: money box and change on the left, number pad on the right
+        # (side by side so the window stays short enough for a 768-px-high screen)
         self.cash_part = tk.Frame(body, bg=retro.PANEL)
-        cash = self.cash_part
+        cash = tk.Frame(self.cash_part, bg=retro.PANEL)
+        cash.pack(side="left", fill="both", expand=True, padx=(0, 10))
+        keys = tk.Frame(self.cash_part, bg=retro.PANEL)
+        keys.pack(side="right", fill="y")
+        retro.label(cash, "받은 금액", font="button").pack(anchor="w", pady=(4, 2))
         row = tk.Frame(cash, bg=retro.PANEL)
         row.pack(fill="x", pady=2)
-        retro.label(row, "받은 금액", font="button").pack(side="left")
         tk.Label(row, text="00원" if sell.hundreds else "원", bg=retro.PANEL,
                  font=retro.F["num_bold"]).pack(side="right")
         self.entry = tk.Entry(row, textvariable=sell.received, font=retro.F["change"], width=9,
                               justify="right", bg=retro.WARN_BG, relief="flat", bd=3)
-        self.entry.pack(side="right", padx=4)
+        self.entry.pack(side="right", fill="x", expand=True, padx=(0, 4))
         hint = "15 → 1,500원 · 비우면 딱 맞게" if sell.hundreds else "비우면 딱 맞게"
         retro.label(cash, hint, font="small", fg=retro.GREY_TEXT).pack(anchor="e")
 
         chg = tk.Frame(cash, bg=retro.DIGITAL_BG, relief="flat", bd=3)
         chg.pack(fill="x", pady=6)
-        tk.Label(chg, text="거스름돈", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["bold"]).pack(side="left", padx=6)
+        tk.Label(chg, text="거스름돈", bg=retro.DIGITAL_BG, fg=retro.AMBER, font=retro.F["bold"]).pack(
+            anchor="w", padx=6)
         self.change_lbl = retro.digital(chg, font="change", text="-")
-        self.change_lbl.pack(side="right", fill="x", expand=True)
+        self.change_lbl.pack(fill="x")
 
-        pad = tk.Frame(cash, bg=retro.PANEL)
-        pad.pack(pady=2)
-        for r, keys in enumerate(PAD):
-            for c, k in enumerate(keys):
-                b = retro.button(pad, k, lambda k=k: self.press(k), font="big", width=4, pady=6,
-                                 bg=retro.WARN_BG if k == "←" else retro.WHITE)
-                b.grid(row=r, column=c, padx=2, pady=2, sticky="nsew")
         money = tk.Frame(cash, bg=retro.PANEL)
         money.pack(fill="x", pady=(4, 0))
-        for amt in QUICK_CASH:
-            retro.button(money, f"{amt:,}", lambda a=amt: sell.add_received(a), font="bold", padx=2).pack(
-                side="left", fill="x", expand=True, padx=1)
+        for i, amt in enumerate(QUICK_CASH):
+            retro.button(money, f"{amt:,}", lambda a=amt: sell.add_received(a), font="bold", padx=2).grid(
+                row=i // 2, column=i % 2, sticky="nsew", padx=1, pady=1)
+        money.grid_columnconfigure(0, weight=1, uniform="m")
+        money.grid_columnconfigure(1, weight=1, uniform="m")
         quick = tk.Frame(cash, bg=retro.PANEL)
         quick.pack(fill="x", pady=(4, 0))
-        retro.button(quick, "딱 맞게", sell.exact_received, bg=retro.OK_BG, font="normal").pack(
-            side="left", fill="x", expand=True, padx=2)
-        retro.button(quick, "지우기", lambda: sell.received.set(""), font="normal").pack(
-            side="left", fill="x", expand=True, padx=2)
+        retro.button(quick, "딱 맞게", sell.exact_received, bg=retro.OK_BG, font="bold").pack(
+            side="left", fill="x", expand=True, padx=1)
+        retro.button(quick, "지우기", lambda: sell.received.set(""), font="bold").pack(
+            side="left", fill="x", expand=True, padx=1)
+
+        for r, row_keys in enumerate(PAD):
+            for c, k in enumerate(row_keys):
+                b = retro.button(keys, k, lambda k=k: self.press(k), font="big", width=3, pady=6,
+                                 bg=retro.WARN_BG if k == "←" else retro.WHITE)
+                b.grid(row=r, column=c, padx=2, pady=2, sticky="nsew")
 
         self.btns = btns = tk.Frame(body, bg=retro.PANEL)
         btns.pack(fill="x", pady=(8, 0))

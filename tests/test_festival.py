@@ -944,3 +944,20 @@ def test_refund_window_itself(fest):
     assert d.qty[a["id"]].get() == 3
     d.ok()
     assert d.result == {a["id"]: 3, b["id"]: 1}
+
+
+def test_pay_window_fits_a_768_pixel_high_screen(fest):
+    """Touch laptops often have 1366x768 screens (about 728 px above the taskbar):
+    the whole pay window, including 판매 완료, must fit. (Run on Windows in CI too,
+    where the fonts are taller.)"""
+    app, ids, calls, answers = fest
+    sell = app.tabs["sell"]
+    app.show_tab("sell")
+    root = app.root
+    sell._digit(Ev(root), 1)
+    sell._enter(Ev(root))
+    d = sell.pay_dialog
+    d.update_idletasks()
+    assert d.winfo_reqheight() <= 728 - 40, d.winfo_reqheight()
+    assert d.winfo_reqwidth() <= 1024
+    sell.back_to_pick()
