@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as _dt
 import logging
 import sys
+import time
 import tkinter as tk
 
 from .. import cart as cart_mod, db, models, paths, worker as worker_mod
@@ -55,7 +56,8 @@ def fit_to_screen(win, width: int = 1024, height: int = 768) -> str:
 
 
 class App:
-    def __init__(self, root: tk.Tk, conn, watchdog=None):
+    def __init__(self, root: tk.Tk, conn, watchdog=None, remote=None):
+        self.remote = remote        # 계산 기기 (2nd checkout laptop): device_ui.RemoteSales
         self.root = root
         self.conn = conn
         self.watchdog = watchdog
@@ -68,6 +70,8 @@ class App:
         self.link = None            # customer screen on another laptop (app/link.py)
         self.link_error = ""
         self.tables_dialog = None   # [F7 테이블] window while it is open
+        self.devices_listening = False   # [연결된 기기 관리] is open: listen even with no saved device
+        self._board_at = 0.0
 
         root.title("매출 전표기")
         root.configure(bg=retro.BG)
@@ -78,6 +82,7 @@ class App:
         self.restart_link()
         self._tick_link()
         self._tick_tables()
+        self._tick_devices()
         root.after(AUTO_BACKUP_MS, self._periodic_backup)
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.bind("<F11>", lambda e: self.toggle_full())
@@ -104,7 +109,8 @@ class App:
         sep()
         self.clock = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["num_bold"])
         self.clock.pack(side="left")
-        tk.Label(bar, text="관리자", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["status"]).pack(side="right", padx=10)
+        tk.Label(bar, text="관리자" if self.remote is None else "계산 기기", bg=retro.NAVY, fg=retro.WHITE,
+                 font=retro.F["status"]).pack(side="right", padx=10)
         self.link_label = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"],
                                    cursor="hand2")
         self.link_label.pack(side="right", padx=4)
@@ -133,6 +139,8 @@ class App:
                 ("F8", "수량", self.key_qty),
                 ("F9", "세트", self.key_sets),
                 ("F12", "판매완료", self.key_checkout)]
+        if self.remote is not None:     # 계산 기기: selling only (the menu comes from the admin laptop)
+            keys = [k for k in keys if k[0] in ("F1", "F6", "F8", "F12")]
         for key, text, fn in keys:
             b = retro.button(fbar, f"{key}\n{text}", fn, bg=retro.FKEY_BG, font="fkey", padx=2, pady=4)
             b.pack(side="left", fill="x", expand=True, padx=2, pady=3)
@@ -149,13 +157,14 @@ class App:
         from .tab_slips import SlipsTab
         from .tab_report import ReportTab
         from .tab_settings import SettingsTab
-        self.tabs = {
-            "sell": SellTab(self, self.body),
-            "products": ProductsTab(self, self.body),
-            "slips": SlipsTab(self, self.body),
-            "report": ReportTab(self, self.body),
-            "settings": SettingsTab(self, self.body),
-        }
+        self.tabs = {"sell": SellTab(self, self.body)}
+        if self.remote is None:
+            self.tabs.update({
+                "products": ProductsTab(self, self.body),
+                "slips": SlipsTab(self, self.body),
+                "report": ReportTab(self, self.body),
+                "settings": SettingsTab(self, self.body),
+            })
         self.show_tab("sell")
 
     # ---------------------------------------------------------------- tabs
@@ -168,7 +177,8 @@ class App:
         tab = self.tabs[name]
         tab.frame.pack(fill="both", expand=True)
         for i, key in enumerate(("F1", "F2", "F3", "F4", "F5")):
-            retro.mark(self.fkeys[key], TABS[i] == name, retro.FKEY_BG)
+            if key in self.fkeys:
+                retro.mark(self.fkeys[key], TABS[i] == name, retro.FKEY_BG)
         tab.on_show()
 
     def mark_changed(self, *kinds):
@@ -177,6 +187,8 @@ class App:
             tab.data_changed(set(kinds))
         if "settings" in kinds:
             self.shop_label.configure(text=models.shop_name(self.conn))
+        if set(kinds) & {"products", "settings"}:
+            self.push_devices()          # 계산 laptops get the new menu
         cur = self.tabs.get(self.current)
         if cur and cur.dirty:
             cur.on_show()
@@ -223,14 +235,18 @@ class App:
         return code
 
     def restart_link(self):
-        """Start/stop sending the cart to the customer screen (settings: link_on)."""
-        from .. import link
+        """Start/stop the link: customer screen (link_on), table laptops (table mode),
+        connected laptops (saved devices)."""
+        from .. import devices, link
         if self.link is not None:
             self.link.stop()
             self.link = None
         self.link_error = ""
+        if self.remote is not None:
+            return
         from .. import tables
-        if models.get_setting(self.conn, "link_on", "0") == "1" or tables.is_on(self.conn):
+        saved = devices.saved(self.conn) or self.devices_listening
+        if models.get_setting(self.conn, "link_on", "0") == "1" or tables.is_on(self.conn) or saved:
             peers = (models.get_setting(self.conn, "link_peer") or "").replace(" ", "").split(",")
             lk = link.CashierLink(self.link_code(), [p for p in peers if p],
                                   listen_port=link.CASHIER_PORT, send_port=link.DISPLAY_PORT,
@@ -239,6 +255,7 @@ class App:
                 self.link = lk
                 self.tabs["sell"].push_display()
                 self.push_tables()
+                self.push_devices()
             else:
                 self.link_error = lk.error
         self.update_link_label()
@@ -318,6 +335,46 @@ class App:
         finally:
             self.root.after(300, self._tick_tables)
 
+    # ------------------------------------------------- connected laptops
+    def push_devices(self):
+        """Roles, POS mode, the menu copy and the leaderboard for the connected laptops."""
+        from .. import devices, kiosk
+        if self.link is None or self.remote is not None:
+            return
+        saved = devices.saved(self.conn)
+        if not saved and not self.devices_listening:
+            self.link.set_devices(None)
+            return
+        roles = {d["id"]: d["role"] for d in saved}
+        self.link.set_devices(roles, kiosk.is_on(), models.shop_name(self.conn))
+        self.link.set_menu(devices.menu_snapshot(self.conn) if "pos" in roles.values() else None)
+        self._board_at = 0.0
+
+    def _tick_devices(self):
+        """Sales from 계산 laptops are saved here (main thread); the leaderboard is refreshed."""
+        if self.closing:
+            return
+        try:
+            if self.link is not None and self.remote is None:
+                from .. import devices
+                saved_any = False
+                for ip, sale in self.link.pop_sales():
+                    result = devices.save_remote_sale(self.conn, sale)
+                    self.link.answer(ip, result)
+                    saved_any = saved_any or "err" not in result
+                if saved_any:
+                    self.mark_changed("slips")
+                    self.tables_changed()
+                now = time.monotonic()
+                if now - self._board_at >= 2.0:
+                    self._board_at = now
+                    if any(d["role"] == "board" for d in devices.saved(self.conn)):
+                        self.link.set_board(devices.board_data(self.conn))
+        except Exception:
+            log.exception("connected laptops tick failed")
+        finally:
+            self.root.after(500, self._tick_devices)
+
     # -------------------------------------------------------------- status
     def set_status(self, msg: str) -> int:
         self._status_token += 1
@@ -354,6 +411,8 @@ class App:
         self.root.after(ms, lambda: self.clear_status(t))
 
     def _tick_clock(self):
+        if self.closing:
+            return
         now = _dt.datetime.now()
         self.clock.configure(text=f"{now:%Y-%m-%d}({WEEKDAYS[now.weekday()]}) {now:%H:%M:%S}")
         self.root.after(1000, self._tick_clock)
@@ -407,6 +466,37 @@ class App:
                              on_error=lambda e: log.error("auto backup failed: %s", e))
         finally:
             self.root.after(AUTO_BACKUP_MS, self._periodic_backup)
+
+    # ------------------------------------------------------------ POS mode
+    def enter_kiosk(self):
+        from .. import kiosk
+        if kiosk.current.start():
+            try:
+                self.root.attributes("-fullscreen", True)
+            except tk.TclError:
+                pass
+
+    def leave_kiosk(self):
+        from .. import kiosk
+        kiosk.current.stop()
+        try:
+            self.root.attributes("-fullscreen", False)
+        except tk.TclError:
+            pass
+
+    def devices_changed(self):
+        """Saved devices / POS mode changed: the link tells the connected laptops."""
+        self.restart_link()
+
+    def teardown(self):
+        """Stop this window's timers and keys without closing the program (a connected
+        laptop leaving the 계산 role). The widgets are destroyed by the caller."""
+        self.closing = True
+        self.worker.stop_polling()
+        for key in ("F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F12"):
+            self.root.unbind_all(f"<{key}>")
+        for seq in [str(n) for n in range(10)] + ["<Return>", "<KP_Enter>", "<Escape>"]:
+            self.root.unbind_all(seq)
 
     # --------------------------------------------------------------- close
     def restart(self):

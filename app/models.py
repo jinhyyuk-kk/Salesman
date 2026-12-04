@@ -610,7 +610,7 @@ def discount_text(spec) -> str:
 
 def save_slip(conn, lines, pay_method: str = "현금", memo: str = "",
               now: _dt.datetime | None = None, discount: int = 0,
-              table_no: int | None = None) -> tuple[int, str, int]:
+              table_no: int | None = None, clear_draft: bool = True) -> tuple[int, str, int]:
     """Save one receipt. ``lines`` = [(product_id, qty), ...] or
     [(product_id, qty, choices), ...] where ``choices`` is the product id
     the customer picked for each slot of a set (None = first option).
@@ -676,8 +676,9 @@ def save_slip(conn, lines, pay_method: str = "현금", memo: str = "",
             from . import tables
             tables.take(conn, table_no, slip_no, now)
             conn.execute("UPDATE slips SET table_no = ? WHERE id = ?", (int(table_no), slip_id))
-        conn.execute("DELETE FROM cart_draft")
-        conn.execute("DELETE FROM settings WHERE key = 'draft_discount'")
+        if clear_draft:        # False: a sale from another laptop must not empty this laptop's cart
+            conn.execute("DELETE FROM cart_draft")
+            conn.execute("DELETE FROM settings WHERE key = 'draft_discount'")
         return slip_id, slip_no, total
 
 

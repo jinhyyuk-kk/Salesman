@@ -35,6 +35,11 @@ MAGIC = "SALESSLIP-LINK-1"
 CASHIER_PORT = 47651      # cashier listens here (hello from customer screens)
 DISPLAY_PORT = 47652      # customer screen listens here (screen state)
 TABLE_PORT = 47653        # table-manager laptop listens here (table list)
+DEVICE_PORT = 47654       # connected laptops listen here (roles, menu, answers, leaderboard)
+MENU_CHUNK = 5000         # base64 characters of the menu copy per packet
+MENU_EVERY = 3.0          # seconds between two rounds of the menu copy
+BOARD_EVERY = 2.0
+SALE_RESEND = 1.5         # a sale is sent again until the admin answers
 REQUEST_FOR = 8.0         # a table tap is repeated for this long until the list shows it
 PIC_CHUNK = 5000          # base64 characters of a table picture per packet
 PIC_EVERY = 0.6           # seconds between two pictures (each picture goes round and round)
@@ -234,6 +239,59 @@ class CashierLink(_Base):
         self._pic_order: list[str] = []
         self._pic_i = 0
         self._pic_at = 0.0
+        # connected laptops (devices.py)
+        self.device_port = DEVICE_PORT
+        self._devs: dict[str, dict] = {}    # id -> {name, ip, role, state, t}
+        self._assign: dict | None = None    # {"devs": {id: role}, "kiosk": bool, "admin": name}
+        self._menu_parts: list[bytes] = []
+        self._menu_at = 0.0
+        self._board: bytes | None = None
+        self._board_at = 0.0
+        self._sales: list[tuple[str, dict]] = []
+        self._answers: list[tuple[str, bytes]] = []
+
+    # ---------------------------------------------------- connected laptops
+    def set_devices(self, assign: dict | None, kiosk: bool = False, admin: str = "") -> None:
+        """Saved roles {device id: role} (None = no device feature) and POS mode, for every laptop."""
+        with self._lock:
+            self._assign = None if assign is None else {"devs": dict(assign), "kiosk": bool(kiosk),
+                                                        "admin": str(admin)[:40]}
+        self._wake.set()
+
+    def set_menu(self, snap: dict | None) -> None:
+        """The menu copy for 계산 laptops (sent round and round in parts)."""
+        parts = []
+        if snap is not None:
+            data = base64.b64encode(json.dumps(snap, ensure_ascii=False).encode("utf-8")).decode("ascii")
+            pid = hashlib.sha1(data.encode("ascii")).hexdigest()[:12]
+            chunks = [data[i:i + MENU_CHUNK] for i in range(0, len(data), MENU_CHUNK)] or [""]
+            parts = [encode("menu", self.code, id=pid, i=i, n=len(chunks), d=c) for i, c in enumerate(chunks)]
+        with self._lock:
+            self._menu_parts = parts
+            self._menu_at = 0.0
+        self._wake.set()
+
+    def set_board(self, data: dict | None) -> None:
+        with self._lock:
+            self._board = None if data is None else encode("board", self.code, b=data)
+
+    def devices_heard(self) -> list[dict]:
+        """Laptops heard lately: [{id, name, ip, role, state}]."""
+        with self._lock:
+            now = time.monotonic()
+            return [dict(d, id=i) for i, d in self._devs.items() if now - d["t"] < ALIVE_SECS]
+
+    def pop_sales(self) -> list[tuple[str, dict]]:
+        """Sales from 계산 laptops since the last call: [(ip, sale)] (main thread)."""
+        with self._lock:
+            out, self._sales = self._sales, []
+        return out
+
+    def answer(self, ip: str, result: dict) -> None:
+        """Tell the 계산 laptop at ``ip`` what happened to its sale."""
+        with self._lock:
+            self._answers.append((ip, encode("ack", self.code, r=result)))
+        self._wake.set()
 
     def update_tables(self, tables, orders=None, pics: dict | None = None) -> None:
         """New table list (None = not sent), the newest orders, table pictures."""
@@ -286,6 +344,21 @@ class CashierLink(_Base):
             with self._lock:
                 if len(self._requests) < 100 and req not in self._requests:
                     self._requests.append(req)
+        elif msg.get("t") == "dev":
+            did = msg.get("id")
+            if isinstance(did, str) and len(did) == 12:
+                with self._lock:
+                    if did in self._devs or len(self._devs) < 64:
+                        self._devs[did] = {"name": str(msg.get("name") or "")[:20], "ip": ip,
+                                           "role": str(msg.get("role") or "")[:10],
+                                           "state": str(msg.get("state") or "")[:10], "t": time.monotonic()}
+                self._wake.set()
+        elif msg.get("t") == "sale":
+            sale = msg.get("s")
+            if isinstance(sale, dict) and isinstance(sale.get("uid"), str):
+                with self._lock:
+                    if len(self._sales) < 200 and all(x.get("uid") != sale["uid"] for _, x in self._sales):
+                        self._sales.append((ip, sale))
 
     def _send_loop(self):
         while not self._stop.is_set():
@@ -310,11 +383,44 @@ class CashierLink(_Base):
                     pic_packets = [encode("pic", self.code, id=pid, i=i, n=len(parts), d=part)
                                    for i, part in enumerate(parts)]
             self._send(payload, list(dict.fromkeys(self._broadcasts() + self.peer_ips + known)))
+            self._send_devices()
             if tpay is not None:
                 targets = list(dict.fromkeys(self._broadcasts() + self.peer_ips + managers))
                 self._send(tpay, targets, self.table_port)
                 for pk in pic_packets:
                     self._send(pk, targets, self.table_port)
+
+    def _send_devices(self):
+        """Roles + POS mode to every laptop, the menu to 계산 laptops, the board, sale answers."""
+        with self._lock:
+            now = time.monotonic()
+            answers, self._answers = self._answers, []
+            if self._assign is None:
+                assign_pay, menu, board, devs = None, [], None, {}
+            else:
+                assign_pay = encode("assign", self.code, **self._assign)
+                devs = {i: d for i, d in self._devs.items() if now - d["t"] < ALIVE_SECS}
+                roles = self._assign["devs"]
+                pos_ips = [d["ip"] for i, d in devs.items() if roles.get(i) == "pos"]
+                board_ips = [d["ip"] for i, d in devs.items() if roles.get(i) == "board"]
+                menu = []
+                if pos_ips and self._menu_parts and now - self._menu_at >= MENU_EVERY:
+                    self._menu_at = now
+                    menu = [(pk, pos_ips) for pk in self._menu_parts]
+                board = None
+                if board_ips and self._board is not None and now - self._board_at >= BOARD_EVERY:
+                    self._board_at = now
+                    board = (self._board, board_ips)
+        for ip, pk in answers:
+            self._send(pk, [ip], self.device_port)
+        if assign_pay is not None:
+            ips = [d["ip"] for d in devs.values()]
+            self._send(assign_pay, list(dict.fromkeys(self._broadcasts() + self.peer_ips + ips)),
+                       self.device_port)
+        for pk, ips in menu:
+            self._send(pk, ips, self.device_port)
+        if board is not None:
+            self._send(board[0], board[1], self.device_port)
 
     def _alive(self):
         """Call with the lock held."""
@@ -483,3 +589,141 @@ class TableLink(_Base):
                 self._send(payload, targets)
             self._wake.wait(0.5)
             self._wake.clear()
+
+
+class DeviceLink(_Base):
+    """Runs on a connected laptop: says who it is, gets its role from the admin
+    laptop; as a 계산 laptop also gets the menu, sends sales and gets answers;
+    as a 종합 리더보드 gets the board."""
+
+    def __init__(self, me: dict, peer_ips=(), listen_port: int = DEVICE_PORT,
+                 send_port: int = CASHIER_PORT, use_broadcast: bool = True):
+        super().__init__(me.get("code", ""), peer_ips, listen_port, send_port, use_broadcast)
+        self.id = me["id"]
+        self.name = me.get("name", "")
+        self.role = me.get("role", "")
+        self.state = "wait"
+        self._assign = None
+        self._assign_at = 0.0
+        self._admin_ip = ""
+        self._menu_parts: dict[str, dict] = {}
+        self._menu = None
+        self._menu_id = ""
+        self._board = None
+        self._acks: list[dict] = []
+        self._sales: list[dict] = []
+        self._sales_at = 0.0
+
+    def set_me(self, me: dict, state: str | None = None) -> None:
+        with self._lock:
+            self.code = clean_code(me.get("code", ""))
+            self.name = me.get("name", self.name)
+            self.role = me.get("role", "")
+            if state:
+                self.state = state
+
+    def assignment(self):
+        """Newest "assign" packet from the admin laptop, or None if none lately."""
+        with self._lock:
+            if self._assign is None or time.monotonic() - self._assign_at > ALIVE_SECS:
+                return None
+            return dict(self._assign)
+
+    def connected(self) -> bool:
+        return self.assignment() is not None
+
+    def admin_ip(self) -> str:
+        with self._lock:
+            return self._admin_ip
+
+    def take_menu(self):
+        """A new complete menu copy (once), or None."""
+        with self._lock:
+            m, self._menu = self._menu, None
+        return m
+
+    def board(self):
+        with self._lock:
+            return self._board
+
+    def pop_acks(self) -> list[dict]:
+        with self._lock:
+            out, self._acks = self._acks, []
+        return out
+
+    def send_sales(self, sales: list[dict]) -> None:
+        """Sales waiting for an answer (sent again and again until answered)."""
+        with self._lock:
+            self._sales = list(sales)
+            self._sales_at = 0.0
+        self._wake.set()
+
+    def _handle(self, msg, ip):
+        t = msg.get("t")
+        if t == "assign":
+            other = clean_code(msg.get("code"))
+            with self._lock:
+                if self.code and other and other != self.code:
+                    return
+                self._assign = {k: msg.get(k) for k in ("code", "devs", "kiosk", "admin")}
+                self._assign_at = time.monotonic()
+                self._admin_ip = ip
+            return
+        if not self._code_ok(msg.get("code")):
+            return
+        if t == "menu":
+            self._got_menu(msg)
+        elif t == "board" and isinstance(msg.get("b"), dict):
+            with self._lock:
+                self._board = msg["b"]
+        elif t == "ack" and isinstance(msg.get("r"), dict):
+            with self._lock:
+                uid = msg["r"].get("uid")
+                if len(self._acks) < 200 and all(a.get("uid") != uid for a in self._acks):
+                    self._acks.append(msg["r"])
+                self._sales = [x for x in self._sales if x.get("uid") != uid]
+
+    def _got_menu(self, msg):
+        pid, i, n, d = msg.get("id"), msg.get("i"), msg.get("n"), msg.get("d")
+        if not (isinstance(pid, str) and isinstance(i, int) and isinstance(n, int) and isinstance(d, str)):
+            return
+        if not 0 <= i < n <= 400:
+            return
+        with self._lock:
+            if pid == self._menu_id:
+                return
+            slot = self._menu_parts.setdefault(pid, {"n": n, "parts": {}})
+            slot["parts"][i] = d
+            if len(slot["parts"]) == slot["n"]:
+                del self._menu_parts[pid]
+                data = "".join(slot["parts"][k] for k in range(slot["n"]))
+                if hashlib.sha1(data.encode("ascii")).hexdigest()[:12] != pid:
+                    return
+                try:
+                    self._menu = json.loads(base64.b64decode(data).decode("utf-8"))
+                    self._menu_id = pid
+                except (ValueError, UnicodeDecodeError):
+                    return
+            if len(self._menu_parts) > 4:
+                self._menu_parts.clear()
+
+    def _send_loop(self):
+        last_hello = 0.0
+        while not self._stop.is_set():
+            now = time.monotonic()
+            with self._lock:
+                hello = encode("dev", self.code, id=self.id, name=self.name, role=self.role, state=self.state)
+                known = [self._admin_ip] if self._admin_ip else []
+                sales = []
+                if self._sales and now - self._sales_at >= SALE_RESEND:
+                    self._sales_at = now
+                    sales = [encode("sale", self.code, s=x) for x in self._sales[:20]]
+            targets = list(dict.fromkeys(self._broadcasts() + self.peer_ips + known))
+            if now - last_hello >= HELLO_EVERY:
+                self._send(hello, targets)
+                last_hello = now
+            for pk in sales:      # sales go only to the admin we know (never broadcast)
+                self._send(pk, known or self.peer_ips)
+            self._wake.wait(0.5)
+            self._wake.clear()
+

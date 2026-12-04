@@ -512,6 +512,11 @@ class SellTab(Tab):
             else:
                 self.order_title.configure(text="방금 판 주문")
                 self.order_lbl.configure(text="포장", fg=retro.GREEN)
+        elif self.app.remote is not None:       # 계산 기기: the admin laptop gives the number
+            waiting = self.app.remote.waiting_count()
+            self.order_title.configure(text="주문 번호")
+            self.order_lbl.configure(text=f"보내는 중 {waiting}" if waiting else "관리자가 줘요",
+                                     fg=retro.AMBER)
         elif tables.is_on(self.conn):
             nxt = tables.next_free(self.conn)
             free = tables.free_count(self.conn)
@@ -578,6 +583,13 @@ class SellTab(Tab):
             if change < 0:
                 dialogs.warn(f"받은 돈이 {(-change):,}원 모자라요.", parent)
                 return
+        if self.app.remote is not None:    # 계산 기기: the sale is saved on the admin laptop
+            self.app.remote.sell(self.cart, pay, received, change)
+            self.received.set("")
+            self.pay.set("현금")
+            self.back_to_pick(push=False)
+            self.render_cart()
+            return
         from .. import tables
         table = None                       # None = order-number mode, 0 = no table (포장)
         if tables.is_on(self.conn):

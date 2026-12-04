@@ -29,6 +29,7 @@ log = logging.getLogger("salesslip")
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "SalesSlipFestival"
+DEVICE_RUN_NAME = "SalesSlipDevice"     # a connected laptop opens by itself and waits for the admin
 MODES = ("cashier", "customer")
 # window classes of Windows itself (taskbar, desktop, start menu…) — never closed
 SHELL_CLASSES = {"Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Progman", "WorkerW", "Button",
@@ -114,20 +115,25 @@ def upcoming(sched: dict, today: _dt.date | None = None) -> list[str]:
 
 
 # ------------------------------------------------------------- start-up list
-def command_line() -> str:
+def command_line(flag: str = "--autostart") -> str:
     """What Windows runs at log-in."""
     if paths.is_frozen():
-        cmd = f'"{os.path.abspath(sys.executable)}" --autostart'
+        cmd = f'"{os.path.abspath(sys.executable)}" {flag}'
     else:
         exe = sys.executable
         w = os.path.join(os.path.dirname(exe), "pythonw.exe")
-        cmd = f'"{w if os.path.exists(w) else exe}" "{os.path.join(paths.PROJECT_ROOT, "main.py")}" --autostart'
+        cmd = f'"{w if os.path.exists(w) else exe}" "{os.path.join(paths.PROJECT_ROOT, "main.py")}" {flag}'
     if paths._data_dir_override:
         cmd += f' --data-dir "{paths._data_dir_override}"'
     return cmd
 
 
-def register(on: bool) -> bool:
+def register_device(on: bool) -> bool:
+    """Connected laptop with a role: Windows opens the program at log-in (``--device``)."""
+    return register(on, name=DEVICE_RUN_NAME, command=command_line("--device"))
+
+
+def register(on: bool, name: str = RUN_NAME, command: str | None = None) -> bool:
     """Add / remove the start-up entry. True when the start-up list now matches ``on``."""
     if sys.platform != "win32":
         return False
@@ -135,10 +141,10 @@ def register(on: bool) -> bool:
     try:
         with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
             if on:
-                winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, command_line())
+                winreg.SetValueEx(k, name, 0, winreg.REG_SZ, command or command_line())
             else:
                 try:
-                    winreg.DeleteValue(k, RUN_NAME)
+                    winreg.DeleteValue(k, name)
                 except FileNotFoundError:
                     pass
         return True
@@ -147,13 +153,13 @@ def register(on: bool) -> bool:
         return False
 
 
-def registered_command() -> str | None:
+def registered_command(name: str = RUN_NAME) -> str | None:
     if sys.platform != "win32":
         return None
     import winreg
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_READ) as k:
-            return winreg.QueryValueEx(k, RUN_NAME)[0]
+            return winreg.QueryValueEx(k, name)[0]
     except OSError:
         return None
 

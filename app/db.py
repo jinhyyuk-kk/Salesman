@@ -119,6 +119,24 @@ CREATE TABLE IF NOT EXISTS settings (
     value TEXT
 );
 
+-- Admin laptop: sales that came from a 2nd checkout laptop (계산 기기), by the
+-- id that laptop gave the sale, so a sale sent twice is saved only once.
+CREATE TABLE IF NOT EXISTS remote_sales (
+    uid      TEXT PRIMARY KEY,
+    slip_no  TEXT NOT NULL,
+    result   TEXT NOT NULL
+);
+
+-- 2nd checkout laptop: finished sales waiting for the admin laptop's answer.
+-- Written in the same transaction that empties the cart, so a sale is never lost.
+CREATE TABLE IF NOT EXISTS outbox (
+    uid         TEXT PRIMARY KEY,
+    payload     TEXT NOT NULL,
+    total       INTEGER NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    result      TEXT NOT NULL DEFAULT ''
+);
+
 CREATE INDEX IF NOT EXISTS idx_slips_created   ON slips(created_at);
 CREATE INDEX IF NOT EXISTS idx_items_slip      ON slip_items(slip_id);
 CREATE INDEX IF NOT EXISTS idx_parts_item      ON slip_item_parts(slip_item_id);

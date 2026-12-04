@@ -89,8 +89,13 @@ class Worker:
             self._polling = True
             self._schedule(POLL_MS, self.poll)
 
+    def stop_polling(self):
+        self._polling = False
+
     def poll(self):
         """Main thread: deliver finished results, then poll again."""
+        if not self._polling:
+            return
         try:
             self.process_results()
             for fn in list(self.extra_pollers):

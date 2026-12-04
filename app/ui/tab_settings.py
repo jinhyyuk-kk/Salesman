@@ -96,6 +96,61 @@ class SettingsTab(Tab):
         for key, name in retro.SKIN_NAMES.items():
             retro.radio(row, name, key, self.skin, command=self.change_skin, font="bold").pack(
                 side="left", padx=2)
+        # 포스기 모드: only this program runs (other programs and the taskbar are closed)
+        row = tk.Frame(box, bg=retro.PANEL)
+        row.pack(fill="x", padx=8, pady=(0, 2))
+        from .. import kiosk
+        self.kiosk_on = tk.IntVar(value=1 if kiosk.is_on() else 0)
+        tk.Checkbutton(row, text="포스기 모드 (켤 때 다른 프로그램 모두 끄기)", variable=self.kiosk_on,
+                       command=self.toggle_kiosk, bg=retro.PANEL, activebackground=retro.PANEL,
+                       font=retro.F["bold"]).pack(side="left")
+        self.shell_btn = retro.button(row, "바탕화면 다시 켜기", self.leave_kiosk, font="small")
+        self.shell_btn.pack(side="left", padx=6)
+        row = tk.Frame(box, bg=retro.PANEL)
+        row.pack(fill="x", padx=8, pady=(0, 6))
+        retro.button(row, "연결된 기기 관리", self.open_devices, bg=retro.INFO_BG, font="small").pack(side="left")
+        self.power_lbl = retro.label(row, "", font="small", fg=retro.GREY_TEXT)
+        self.power_lbl.pack(side="left", padx=8)
+        self.update_kiosk_info()
+
+    def update_kiosk_info(self):
+        from .. import kiosk, power
+        self.power_lbl.configure(text=power.status())
+        self.shell_btn.configure(state="normal" if kiosk.current.active else "disabled")
+
+    def toggle_kiosk(self):
+        from .. import kiosk
+        on = bool(self.kiosk_on.get())
+        if on and not dialogs.yesno(
+                "포스기 모드를 켜면 이 프로그램을 켤 때마다\n"
+                "작업 표시줄과 다른 프로그램(뒤에서 도는 것 포함)이 모두 꺼져요.\n"
+                "다른 프로그램에서 저장하지 않은 내용은 사라져요.\n"
+                "(연결된 기기도 똑같이 돼요. 프로그램을 끄면 바탕화면이 돌아와요.)\n\n켤까요?",
+                self.app.root):
+            self.kiosk_on.set(0)
+            return
+        try:
+            kiosk.set_on(on)
+        except OSError:
+            dialogs.error("설정을 저장하지 못했어요.", self.app.root)
+            self.kiosk_on.set(0 if on else 1)
+            return
+        self.app.devices_changed()
+        if on and not kiosk.current.active and dialogs.yesno("지금 바로 다른 프로그램을 끌까요?", self.app.root):
+            self.app.enter_kiosk()
+        elif not on and kiosk.current.active:
+            self.app.leave_kiosk()
+        self.update_kiosk_info()
+
+    def leave_kiosk(self):
+        """Taskbar back for now (e.g. to copy a file); POS mode stays on for the next start."""
+        self.app.leave_kiosk()
+        self.update_kiosk_info()
+        self.app.flash_status("바탕화면을 다시 켰어요. 다음에 켤 때는 다시 포스기 모드예요.")
+
+    def open_devices(self):
+        from .device_ui import DevicesDialog
+        DevicesDialog(self.app).run()
 
     def change_skin(self):
         name = self.skin.get()
@@ -207,6 +262,7 @@ class SettingsTab(Tab):
         if self.app.current == "settings" and not self.app.closing:
             try:
                 self.update_link_info()
+                self.update_kiosk_info()
             finally:
                 self.app.root.after(2000, self._link_info_tick)
         else:

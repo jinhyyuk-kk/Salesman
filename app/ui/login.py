@@ -8,7 +8,7 @@ from . import retro
 
 
 class LoginFrame(tk.Frame):
-    def __init__(self, root, conn, on_success, on_customer=None, on_tables=None):
+    def __init__(self, root, conn, on_success, on_customer=None, on_tables=None, on_device=None):
         super().__init__(root, bg=retro.BG)
         self.conn = conn
         self.on_success = on_success
@@ -66,6 +66,9 @@ class LoginFrame(tk.Frame):
             if on_tables is not None:
                 retro.button(other, "테이블 관리로 쓰기",
                              lambda: (self.destroy(), on_tables()), bg=retro.OK_BG).pack(side="left", padx=3)
+            if on_device is not None:
+                retro.button(inner, "연결 기기로 쓰기 (관리자가 권한 주기)",
+                             lambda: (self.destroy(), on_device()), bg=retro.WARN_BG).pack(pady=(6, 0))
         if first_entry is not None:
             first_entry.focus_set()
 

@@ -5,8 +5,10 @@
     SalesSlip.exe --selftest --data-dir DIR    no window: sell, export, check; exit 0/1
     SalesSlip.exe --screenshot --data-dir DIR --out OUT   demo data, one PNG per screen
     SalesSlip.exe --customer                  start as the customer screen (2nd laptop)
+    SalesSlip.exe --device                    start as a connected laptop (waits for the admin laptop)
     SalesSlip.exe --autostart                 run by Windows at log-in (festival-day start):
                                               quits at once unless today is a chosen day
+    SalesSlip.exe --shell-guard PID           (POS mode helper) start explorer.exe when PID ends
 
 Heavy libraries (openpyxl, reportlab, hwpx) are imported lazily inside the
 export/import functions so the password window appears quickly.
@@ -23,13 +25,15 @@ def parse_args(argv=None):
     p.add_argument("--selftest", action="store_true")
     p.add_argument("--screenshot", action="store_true")
     p.add_argument("--customer", action="store_true", help="start as the customer screen")
+    p.add_argument("--device", action="store_true", help="start as a connected laptop (waits for the admin)")
     p.add_argument("--autostart", action="store_true", help="festival-day start (Windows log-in)")
+    p.add_argument("--shell-guard", type=int, default=None, help=argparse.SUPPRESS)
     p.add_argument("--out", default="screenshots")
     p.add_argument("--shots", default="all", help="comma separated shot names (screenshot mode)")
     return p.parse_args(argv)
 
 
-def run_app(customer_mode: bool = False, festival: bool = False) -> int:
+def run_app(customer_mode: bool = False, festival: bool = False, device_mode: bool = False) -> int:
     import tkinter as tk
     from app import db, guard
     from app.ui import dialogs, retro
@@ -74,7 +78,11 @@ def run_app(customer_mode: bool = False, festival: bool = False) -> int:
         root.after(200, app.tabs["sell"].offer_recovery)
 
     def login():
-        LoginFrame(root, conn, start, customer, table_manager)
+        LoginFrame(root, conn, start, customer, table_manager, device)
+
+    def device():
+        from app.ui.device_ui import DeviceRunner
+        DeviceRunner(root, conn, on_back=login)
 
     def customer(auto=False):
         from app.ui import customer as customer_mod
@@ -85,13 +93,23 @@ def run_app(customer_mode: bool = False, festival: bool = False) -> int:
         table_ui.start(root, on_back=login)
 
     def begin():
+        from app import devices
         if customer_mode:
             customer(auto=festival)
+        elif device_mode or devices.is_device():     # a connected laptop: wait for the admin laptop
+            device()
         else:
             login()
 
+    from app import kiosk
+
     def ready():
         root.deiconify()
+        if kiosk.is_on() and kiosk.current.start():     # 포스기 모드: only this program stays
+            try:
+                root.attributes("-fullscreen", True)
+            except tk.TclError:
+                pass
         if festival:
             from app import autostart
             from app.ui.autostart_ui import FestivalNotice
@@ -113,12 +131,16 @@ def run_app(customer_mode: bool = False, festival: bool = False) -> int:
     try:
         root.mainloop()
     finally:
+        kiosk.current.stop()             # the taskbar comes back
         power.stop()
     return 0
 
 
 def main(argv=None) -> int:
     args = parse_args(argv)
+    if args.shell_guard:                 # POS mode helper: bring the taskbar back if we crash
+        from app import kiosk
+        return kiosk.run_guard(args.shell_guard)
     from app import paths
     paths.set_data_dir(args.data_dir)
     if args.selftest:
@@ -133,7 +155,7 @@ def main(argv=None) -> int:
         if not autostart.is_festival_day(sched):
             return 0                     # not a festival day: Windows starts as usual
         return run_app(customer_mode=sched["mode"] == "customer", festival=True)
-    return run_app(customer_mode=args.customer)
+    return run_app(customer_mode=args.customer, device_mode=args.device)
 
 
 if __name__ == "__main__":
