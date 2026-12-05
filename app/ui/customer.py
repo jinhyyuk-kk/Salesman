@@ -58,14 +58,31 @@ def save_settings(**kw) -> None:
         log.warning("customer screen settings not saved")
 
 
+# The basic ads of an earlier version: replaced once by the current ones (see ads_dir).
+OLD_BASIC_ADS = ("1_어서오세요.jpg", "2_차례대로.jpg", "3_주문번호.jpg", "4_감사합니다.jpg")
+BASIC_MARK = "ads_basic_v2.txt"      # in data/ (not in ads/): the current basic ads were put in once
+
+
 def ads_dir() -> str:
-    """The ad photo folder (data/ads, next to the program). The first time it is
-    made, the basic ads that come with the app are copied in; the user can delete
-    any of them there, and deleted ones never come back."""
+    """The ad photo folder (data/ads, next to the program). The basic ads that
+    come with the app are copied in once (a folder from an earlier version gets
+    its old basic ads swapped for the new ones, the user's own photos stay); the
+    user can delete any of them there, and deleted ones never come back."""
     d = os.path.join(paths.data_dir(), "ads")
-    if not os.path.isdir(d):
-        os.makedirs(d, exist_ok=True)
+    os.makedirs(d, exist_ok=True)
+    mark = os.path.join(paths.data_dir(), BASIC_MARK)    # outside ads/: "select all, delete" keeps it
+    if not os.path.exists(mark):
+        for n in OLD_BASIC_ADS:
+            try:
+                os.remove(os.path.join(d, n))
+            except OSError:
+                pass
         seed_basic_ads(d)
+        try:
+            with open(mark, "w", encoding="utf-8") as f:
+                f.write("basic ads copied\n")
+        except OSError:
+            log.warning("basic ads mark not written")
     return d
 
 

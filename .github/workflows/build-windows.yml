@@ -163,6 +163,7 @@ jobs:
           $n = @(Get-ChildItem $ads -Filter *.jpg).Count
           Write-Host "basic ads installed: $n"
           if ($n -ne @(Get-ChildItem assets\ads -Filter *.jpg).Count) { throw "basic ads not installed" }
+          if (-not (Test-Path (Join-Path $dir "data\ads_basic_v2.txt"))) { throw "basic ads mark not installed" }
           $first = Get-ChildItem $ads -Filter *.jpg | Select-Object -First 1
           Remove-Item $first.FullName
           $p = Start-Process dist\SalesSlip_Setup.exe -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$dir`"") -PassThru

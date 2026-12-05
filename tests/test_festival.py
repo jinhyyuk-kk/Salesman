@@ -530,6 +530,30 @@ def test_customer_screen_pay_step_and_order(fest, tmp_path):
         win.destroy()
 
 
+def test_old_basic_ads_are_swapped_once_and_own_photos_stay(data_dir):
+    """A folder from the earlier version: its 4 old basic ads go, the new ones come,
+    the user's own photo stays; after that a deleted one never comes back."""
+    from app.ui import customer
+    folder = os.path.join(paths.data_dir(), "ads")
+    os.makedirs(folder)
+    for n in customer.OLD_BASIC_ADS + ("우리가게.jpg",):
+        open(os.path.join(folder, n), "wb").close()
+    customer.ads_dir()
+    names = sorted(os.listdir(folder))
+    assert not set(customer.OLD_BASIC_ADS) & set(names)
+    assert "우리가게.jpg" in names
+    assert os.path.exists(os.path.join(paths.data_dir(), customer.BASIC_MARK))
+    assert [n for n in names if n.startswith("광고_")] == [f"광고_{i:02d}.jpg" for i in range(1, 10)]
+    os.remove(os.path.join(folder, "광고_05.jpg"))
+    customer.ads_dir()
+    assert "광고_05.jpg" not in os.listdir(folder)
+    # the installer copies the mark with the ads: deleting before the first start also sticks
+    assert os.path.exists(paths.resource_path("assets", customer.BASIC_MARK))
+    for n in os.listdir(folder):                           # "select all, delete" in the folder
+        os.remove(os.path.join(folder, n))
+    assert customer.list_ads(customer.ads_dir()) == []     # nothing comes back
+
+
 def test_customer_setup_has_ad_button(fest, monkeypatch, tmp_path):
     app, ids, calls, answers = fest
     from app.ui import customer
@@ -540,10 +564,10 @@ def test_customer_setup_has_ad_button(fest, monkeypatch, tmp_path):
     win = tk.Toplevel(app.root)
     f = customer.CustomerSetup(win, lambda code, peers: None)
     try:
-        assert f.ads_lbl.cget("text") == "광고 사진 4장"          # the basic ads are already in
+        assert f.ads_lbl.cget("text") == "광고 사진 9장"          # the basic ads are already in
         f.pick_ads()
         assert os.path.exists(os.path.join(customer.ads_dir(), "광고.png"))
-        assert f.ads_lbl.cget("text") == "광고 사진 5장"
+        assert f.ads_lbl.cget("text") == "광고 사진 10장"
         assert f.msg.cget("text") == "사진 1장을 넣었어요!"
         opened = []
         monkeypatch.setattr(customer, "open_ads_folder", lambda: opened.append(1) or True)
@@ -604,26 +628,28 @@ def test_basic_ads_are_copied_once_and_can_be_deleted(fest, tmp_path):
     from app.ui.customer import CustomerScreen, TEXT_AD
     app, ids, calls, answers = fest
     basic = customer.basic_ads()
-    assert [os.path.basename(p) for p in basic] == ["1_어서오세요.jpg", "2_차례대로.jpg", "3_주문번호.jpg",
-                                                    "4_감사합니다.jpg"]
+    assert [os.path.basename(p) for p in basic] == [f"광고_{i:02d}.jpg" for i in range(1, 10)]
     from PIL import Image
     for p in basic:
         with Image.open(p) as im:
-            assert im.width > im.height
+            assert im.width == 1340 and im.height < 250
     folder = os.path.join(paths.data_dir(), "ads")
     if os.path.isdir(folder):
         shutil.rmtree(folder)
+    mark = os.path.join(paths.data_dir(), customer.BASIC_MARK)
+    if os.path.exists(mark):
+        os.remove(mark)
     assert customer.ads_dir() == folder
-    assert sorted(os.listdir(folder)) == sorted(os.path.basename(p) for p in basic)
-    os.remove(os.path.join(folder, "1_어서오세요.jpg"))      # the user deletes one
-    assert "1_어서오세요.jpg" not in os.listdir(customer.ads_dir())       # it stays deleted
+    assert sorted(customer.list_ads(folder)) == sorted(os.path.join(folder, os.path.basename(p)) for p in basic)
+    os.remove(os.path.join(folder, "광고_01.jpg"))      # the user deletes one
+    assert "광고_01.jpg" not in os.listdir(customer.ads_dir())       # it stays deleted
     win = tk.Toplevel(app.root)
     win.geometry("1024x768+0+0")
     dl = link.DisplayLink("", (), listen_port=0, send_port=0, use_broadcast=False)
     screen = CustomerScreen(win, dl, ads_folder=folder)
     try:
         assert screen._ads == [TEXT_AD] + customer.list_ads(folder)     # only what is in the folder
-        assert len(screen._ads) == 4
+        assert len(screen._ads) == 9                      # text ad + 8 pictures
         end = time.time() + 15                             # an ad picture really shows
         while screen._ad_img is None and time.time() < end:
             pump(app.root, 0.1)
