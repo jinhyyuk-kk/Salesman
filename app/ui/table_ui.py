@@ -483,7 +483,10 @@ class ManagerScreen:
         title = "주방 (주문 알림)" if self.role == "kitchen" else "테이블 관리"
         tk.Label(bar, text=title, bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_mid"],
                  padx=14, pady=8).pack(side="left")
-        for text, fn in (("끝내기", self.quit), ("전체 화면 F11", self.toggle_full)):
+        keys = [("끝내기", self.quit), ("전체 화면 F11", self.toggle_full)]
+        if self.role == "kitchen" and hasattr(link, "send_stock"):
+            keys.append(("재고 알림", self.open_stock))
+        for text, fn in keys:
             tk.Button(bar, text=text, command=fn, bg=retro.BAR_LINE, fg=retro.WHITE,
                       activebackground=retro.darker(retro.BAR_LINE, 0.8), activeforeground=retro.WHITE,
                       relief="flat", bd=0, font=retro.F["bold"], padx=14, pady=8,
@@ -499,6 +502,10 @@ class ManagerScreen:
                 if self.role == "kitchen" else "손님이 가면 그 테이블을 눌러 '비어 있음'으로 바꿔 주세요.")
         self.hint_lbl = tk.Label(head, text=hint, bg=retro.BG, fg=retro.GREY_TEXT, font=retro.F["normal"])
         self.hint_lbl.pack(side="left", padx=14)
+        self.stock_lbl = tk.Label(self.frame, text="", bg=retro.BG, fg=retro.ERROR_FG, font=retro.F["bold"],
+                                  anchor="w")
+        if self.role == "kitchen":
+            self.stock_lbl.pack(fill="x", padx=16)
         self.board = FloorBoard(self.frame, self.tap, PicCache(self.link.picture), big=True, bg=retro.BG)
         self.board.pack(fill="both", expand=True, padx=8, pady=8)
         w = win.winfo_toplevel()
@@ -535,6 +542,7 @@ class ManagerScreen:
             self.status_lbl.configure(text="✖ 계산대와 연결이 끊겼어요", fg=retro.RED)
         if self.role == "kitchen":
             self._check_orders()
+            self._show_stock()
         tables = from_wire(got[1])
         if not tables:
             self.count_lbl.configure(text="계산대에서 [테이블 번호 쓰기]가 꺼져 있어요", fg=retro.ERROR_FG)
@@ -543,6 +551,22 @@ class ManagerScreen:
         free = sum(1 for t in tables if not t["busy"])
         self.count_lbl.configure(text=f"빈 테이블 {free} / {len(tables)}",
                                  fg=retro.ERROR_FG if free == 0 else retro.PRIMARY)
+
+    # ------------------------------------------------- kitchen stock alerts
+    def open_stock(self):
+        if self.link.stock_menu() is None:
+            dialogs.warn("계산대와 연결이 안 됐어요.\n와이파이와 연결 번호를 확인해 주세요.", self.win)
+            return
+        from .stock_ui import StockPicker
+        StockPicker(self.win, self.link).run()
+        self._show_stock()
+
+    def _show_stock(self):
+        menu = self.link.stock_menu() if hasattr(self.link, "stock_menu") else None
+        marked = [f"{r[1]}({'품절' if r[3] == 'out' else '부족'})" for r in menu or [] if r[3]]
+        text = ("재고 알림 보낸 메뉴: " + ", ".join(marked[:8])) if marked else ""
+        if self.stock_lbl.cget("text") != text:
+            self.stock_lbl.configure(text=text)
 
     # ----------------------------------------------------- kitchen alerts
     def _check_orders(self):

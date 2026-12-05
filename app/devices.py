@@ -36,7 +36,7 @@ ROLE_NAMES = {"": "권한 없음", "pos": "계산", "customer": "손님 화면",
               "second": "두 번째 화면"}
 NAME_MAX = 20
 SYNC_TABLES = ("categories", "products", "set_items")
-SYNC_SETTINGS = ("shop_name", "group_sets", "cash_hundreds", "table_on")
+SYNC_SETTINGS = ("shop_name", "group_sets", "cash_hundreds", "table_on", "stock_alerts")
 BOARD_TOP = 10
 
 

@@ -442,8 +442,18 @@ class RemoteSales:
         link = self.runner.link
         menu = link.take_menu()
         if menu is not None:
+            from .. import stock
+            before = stock.alerts(self.conn)
             if devices.apply_menu(self.conn, menu) and self.app is not None:
                 self.app.mark_changed("products", "settings")
+                if self.menu_ready:              # not on the very first copy
+                    for pid, a in stock.alerts(self.conn).items():
+                        if before.get(pid, {}).get("level") != a["level"]:
+                            alert = stock.describe(self.conn, pid, a["level"], a["from"])
+                            if alert:
+                                self.app.show_stock_alert(alert)
+                    if getattr(self.app, "_stock_alerts", None) is not None:
+                        self.app._stock_alerts.refresh()
             self.menu_ready = True
         elif not self.menu_ready and self.conn.execute("SELECT COUNT(*) FROM products").fetchone()[0]:
             from .. import models

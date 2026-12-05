@@ -41,6 +41,7 @@ MENU_EVERY = 3.0          # seconds between two rounds of the menu copy
 BOARD_EVERY = 2.0
 SALE_RESEND = 1.5         # a sale is sent again until the admin answers
 REQUEST_FOR = 8.0         # a table tap is repeated for this long until the list shows it
+STOCK_FOR = 20.0          # a kitchen stock alert is repeated for this long until the cashier shows it
 PIC_CHUNK = 5000          # base64 characters of a table picture per packet
 PIC_EVERY = 0.6           # seconds between two pictures (each picture goes round and round)
 
@@ -249,6 +250,10 @@ class CashierLink(_Base):
         self._board_at = 0.0
         self._sales: list[tuple[str, dict]] = []
         self._answers: list[tuple[str, bytes]] = []
+        # kitchen stock alerts (stock.py)
+        self._stock: bytes | None = None        # menu + marks for the kitchen laptop
+        self._stock_reqs: list[dict] = []
+        self._stock_seen: dict[str, float] = {}  # request id -> when (each is applied once)
 
     # ---------------------------------------------------- connected laptops
     def set_devices(self, assign: dict | None, kiosk: bool = False, admin: str = "") -> None:
@@ -306,6 +311,22 @@ class CashierLink(_Base):
             self._tseq += 1
         self._wake.set()
 
+    def set_stock(self, menu: list | None) -> None:
+        """[[id, name, category, level], ...] for the kitchen laptop (None = nothing to send)."""
+        if menu is not None:
+            menu = list(menu)
+            while menu and len(encode("stock", self.code, menu=menu)) > MAX_PACKET:
+                menu = menu[:-1]                    # a huge menu: the first ones fit
+        with self._lock:
+            self._stock = None if menu is None else encode("stock", self.code, menu=menu)
+        self._wake.set()
+
+    def pop_stock_requests(self) -> list[dict]:
+        """Stock alerts from the kitchen since the last call (main thread)."""
+        with self._lock:
+            out, self._stock_reqs = self._stock_reqs, []
+        return out
+
     def managers(self) -> list[tuple[str, str]]:
         """Table laptops heard from lately: [(ip, name)] (name ends with '(주방)' for the kitchen)."""
         with self._lock:
@@ -344,6 +365,18 @@ class CashierLink(_Base):
             with self._lock:
                 if len(self._requests) < 100 and req not in self._requests:
                     self._requests.append(req)
+        elif msg.get("t") == "stockreq":
+            rid = msg.get("id")
+            if isinstance(rid, str) and 0 < len(rid) <= 40:
+                with self._lock:
+                    now = time.monotonic()
+                    for k, t in list(self._stock_seen.items()):
+                        if now - t > STOCK_FOR * 3:
+                            del self._stock_seen[k]
+                    if rid not in self._stock_seen and len(self._stock_reqs) < 100:
+                        self._stock_seen[rid] = now
+                        self._stock_reqs.append({"id": rid, "pid": msg.get("pid"), "level": msg.get("level"),
+                                                 "from": str(msg.get("from") or "")[:40]})
         elif msg.get("t") == "dev":
             did = msg.get("id")
             if isinstance(did, str) and len(did) == 12:
@@ -371,6 +404,7 @@ class CashierLink(_Base):
                 known = [ip for ip, _ in self._alive()]
                 tpay = (encode("tables", self.code, seq=self._tseq, tables=self._tables, orders=self._orders)
                         if self._tables is not None else None)
+                spay = self._stock
                 now = time.monotonic()
                 managers = [ip for ip, (_, t) in self._mgr_seen.items() if now - t < ALIVE_SECS]
                 pic_packets = []
@@ -389,6 +423,8 @@ class CashierLink(_Base):
                 self._send(tpay, targets, self.table_port)
                 for pk in pic_packets:
                     self._send(pk, targets, self.table_port)
+            if spay is not None and managers:
+                self._send(spay, list(dict.fromkeys(self.peer_ips + managers)), self.table_port)
 
     def _send_devices(self):
         """Roles + POS mode to every laptop, the menu to 계산 laptops, the board, sale answers."""
@@ -491,6 +527,8 @@ class TableLink(_Base):
         self._got_at = 0.0
         self._cashier = ""
         self._pending: dict[int, tuple[str, str, float]] = {}   # no -> (want, slip, first sent)
+        self._menu: list | None = None          # [[id, name, category, level], ...] from the cashier
+        self._stock_pending: dict[int, tuple[str, str, float]] = {}   # pid -> (level, request id, first sent)
 
     def latest(self):
         """(seq, tables) of the newest table list, or None."""
@@ -516,6 +554,23 @@ class TableLink(_Base):
         with self._lock:
             return {no: w for no, (w, _, _) in self._pending.items()}
 
+    def stock_menu(self) -> list | None:
+        """The cashier's menus with their stock marks: [[id, name, category, level], ...]."""
+        with self._lock:
+            return None if self._menu is None else [list(r) for r in self._menu]
+
+    def stock_pending(self) -> dict[int, str]:
+        """Stock alerts not shown by the cashier yet: {menu id: level}."""
+        with self._lock:
+            return {pid: lv for pid, (lv, _, _) in self._stock_pending.items()}
+
+    def send_stock(self, pid: int, level: str) -> None:
+        """Tell the cashier: menu ``pid`` is "low" / "out" / "" (back again). Repeated until it shows."""
+        import uuid
+        with self._lock:
+            self._stock_pending[int(pid)] = (level or "", uuid.uuid4().hex[:16], time.monotonic())
+        self._wake.set()
+
     def request(self, no: int, want: str, slip: str = "") -> None:
         """Ask the cashier to make table ``no`` free / busy (repeated until it shows)."""
         with self._lock:
@@ -527,6 +582,18 @@ class TableLink(_Base):
             return
         if msg.get("t") == "pic":
             self._got_pic(msg)
+            return
+        if msg.get("t") == "stock":
+            menu = msg.get("menu")
+            if isinstance(menu, list):
+                rows = [r for r in menu if isinstance(r, list) and len(r) >= 4 and isinstance(r[0], int)]
+                with self._lock:
+                    self._menu = rows
+                    self._cashier = self._cashier or ip
+                    now_lv = {r[0]: r[3] or "" for r in rows}
+                    for pid, (lv, _, _) in list(self._stock_pending.items()):
+                        if pid not in now_lv or now_lv[pid] == lv:
+                            del self._stock_pending[pid]     # the cashier has it
             return
         if msg.get("t") != "tables":
             return
@@ -581,6 +648,11 @@ class TableLink(_Base):
                         del self._pending[no]      # gave up; the screen shows the real state again
                 taps = [encode("table", self.code, no=no, want=w, slip=s)
                         for no, (w, s, _) in self._pending.items()]
+                for pid, (_, _, t0) in list(self._stock_pending.items()):
+                    if now - t0 > STOCK_FOR:
+                        del self._stock_pending[pid]
+                taps += [encode("stockreq", self.code, id=rid, pid=pid, level=lv, **{"from": self.name})
+                         for pid, (lv, rid, _) in self._stock_pending.items()]
             targets = list(dict.fromkeys(self._broadcasts() + self.peer_ips + known))
             if now - last_hello >= HELLO_EVERY:
                 self._send(encode("hello", self.code, name=self.name, role=self.role), targets)

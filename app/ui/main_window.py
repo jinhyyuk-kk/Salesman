@@ -17,6 +17,12 @@ AUTO_BACKUP_MS = 30 * 60 * 1000
 WEEKDAYS = "월화수목금토일"
 
 
+def _alert_sound(widget):
+    """The same chime as a new order (kitchen stock alert on the cashier)."""
+    from .. import sound
+    sound.play_order(widget)
+
+
 def set_icon(win) -> None:
     """Title-bar icon: .ico via iconbitmap on Windows, PNG via iconphoto elsewhere."""
     if sys.platform == "win32":
@@ -201,6 +207,7 @@ class App:
             self.shop_label.configure(text=models.shop_name(self.conn))
         if set(kinds) & {"products", "settings"}:
             self.push_devices()          # 계산 laptops get the new menu
+            self.push_stock()
         cur = self.tabs.get(self.current)
         if cur and cur.dirty:
             cur.on_show()
@@ -268,6 +275,7 @@ class App:
                 self.tabs["sell"].push_display()
                 self.push_tables()
                 self.push_devices()
+                self.push_stock()
             else:
                 self.link_error = lk.error
         self.update_link_label()
@@ -345,11 +353,63 @@ class App:
                 self.tables_dialog = None
         self.tabs["sell"].refresh_order()
 
+    # ------------------------------------------------- kitchen stock alerts
+    def push_stock(self):
+        """The menus and their stock marks, for the kitchen laptop."""
+        from .. import stock
+        if self.link is not None and self.remote is None:
+            self.link.set_stock(stock.kitchen_menu(self.conn))
+
+    def stock_alerts(self):
+        if getattr(self, "_stock_alerts", None) is None:
+            from .stock_ui import StockAlerts
+            back = None if self.remote is not None else self.stock_back
+            self._stock_alerts = StockAlerts(self.root, on_back=back, sound=_alert_sound, conn=self.conn)
+        return self._stock_alerts
+
+    def stock_changed(self):
+        """Marks changed: kitchen list, 계산 laptops' menu copy, the sell buttons."""
+        self.push_stock()
+        self.push_devices()
+        try:
+            self.tabs["sell"].apply_stock_marks()
+        except (KeyError, tk.TclError):
+            pass
+        if getattr(self, "_stock_alerts", None) is not None:
+            self._stock_alerts.refresh()
+
+    def show_stock_alert(self, alert: dict):
+        from .. import stock
+        self.stock_alerts().show(alert)
+        self.flash_status("주방 알림: " + stock.alert_text(alert)[0], 8000)
+
+    def stock_back(self, pid: int):
+        """[다시 들어왔어요] on the cashier: take the mark away."""
+        from .. import stock
+        if stock.set_level(self.conn, pid, ""):
+            self.stock_changed()
+
+    def _tick_stock(self):
+        from .. import stock
+        reqs = self.link.pop_stock_requests() if hasattr(self.link, "pop_stock_requests") else []
+        changed = False
+        for req in reqs:
+            alert = stock.apply_request(self.conn, req)
+            if alert is not None:
+                changed = True
+                self.show_stock_alert(alert)
+        if changed:
+            self.stock_changed()
+        elif reqs:
+            self.push_stock()          # resend so the kitchen sees the real marks
+
     def _tick_tables(self):
         """Apply taps from the table-manager laptop (main thread only touches the DB/UI)."""
         if self.closing:
             return
         try:
+            if self.link is not None and self.remote is None:
+                self._tick_stock()
             if self.link is not None:
                 reqs = self.link.pop_requests()
                 if reqs:

@@ -154,16 +154,32 @@ class SellTab(Tab):
                           highlightbackground=edge, highlightcolor=edge, font=retro.F["button"],
                           wraplength=BTN_W - 16, cursor="hand2")
             b.configure(command=lambda pid=pid, b=b: self.add(pid, b))
+            b._base = (color, fg)
             self.buttons.append((pid, cat, b, text))
         self._menu = [[p["name"], p["price"], p["is_set"]] for p in quick][:20]
         self.set_hundreds(models.get_setting(self.conn, "cash_hundreds", "1") == "1")
         self._shop = models.shop_name(self.conn)
         self._build_catbar()
+        self.apply_stock_marks()
         self._cols = 0
         self.layout()
         self.render_cart()
         if removed:
             self.app.flash_status("장바구니에서 숨긴 상품을 뺐어요: " + ", ".join(removed), 6000)
+
+    def apply_stock_marks(self):
+        """[부족] / [품절] on the buttons of menus the kitchen marked (sets with them too)."""
+        from .. import stock
+        from .stock_ui import MARK
+        marks = stock.marked(self.conn)
+        for pid, _, b, text in self.buttons:
+            lv = marks.get(pid, "") if pid != GROUP else ""
+            color, fg = getattr(b, "_base", (b.cget("bg"), b.cget("fg")))
+            if lv == "out":
+                color, fg = retro.PANEL, retro.CANCELED
+            want = MARK.get(lv, "") + text
+            if b.cget("text") != want or b.cget("bg") != color:
+                b.configure(text=want, bg=color, fg=fg, activebackground=retro.darker(color), activeforeground=fg)
 
     def _build_catbar(self):
         for b in self.cat_buttons.values():
@@ -250,6 +266,9 @@ class SellTab(Tab):
             self.render_cart(select=idx)
             return
         choices = None
+        from .stock_ui import confirm_add
+        if not confirm_add(self.conn, pid, self.app.root):
+            return
         p = models.get_product(self.conn, pid)
         if p is not None and p["is_set"] and models.set_has_choice(self.conn, pid):
             choices = self.pick_set_menu(p, button)
