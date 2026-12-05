@@ -517,7 +517,7 @@ def test_customer_done_page_shows_the_table(tapp):
     win = tk.Toplevel(app.root)
     win.geometry("1024x768+0+0")
     screen = CustomerScreen(win, link.DisplayLink("", (), listen_port=0, send_port=0, use_broadcast=False),
-                            builtin=False, touch_lock=False)
+                            touch_lock=False)
     screen._show_done({"order": 7, "total": 2500, "table": 3})
     assert screen.done_title.cget("text") == "테이블 번호" and screen.done_order.cget("text") == "3번"
     assert "3번 테이블" in screen.done_msg.cget("text")

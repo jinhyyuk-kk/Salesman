@@ -239,10 +239,10 @@ def run(out_dir: str, only=None) -> int:
 
 
 def show_builtin_ad(screen):
-    """Put the first built-in ad on the customer screen right now (for the screenshot)."""
+    """Put the first basic ad on the customer screen right now (for the screenshot)."""
     from PIL import Image, ImageTk
-    from .customer import builtin_ads, TREE_MARK
-    ads = [a for a in builtin_ads() if TREE_MARK in os.path.basename(a)]
+    from .customer import basic_ads
+    ads = basic_ads()
     if not ads or screen._ad_size[0] <= 0:
         return
     with Image.open(ads[0]) as im:
@@ -285,12 +285,12 @@ def run_festival(out_dir: str, wanted) -> list[str]:
     cwin = tk.Toplevel(root)
     cwin.title("손님 화면 - 매출 전표기")
     cwin.geometry(f"{root.winfo_width() or 1024}x{root.winfo_height() or 768}+0+0")
-    ads = os.path.join(data, "ads")              # no photos added: the built-in ads show
-    os.makedirs(ads, exist_ok=True)
+    from .customer import ads_dir
+    ads = ads_dir()                              # made now: the basic ads are copied in
     dlink = link.DisplayLink("2222", ["127.0.0.1"], listen_port=link.DISPLAY_PORT,
                              send_port=link.CASHIER_PORT, use_broadcast=False, name="손님노트북")
     dlink.start()
-    screen = CustomerScreen(cwin, dlink, ads_folder=ads, builtin=True, touch_lock=True)
+    screen = CustomerScreen(cwin, dlink, ads_folder=ads, touch_lock=True)
     cwin.withdraw()
 
     def out(name):
@@ -315,7 +315,7 @@ def run_festival(out_dir: str, wanted) -> list[str]:
         show_customer()
         wait_for(lambda: screen._ad_img is not None, 8)      # first ad photo on screen
         _settle(root, 0.8)
-        show_builtin_ad(screen)                              # the 눈꽃 편지 트리 ad that comes with the app
+        show_builtin_ad(screen)                              # a basic ad that comes with the app
         _settle(root, 0.3)
         grab(cwin, out("17_customer_idle"))
         done.append("17_customer_idle")

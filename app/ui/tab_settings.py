@@ -30,6 +30,13 @@ class SettingsTab(Tab):
         self.shop = tk.StringVar()
         retro.entry(box, width=30, var=self.shop).grid(row=2, column=0, sticky="w", padx=8, pady=6)
         retro.button(box, "이름 저장", self.save_shop).grid(row=2, column=1, padx=4)
+        pay = tk.Frame(box, bg=retro.PANEL)
+        pay.grid(row=3, column=0, columnspan=3, sticky="w", padx=8, pady=(0, 6))
+        retro.label(pay, "받는 계산 방법", font="bold").pack(side="left", padx=(0, 6))
+        self.pay_on = {m: tk.IntVar(value=1) for m in models.PAY_METHODS}
+        for m, var in self.pay_on.items():
+            tk.Checkbutton(pay, text=m, variable=var, command=self.save_pay, bg=retro.PANEL,
+                           activebackground=retro.PANEL, font=retro.F["bold"], padx=4).pack(side="left")
 
         # password
         box = retro.panel(wrap)
@@ -219,7 +226,7 @@ class SettingsTab(Tab):
         self.link_info.pack(anchor="w", padx=8, pady=(2, 2))
         retro.label(box, "다른 노트북: [손님 화면으로 쓰기] 또는 [테이블 관리로 쓰기]를 누르고\n"
                          "위 연결 번호를 넣어요. '방화벽' 창이 뜨면 [허용]을 눌러요.",
-                    font="small", justify="left", fg=retro.GREY_TEXT).pack(anchor="w", padx=8, pady=(0, 8))
+                    font="small", justify="left", fg=retro.GREY_TEXT).pack(anchor="w", padx=8, pady=(0, 4))
 
     def toggle_link(self):
         models.set_setting(self.conn, "link_on", "1" if self.link_on.get() else "0")
@@ -292,11 +299,13 @@ class SettingsTab(Tab):
     def _build_menu(self, parent):
         box = retro.panel(parent)
         box.pack(fill="x", pady=4)
-        retro.label(box, "메뉴와 계산 방법", font="title").pack(anchor="w", padx=8, pady=(6, 2))
+        head = tk.Frame(box, bg=retro.PANEL)           # title and button on one row: fits a 1366x768
+        head.pack(fill="x", padx=8, pady=(6, 2))       # laptop screen even with the taskbar showing
+        retro.label(head, "메뉴와 계산 방법", font="title").pack(side="left")
+        retro.button(head, "축제 메뉴 넣기", self.add_festival, bg=retro.OK_BG).pack(side="left", padx=10)
         retro.label(box, "축제 메뉴: 에그마요 2,500 · 햄치즈 2,000 · 망고주스 1,500 · 쿨피스 1,500\n"
                          "세트: 에그마요+음료 3,500 · 햄치즈+음료 3,000 (음료는 망고주스/쿨피스 중 고르기)",
                     font="small", justify="left").pack(anchor="w", padx=8)
-        retro.button(box, "축제 메뉴 넣기", self.add_festival, bg=retro.OK_BG).pack(anchor="w", padx=8, pady=4)
         self.group_sets = tk.IntVar()
         tk.Checkbutton(box, text="세트를 버튼 하나로 묶기 (세트 → 메뉴 → 음료 순서로 고르기)",
                        variable=self.group_sets, command=self.toggle_group, bg=retro.PANEL,
@@ -304,7 +313,7 @@ class SettingsTab(Tab):
         self.hundreds = tk.IntVar()
         tk.Checkbutton(box, text="받은 돈은 00 빼고 쓰기 (15 → 1,500원)",
                        variable=self.hundreds, command=self.toggle_hundreds, bg=retro.PANEL,
-                       activebackground=retro.PANEL, font=retro.F["normal"]).pack(anchor="w", padx=6, pady=(0, 8))
+                       activebackground=retro.PANEL, font=retro.F["normal"]).pack(anchor="w", padx=6, pady=(0, 4))
 
     def add_festival(self):
         from .. import presets
@@ -339,6 +348,9 @@ class SettingsTab(Tab):
         self.update_link_info()
         self.shop.set(models.shop_name(self.conn))
         self._snapshot = self.shop.get()
+        on = models.pay_methods(self.conn)
+        for m, var in self.pay_on.items():
+            var.set(1 if m in on else 0)
         files = db.list_backups()
         latest = os.path.basename(files[0]) if files else "없음"
         self.backup_info.configure(text=f"저장 위치: {paths.backup_dir()}\n백업 파일 {len(files)}개 · 가장 최근: {latest}")
@@ -358,6 +370,19 @@ class SettingsTab(Tab):
         self._snapshot = name
         self.app.mark_changed("settings")
         self.app.flash_status("이름을 저장했어요.")
+
+    def save_pay(self):
+        """현금 / 카드 / 계좌이체 on or off (saved right away; at least one stays on)."""
+        want = [m for m, var in self.pay_on.items() if var.get()]
+        try:
+            on = models.set_pay_methods(self.conn, want)
+        except models.UserError as e:
+            dialogs.warn(str(e), self.app.root)
+            for m, var in self.pay_on.items():
+                var.set(1 if m in models.pay_methods(self.conn) else 0)
+            return
+        self.app.mark_changed("settings")
+        self.app.flash_status("계산 방법: " + " · ".join(on))
 
     def change_password(self):
         if not models.check_password(self.conn, self.pw_old.get()):

@@ -41,6 +41,21 @@ jobs:
           --exclude-module numpy --exclude-module pandas --exclude-module matplotlib
           main.py
 
+      # Folder build (same options as build_fast.bat) for the installer: no
+      # unpacking at every start, so it opens much faster on slow eMMC laptops.
+      - name: Build folder exe (for the installer)
+        run: >
+          python -m PyInstaller --noconfirm --onedir --windowed
+          --name "SalesSlip"
+          --workpath build\onedir
+          --icon assets\icon.ico
+          --version-file version_info.txt
+          --add-data "assets;assets"
+          --collect-data hwpx
+          --exclude-module pypdf --exclude-module pytest
+          --exclude-module numpy --exclude-module pandas --exclude-module matplotlib
+          main.py
+
       - name: Check publisher in exe properties
         shell: pwsh
         run: |
@@ -62,6 +77,15 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "selftest failed with exit code $($p.ExitCode)" }
           New-Item -ItemType Directory -Force -Path out | Out-Null
           Copy-Item (Join-Path $dir "selftest.log") out\
+          # the folder build (installer) must work too; compare how long each takes
+          $dir2 = Join-Path $env:RUNNER_TEMP "selftest_dir"
+          $sw2 = [Diagnostics.Stopwatch]::StartNew()
+          $p2 = Start-Process -FilePath "dist\SalesSlip\SalesSlip.exe" -ArgumentList @("--selftest", "--data-dir", "`"$dir2`"") -PassThru
+          $null = $p2.Handle
+          if (-not $p2.WaitForExit(120000)) { $p2.Kill(); throw "folder selftest timed out (120 s)" }
+          $sw2.Stop()
+          Write-Host ("folder exe wall time: {0:N1} s (one-file: {1:N1} s)" -f $sw2.Elapsed.TotalSeconds, $sw.Elapsed.TotalSeconds)
+          if ($p2.ExitCode -ne 0) { Get-Content (Join-Path $dir2 "selftest.log"); throw "folder selftest failed ($($p2.ExitCode))" }
 
       - name: Windows screenshots (--screenshot)
         shell: pwsh
@@ -90,6 +114,7 @@ jobs:
           Copy-Item dist\SalesSlip.exe "$env:RUNNER_TEMP\sign_test.exe"
           ./tools/sign.ps1 -Files "$env:RUNNER_TEMP\sign_test.exe" -TestCert
           ./tools/sign.ps1 -Files dist\SalesSlip.exe -PfxBase64 "$env:CODESIGN_PFX" -PfxPassword "$env:CODESIGN_PASSWORD"
+          ./tools/sign.ps1 -Files dist\SalesSlip\SalesSlip.exe -PfxBase64 "$env:CODESIGN_PFX" -PfxPassword "$env:CODESIGN_PASSWORD"
 
       - name: Build installer (Inno Setup)
         shell: pwsh
@@ -120,7 +145,21 @@ jobs:
           if ($p.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\setup.log" -Tail 30; throw "setup exit code $($p.ExitCode)" }
           $exe = Join-Path $dir "SalesSlip.exe"
           if (-not (Test-Path $exe)) { throw "SalesSlip.exe was not installed" }
-          if ((Get-FileHash $exe).Hash -ne (Get-FileHash dist\SalesSlip.exe).Hash) { throw "installed exe differs" }
+          if ((Get-FileHash $exe).Hash -ne (Get-FileHash dist\SalesSlip\SalesSlip.exe).Hash) { throw "installed exe differs" }
+          if (-not (Test-Path (Join-Path $dir "_internal"))) { throw "folder build files missing" }
+          # basic ads are in the ads folder; one deleted by hand stays deleted after an update
+          $ads = Join-Path $dir "data\ads"
+          $n = @(Get-ChildItem $ads -Filter *.jpg).Count
+          Write-Host "basic ads installed: $n"
+          if ($n -ne @(Get-ChildItem assets\ads -Filter *.jpg).Count) { throw "basic ads not installed" }
+          $first = Get-ChildItem $ads -Filter *.jpg | Select-Object -First 1
+          Remove-Item $first.FullName
+          $p = Start-Process dist\SalesSlip_Setup.exe -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$dir`"") -PassThru
+          $null = $p.Handle
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "update setup timed out" }
+          if (Test-Path $first.FullName) { throw "a deleted ad came back after the update" }
+          $sc = Join-Path ([Environment]::GetFolderPath("Programs")) "매출 전표기 광고 사진 폴더.lnk"
+          if (-not (Test-Path $sc)) { throw "ads folder shortcut missing" }
           $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6C2F4E1A-8B3D-4F7A-9E25-5A1D0C7B3E94}_is1"
           $reg = Get-ItemProperty $key
           "DisplayName=$($reg.DisplayName) Publisher=$($reg.Publisher) Version=$($reg.DisplayVersion)"

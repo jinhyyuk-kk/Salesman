@@ -78,9 +78,9 @@ class SellTab(Tab):
         pay.pack(side="bottom", fill="x", padx=6, pady=2)
         retro.label(pay, "결제", font="bold").pack(side="left", padx=(0, 4))
         self.pay = tk.StringVar(value="현금")
-        for m in models.PAY_METHODS:
-            retro.radio(pay, m, m, self.pay, command=self.update_totals, padx=6).pack(
-                side="left", fill="x", expand=True, padx=1)
+        self.pay_radios = {m: retro.radio(pay, m, m, self.pay, command=self.update_totals, padx=6)
+                           for m in models.PAY_METHODS}
+        self.apply_pay_methods(refresh=False)     # the totals are drawn at the end of build()
 
         # one row of big keys (touch); the F-key bar below shows the keys (F6, F8, Esc)
         ctl = tk.Frame(right, bg=retro.PANEL)
@@ -161,11 +161,31 @@ class SellTab(Tab):
         self._shop = models.shop_name(self.conn)
         self._build_catbar()
         self.apply_stock_marks()
+        self.apply_pay_methods()
         self._cols = 0
         self.layout()
         self.render_cart()
         if removed:
             self.app.flash_status("장바구니에서 숨긴 상품을 뺐어요: " + ", ".join(removed), 6000)
+
+    def pay_methods(self) -> tuple[str, ...]:
+        return models.pay_methods(self.conn)
+
+    def default_pay(self) -> str:
+        """현금 when it is on, else the first method that is on."""
+        return self.pay_methods()[0]
+
+    def apply_pay_methods(self, refresh: bool = True):
+        """Show only the payment methods the shop takes (설정)."""
+        on = self.pay_methods()
+        for m, r in self.pay_radios.items():
+            r.pack_forget()
+        for m in on:
+            self.pay_radios[m].pack(side="left", fill="x", expand=True, padx=1)
+        if self.pay.get() not in on:
+            self.pay.set(on[0])
+            if refresh:
+                self.update_totals()
 
     def apply_stock_marks(self):
         """[부족] / [품절] on the buttons of menus the kitchen marked (sets with them too)."""
@@ -605,7 +625,7 @@ class SellTab(Tab):
         if self.app.remote is not None:    # 계산 기기: the sale is saved on the admin laptop
             self.app.remote.sell(self.cart, pay, received, change)
             self.received.set("")
-            self.pay.set("현금")
+            self.pay.set(self.default_pay())
             self.back_to_pick(push=False)
             self.render_cart()
             return
@@ -622,7 +642,7 @@ class SellTab(Tab):
         order = models.order_number(slip_no)
         self._last_done = (order, change, table)
         self.received.set("")
-        self.pay.set("현금")
+        self.pay.set(self.default_pay())
         self.back_to_pick(push=False)
         self.render_cart()
         self.app.mark_changed("slips")

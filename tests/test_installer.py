@@ -21,5 +21,6 @@ def test_installer_script_has_bom_publisher_and_same_version():
     assert f"filevers=({ver.replace('.', ', ')}, 0)" in vi
     assert "AppPublisher=Jinix" in iss and "'CompanyName', 'Jinix'" in vi
     assert "PrivilegesRequired=lowest" in iss          # no administrator needed
-    assert 'Source: "dist\\SalesSlip.exe"' in iss
+    assert 'Source: "dist\\SalesSlip\\*"' in iss and "recursesubdirs" in iss    # folder build: fast start
+    assert 'DestDir: "{app}\\data\\ads"' in iss and "Check: FirstAds" in iss   # basic ads, first install only
     assert "OutputBaseFilename=SalesSlip_Setup" in iss

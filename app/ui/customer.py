@@ -17,6 +17,7 @@ import os
 import queue
 import shutil
 import threading
+import sys
 import time
 import tkinter as tk
 
@@ -58,27 +59,55 @@ def save_settings(**kw) -> None:
 
 
 def ads_dir() -> str:
+    """The ad photo folder (data/ads, next to the program). The first time it is
+    made, the basic ads that come with the app are copied in; the user can delete
+    any of them there, and deleted ones never come back."""
     d = os.path.join(paths.data_dir(), "ads")
-    os.makedirs(d, exist_ok=True)
+    if not os.path.isdir(d):
+        os.makedirs(d, exist_ok=True)
+        seed_basic_ads(d)
     return d
+
+
+def basic_ads() -> list[str]:
+    """The basic ads that come with the app (assets/ads)."""
+    return list_ads(paths.resource_path("assets", "ads"))
+
+
+def seed_basic_ads(folder: str) -> int:
+    """Copy the basic ads into ``folder`` (files already there are kept). Returns how many."""
+    n = 0
+    for src in basic_ads():
+        dst = os.path.join(folder, os.path.basename(src))
+        if os.path.exists(dst):
+            continue
+        try:
+            shutil.copyfile(src, dst)
+            n += 1
+        except OSError:
+            log.warning("basic ad not copied: %s", os.path.basename(src))
+    return n
+
+
+def open_ads_folder() -> bool:
+    """Show the ad folder in Explorer (Windows) so photos can be deleted by hand."""
+    folder = ads_dir()
+    try:
+        if sys.platform == "win32":
+            os.startfile(folder)          # noqa: S606 - opens the user's own folder
+        else:
+            import subprocess
+            subprocess.Popen(["xdg-open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except (OSError, AttributeError):
+        log.warning("ads folder not opened")
+        return False
 
 
 TEXT_AD = "<세트 메뉴 글씨>"     # place in the ad rotation for the set-menu text
 
 
-TREE_MARK = "눈꽃편지트리"     # file-name part of the 눈꽃 편지 트리 ads
 NO_TOUCH = "CustomerNoTouch"   # bind tag that swallows taps and clicks on the customer screen
-
-
-def builtin_ads(tree: bool = True) -> list[str]:
-    """Ads that come with the app (assets/ads): 지혜's 22, then 눈꽃 편지 트리 (if tree)."""
-    ads = list_ads(paths.resource_path("assets", "ads"))
-    return [a for a in ads if tree or TREE_MARK not in os.path.basename(a)]
-
-
-def builtin_ads_on() -> bool:
-    """Show the 눈꽃 편지 트리 ads too (setup page checkbox)."""
-    return bool(load_settings().get("builtin_ads", True))
 
 
 def touch_lock_on() -> bool:
@@ -150,9 +179,8 @@ def add_ad_photos(parent, folder: str | None = None) -> int:
 
 class CustomerScreen:
     def __init__(self, win, link, on_quit=None, ads_folder: str | None = None,
-                 builtin: bool | None = None, touch_lock: bool | None = None):
+                 touch_lock: bool | None = None):
         self.win = win
-        self.builtin = builtin_ads_on() if builtin is None else builtin
         self.touch_lock = touch_lock_on() if touch_lock is None else touch_lock
         self.link = link
         self.on_quit = on_quit
@@ -488,8 +516,8 @@ class CustomerScreen:
 
     # ----------------------------------------------------------------- ads
     def reload_ads(self):
-        """Rotation: set-menu text, the user's photos, 지혜's 22 ads, 눈꽃 편지 트리 ads."""
-        self._ads = [TEXT_AD] + list_ads(self.ads_folder) + builtin_ads(tree=self.builtin)
+        """Rotation: set-menu text, then the photos in the ads folder (basic ads + the user's)."""
+        self._ads = [TEXT_AD] + list_ads(self.ads_folder)
         self._ad_i = 0
         self._ad_cache.clear()
         self._show_text_ad()
@@ -655,10 +683,11 @@ class CustomerSetup(tk.Frame):
             side="left", padx=4)
         self.ads_lbl = retro.label(ads, "", font="small")
         self.ads_lbl.pack(side="left", padx=4)
-        self.builtin = tk.IntVar(value=1 if cfg.get("builtin_ads", True) else 0)
-        tk.Checkbutton(inner, text="눈꽃 편지 트리 광고도 보여 주기", variable=self.builtin,
-                       command=self._save_builtin, bg=retro.PANEL, activebackground=retro.PANEL,
-                       font=retro.F["bold"], padx=6, pady=6).pack(pady=(6, 0))
+        folder = tk.Frame(inner, bg=retro.PANEL)
+        folder.pack(pady=(6, 0))
+        retro.button(folder, "광고 사진 폴더 열기 (지우기)", self.open_folder, font="bold").pack(side="left", padx=4)
+        retro.label(folder, "필요 없는 사진은 폴더에서 지우면 돼요.", font="small", fg=retro.GREY_TEXT).pack(
+            side="left", padx=4)
         self.touch = tk.IntVar(value=1 if cfg.get("touch_lock", True) else 0)
         tk.Checkbutton(inner, text="손님 화면 터치 막기 (키보드만: F11 전체 화면, Ctrl+Q 끝내기)",
                        variable=self.touch, command=self._save_touch, bg=retro.PANEL,
@@ -675,10 +704,11 @@ class CustomerSetup(tk.Frame):
 
     def _count_ads(self):
         n = len(list_ads(ads_dir()))
-        self.ads_lbl.configure(text=f"넣은 사진 {n}장" if n else "넣은 사진 없음 (세트 메뉴 글씨는 늘 나와요)")
+        self.ads_lbl.configure(text=f"광고 사진 {n}장" if n else "광고 사진 없음 (세트 메뉴 글씨는 늘 나와요)")
 
-    def _save_builtin(self):
-        save_settings(builtin_ads=bool(self.builtin.get()))
+    def open_folder(self):
+        if not open_ads_folder():
+            self.msg.configure(text="폴더를 열지 못했어요.", fg=retro.ERROR_FG)
 
     def edit_schedule(self):
         from .autostart_ui import edit_schedule

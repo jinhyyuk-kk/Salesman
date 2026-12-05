@@ -1,13 +1,14 @@
 """Festival menu (지혜's 22), the one 세트 button with number keys, and the
 customer screen on a second laptop (network link + screen)."""
 import os
+import shutil
 import time
 
 import pytest
 
 from conftest import new_tk_root  # noqa: E402
 
-from app import cart as cart_mod, db, link, models as m, presets
+from app import cart as cart_mod, db, link, models as m, paths, presets
 
 
 # ------------------------------------------------------------ the menu ---
@@ -539,18 +540,15 @@ def test_customer_setup_has_ad_button(fest, monkeypatch, tmp_path):
     win = tk.Toplevel(app.root)
     f = customer.CustomerSetup(win, lambda code, peers: None)
     try:
-        assert "세트 메뉴 글씨" in f.ads_lbl.cget("text")
+        assert f.ads_lbl.cget("text") == "광고 사진 4장"          # the basic ads are already in
         f.pick_ads()
         assert os.path.exists(os.path.join(customer.ads_dir(), "광고.png"))
-        assert f.ads_lbl.cget("text") == "넣은 사진 1장"
+        assert f.ads_lbl.cget("text") == "광고 사진 5장"
         assert f.msg.cget("text") == "사진 1장을 넣었어요!"
-        assert f.builtin.get() == 1                        # 눈꽃 편지 트리 ad on by default
-        f.builtin.set(0)
-        f._save_builtin()
-        assert customer.builtin_ads_on() is False
-        f.builtin.set(1)
-        f._save_builtin()
-        assert customer.builtin_ads_on() is True
+        opened = []
+        monkeypatch.setattr(customer, "open_ads_folder", lambda: opened.append(1) or True)
+        f.open_folder()
+        assert opened == [1]
     finally:
         win.destroy()
 
@@ -600,40 +598,49 @@ def test_empty_received_means_exact_on_customer_screen(fest, tmp_path):
         win.destroy()
 
 
-def test_builtin_christmas_ads_in_rotation(fest, tmp_path):
+def test_basic_ads_are_copied_once_and_can_be_deleted(fest, tmp_path):
+    """The basic ads go into data/ads the first time; deleted ones never come back."""
     from app.ui import customer
     from app.ui.customer import CustomerScreen, TEXT_AD
     app, ids, calls, answers = fest
-    built = customer.builtin_ads()
-    assert [os.path.basename(p) for p in built] == ["1_지혜22_에그마요세트.jpg", "2_지혜22_망고주스.jpg",
-                                                    "3_눈꽃편지트리.jpg", "4_눈꽃편지트리.jpg"]
+    basic = customer.basic_ads()
+    assert [os.path.basename(p) for p in basic] == ["1_어서오세요.jpg", "2_차례대로.jpg", "3_주문번호.jpg",
+                                                    "4_감사합니다.jpg"]
     from PIL import Image
-    for p in built:
+    for p in basic:
         with Image.open(p) as im:
             assert im.width > im.height
+    folder = os.path.join(paths.data_dir(), "ads")
+    if os.path.isdir(folder):
+        shutil.rmtree(folder)
+    assert customer.ads_dir() == folder
+    assert sorted(os.listdir(folder)) == sorted(os.path.basename(p) for p in basic)
+    os.remove(os.path.join(folder, "1_어서오세요.jpg"))      # the user deletes one
+    assert "1_어서오세요.jpg" not in os.listdir(customer.ads_dir())       # it stays deleted
     win = tk.Toplevel(app.root)
     win.geometry("1024x768+0+0")
-    dl = lambda: link.DisplayLink("", (), listen_port=0, send_port=0, use_broadcast=False)
-    screen = CustomerScreen(win, dl(), ads_folder=str(tmp_path))
+    dl = link.DisplayLink("", (), listen_port=0, send_port=0, use_broadcast=False)
+    screen = CustomerScreen(win, dl, ads_folder=folder)
     try:
-        assert screen._ads == [TEXT_AD] + built            # set-menu text, then the tree ads
-        assert screen._showing_text_ad()
-        end = time.time() + 15                             # the tree ad picture really shows
+        assert screen._ads == [TEXT_AD] + customer.list_ads(folder)     # only what is in the folder
+        assert len(screen._ads) == 4
+        end = time.time() + 15                             # an ad picture really shows
         while screen._ad_img is None and time.time() < end:
             pump(app.root, 0.1)
         assert screen._ad_img is not None and screen.ad_lbl.cget("text") == ""
     finally:
         screen.close()
         win.destroy()
-    customer.save_settings(builtin_ads=False)              # can be turned off on the setup page
+    for n in os.listdir(folder):                           # all deleted: only the set-menu text
+        os.remove(os.path.join(folder, n))
     win = tk.Toplevel(app.root)
-    screen = CustomerScreen(win, dl(), ads_folder=str(tmp_path))
+    screen = CustomerScreen(win, link.DisplayLink("", (), listen_port=0, send_port=0, use_broadcast=False),
+                            ads_folder=customer.ads_dir())
     try:
-        assert screen._ads == [TEXT_AD] + built[:2]        # 지혜's 22 ads stay, tree ads off
+        assert screen._ads == [TEXT_AD]
     finally:
         screen.close()
         win.destroy()
-    customer.save_settings(builtin_ads=True)
 
 
 def test_broken_ad_photo_is_skipped_quickly(fest, tmp_path):
@@ -643,7 +650,7 @@ def test_broken_ad_photo_is_skipped_quickly(fest, tmp_path):
     win = tk.Toplevel(app.root)
     win.geometry("1024x768+0+0")
     screen = CustomerScreen(win, link.DisplayLink("", (), listen_port=0, send_port=0, use_broadcast=False),
-                            ads_folder=str(tmp_path), builtin=False)
+                            ads_folder=str(tmp_path))
     try:
         bad = str(tmp_path / "broken.jpg")
         assert screen._ads[:2] == [TEXT_AD, bad]
@@ -970,3 +977,49 @@ def test_pay_window_fits_a_768_pixel_high_screen(fest):
     if d.winfo_width() < root.winfo_width():
         assert abs(mid_d - mid_r) <= 40, (d.winfo_rootx(), d.winfo_width(), root.winfo_rootx(), root.winfo_width())
     sell.back_to_pick()
+
+
+def test_payment_methods_can_be_turned_off(fest):
+    """설정 → 받는 계산 방법: a cash-only booth turns 카드 / 계좌이체 off."""
+    app, ids, calls, answers = fest
+    conn = app.conn
+    assert m.pay_methods(conn) == ("현금", "카드", "계좌이체")
+    with pytest.raises(m.UserError):
+        m.set_pay_methods(conn, [])                        # at least one stays on
+    settings = app.tabs["settings"]
+    app.show_tab("settings")
+    settings.pay_on["카드"].set(0)
+    settings.pay_on["계좌이체"].set(0)
+    settings.save_pay()
+    assert m.pay_methods(conn) == ("현금",)
+    settings.pay_on["현금"].set(0)                          # all off: refused, 현금 comes back
+    settings.save_pay()
+    assert "하나 이상" in calls["warn"][-1] and settings.pay_on["현금"].get() == 1
+    assert m.pay_methods(conn) == ("현금",)
+    sell = app.tabs["sell"]
+    app.show_tab("sell")
+    shown = [mth for mth, r in sell.pay_radios.items() if r.winfo_manager()]
+    assert shown == ["현금"]
+    root = app.root
+    sell._digit(Ev(root), 1)
+    sell._enter(Ev(root))
+    d = sell.pay_dialog
+    radios = []
+
+    def walk(w):
+        for ch in w.winfo_children():
+            if isinstance(ch, tk.Radiobutton):
+                radios.append(ch.cget("text"))
+            walk(ch)
+    walk(d)
+    assert radios == ["현금"]
+    d.done()
+    assert conn.execute("SELECT pay_method FROM slips ORDER BY id DESC LIMIT 1").fetchone()[0] == "현금"
+    # card only: the sell screen starts on 카드
+    m.set_pay_methods(conn, ["카드"])
+    app.mark_changed("settings")
+    app.show_tab("sell")
+    assert sell.pay.get() == "카드"
+    assert [mth for mth, r in sell.pay_radios.items() if r.winfo_manager()] == ["카드"]
+    m.set_pay_methods(conn, m.PAY_METHODS)
+    app.mark_changed("settings")

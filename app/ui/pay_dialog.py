@@ -51,7 +51,10 @@ class PayDialog(tk.Toplevel):
         methods = tk.Frame(body, bg=retro.PANEL)
         methods.pack(fill="x", pady=(0, 4))
         retro.label(methods, "결제", font="bold").pack(side="left", padx=(0, 4))
-        for m in models.PAY_METHODS:
+        on = models.pay_methods(sell.conn)
+        if sell.pay.get() not in on:
+            sell.pay.set(on[0])
+        for m in on:
             retro.radio(methods, m, m, sell.pay, command=self.on_method, pady=10).pack(
                 side="left", fill="x", expand=True, padx=2)
         retro.button(methods, "할인 F6", sell.ask_discount, bg=retro.WARN_BG, font="button").pack(

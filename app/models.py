@@ -15,6 +15,24 @@ import re
 from .db import transaction
 
 PAY_METHODS = ("현금", "카드", "계좌이체")
+
+
+def pay_methods(conn) -> tuple[str, ...]:
+    """The ways this shop takes money (설정: 현금 / 카드 / 계좌이체 on or off). Never empty."""
+    raw = get_setting(conn, "pay_methods")
+    if raw is None:
+        return PAY_METHODS
+    on = tuple(m for m in PAY_METHODS if m in raw.split(","))
+    return on or PAY_METHODS
+
+
+def set_pay_methods(conn, methods) -> tuple[str, ...]:
+    """Turn payment methods on/off. At least one must stay on (UserError)."""
+    on = tuple(m for m in PAY_METHODS if m in set(methods))
+    if not on:
+        raise UserError("계산 방법을 하나 이상 켜 주세요.")
+    set_setting(conn, "pay_methods", ",".join(on))
+    return on
 DEFAULT_CATEGORY = "기타"
 SET_CATEGORY = "세트"
 
