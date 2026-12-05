@@ -17,6 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "tools", "ads_source.webp")
 OUT = os.path.join(ROOT, "assets", "ads")
 WIDTH = 1340
+HEIGHT = 210             # every banner the same size (the cut ones differ by a pixel)
 SKIP = 1                 # the 1st banner has no text: not used
 BANDS = 10
 
@@ -49,8 +50,7 @@ def main():
     for n in os.listdir(OUT):                     # rebuild the whole folder
         os.remove(os.path.join(OUT, n))
     for i, b in enumerate(banners(im)[SKIP:], start=1):
-        h = round(b.height * WIDTH / b.width)
-        b.resize((WIDTH, h), Image.LANCZOS).save(os.path.join(OUT, f"광고_{i:02d}.jpg"),
+        b.resize((WIDTH, HEIGHT), Image.LANCZOS).save(os.path.join(OUT, f"광고_{i:02d}.jpg"),
                                                   quality=92, optimize=True)
     # assets/ads_basic_v2.txt (committed) is the mark the installer puts in data/ with the
     # ads, so the app never puts deleted ones back (app/ui/customer.py BASIC_MARK)

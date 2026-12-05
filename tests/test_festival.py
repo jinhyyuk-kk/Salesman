@@ -654,6 +654,11 @@ def test_basic_ads_are_copied_once_and_can_be_deleted(fest, tmp_path):
         while screen._ad_img is None and time.time() < end:
             pump(app.root, 0.1)
         assert screen._ad_img is not None and screen.ad_lbl.cget("text") == ""
+        # the strip takes the banner's shape: the photo fills it, no dark bars around it
+        assert abs(screen._ad_ratio - 210 / 1340) < 0.01
+        bw, bh = screen.ad_box.winfo_width(), screen.ad_box.winfo_height()
+        iw, ih = screen._ad_img.width(), screen._ad_img.height()
+        assert abs(iw - bw) <= 2 and abs(ih - bh) <= 3, (bw, bh, iw, ih)
     finally:
         screen.close()
         win.destroy()

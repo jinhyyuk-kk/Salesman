@@ -132,6 +132,32 @@ def touch_lock_on() -> bool:
     return bool(load_settings().get("touch_lock", True))
 
 
+AD_RATIO = 210 / 1340         # height / width of the basic ad banners
+AD_MAX_SHARE = 0.32           # the ad strip never takes more than this much of the screen height
+
+
+def ad_ratio(photos) -> float:
+    """Height / width the ad strip should have: the most common shape of the photos
+    (only the file header is read), so a photo fills the strip with no dark bars."""
+    shapes = []
+    try:
+        from PIL import Image
+        for p in photos[:30]:
+            try:
+                with Image.open(p) as im:
+                    w, h = im.size
+                if w > 0 and h > 0:
+                    shapes.append(round(h / w, 3))
+            except Exception:
+                continue
+    except ImportError:
+        pass
+    if not shapes:
+        return AD_RATIO
+    r = max(set(shapes), key=shapes.count)
+    return min(0.6, max(0.08, r))
+
+
 def list_ads(folder: str | None = None) -> list[str]:
     folder = folder or ads_dir()
     try:
@@ -169,7 +195,10 @@ class AdLoader:
                 with Image.open(path) as im:
                     im.draft("RGB", (w, h))          # fast JPEG downscale while decoding
                     im = im.convert("RGB")
-                    im.thumbnail((w, h), Image.LANCZOS)
+                    if abs(im.width * h / (im.height * w) - 1) <= 0.03:
+                        im = im.resize((w, h), Image.LANCZOS)    # nearly the strip's shape: fill it exactly
+                    else:
+                        im.thumbnail((w, h), Image.LANCZOS)
                     self.results.put((path, w, h, im.copy()))
             except Exception:   # a broken photo is skipped, never stops the screen
                 log.warning("ad photo skipped: %s", os.path.basename(path))
@@ -213,6 +242,7 @@ class CustomerScreen:
         self._ad_img = None
         self._ad_cache: dict = {}
         self._ad_size = (0, 0)
+        self._ad_ratio = AD_RATIO
         self.loader = AdLoader()
         self.closed = False
         self._build()
@@ -249,7 +279,7 @@ class CustomerScreen:
         self.ad_box.pack(side="bottom", fill="x", padx=8, pady=(4, 8))
         self.ad_box.pack_propagate(False)
         self.ad_lbl = tk.Label(self.ad_box, bg=AD_BG, fg=retro.WHITE, font=retro.F["c_big"],
-                               justify="center", wraplength=900)
+                               justify="center", wraplength=900, bd=0, padx=0, pady=0, highlightthickness=0)
         self.ad_lbl.pack(fill="both", expand=True)
         self.ad_box.bind("<Configure>", self._on_ad_resize)
 
@@ -535,9 +565,27 @@ class CustomerScreen:
     def reload_ads(self):
         """Rotation: set-menu text, then the photos in the ads folder (basic ads + the user's)."""
         self._ads = [TEXT_AD] + list_ads(self.ads_folder)
+        self._ad_ratio = ad_ratio(self._ads[1:])
         self._ad_i = 0
         self._ad_cache.clear()
         self._show_text_ad()
+        self._fit_ad_height()
+
+    AD_PAD = 0                      # the photo fills the strip edge to edge (no dark frame)
+
+    def _fit_ad_height(self, width: int | None = None):
+        """The ad strip takes the photos' shape: as tall as the width needs, no dark bars."""
+        try:
+            width = width or self.ad_box.winfo_width()
+            if width <= 1:
+                return
+            screen_h = max(self.win.winfo_toplevel().winfo_height(), 300)
+            h = round((width - self.AD_PAD) * self._ad_ratio) + self.AD_PAD
+            h = max(80, min(h, int(screen_h * AD_MAX_SHARE)))
+            if abs(int(self.ad_box.cget("height")) - h) > 1:
+                self.ad_box.configure(height=h)
+        except tk.TclError:
+            pass
 
     def _showing_text_ad(self) -> bool:
         return 0 <= self._ad_i < len(self._ads) and self._ads[self._ad_i] == TEXT_AD
@@ -553,8 +601,9 @@ class CustomerScreen:
         self.ad_box.configure(bg=retro.ACCENT)
 
     def _on_ad_resize(self, event):
-        size = (max(50, event.width - 10), max(50, event.height - 10))
-        if abs(size[0] - self._ad_size[0]) > 20 or abs(size[1] - self._ad_size[1]) > 20:
+        self._fit_ad_height(event.width)
+        size = (max(50, event.width - self.AD_PAD), max(50, event.height - self.AD_PAD))
+        if abs(size[0] - self._ad_size[0]) > 3 or abs(size[1] - self._ad_size[1]) > 3:   # edge to edge
             self._ad_size = size
             self._ad_cache.clear()
             self.ad_lbl.configure(wraplength=size[0] - 20)
