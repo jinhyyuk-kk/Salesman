@@ -28,6 +28,17 @@ jobs:
       - name: Run tests (Windows)
         run: python -m pytest -v -rs -o faulthandler_timeout=90
 
+      # "This version" for the in-app updater (app/updater.py): the source commit
+      # and branch, bundled with assets/ (not committed, see .gitignore).
+      - name: Write build info
+        shell: pwsh
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          $info = @{ sha = $env:GITHUB_SHA; branch = $env:BRANCH; built = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ") }
+          [IO.File]::WriteAllText("assets\build_info.json", ($info | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
+          Get-Content assets\build_info.json
+
       # Same options as build.bat (keep both in sync)
       - name: Build exe
         run: >
@@ -172,6 +183,48 @@ jobs:
           $null = $q.Handle
           if (-not $q.WaitForExit(120000)) { $q.Kill(); throw "installed selftest timed out" }
           if ($q.ExitCode -ne 0) { throw "installed selftest failed ($($q.ExitCode))" }
+          # in-app update: the check works against GitHub (this build's own branch)
+          $ulog = Join-Path $env:RUNNER_TEMP "update_check.txt"
+          $c = Start-Process $exe -ArgumentList @("--check-update", "--update-log", "`"$ulog`"") -PassThru
+          $null = $c.Handle
+          if (-not $c.WaitForExit(60000)) { $c.Kill(); throw "update check timed out" }
+          Get-Content $ulog
+          if ($c.ExitCode -ne 0) { throw "update check failed ($($c.ExitCode))" }
+          if (-not (Select-String -Path $ulog -Pattern "^mode=installer$" -Quiet)) { throw "installed copy not seen as installer" }
+          if (-not (Select-String -Path $ulog -Pattern "^state=" -Quiet)) { throw "no update state" }
+          # in-app update: the installer (/UPDATE=1) waits while the program runs,
+          # then updates and starts it again with --updated
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 8
+          if ($app.HasExited) { throw "installed program did not stay open" }
+          $up = Start-Process dist\SalesSlip_Setup.exe -ArgumentList @("/SP-", "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCANCEL", "/UPDATE=1", "/DIR=`"$dir`"", "/LOG=`"$env:RUNNER_TEMP\update.log`"") -PassThru
+          $null = $up.Handle
+          Start-Sleep 6
+          if ($up.HasExited) { Get-Content "$env:RUNNER_TEMP\update.log" -Tail 20; throw "update installer did not wait for the running program" }
+          Write-Host "update installer is waiting for the program - closing it"
+          Stop-Process -Id $app.Id -Force
+          if (-not $up.WaitForExit(180000)) { $up.Kill(); throw "update installer timed out" }
+          if ($up.ExitCode -ne 0) { Get-Content "$env:RUNNER_TEMP\update.log" -Tail 30; throw "update installer exit code $($up.ExitCode)" }
+          $again = $null
+          for ($i = 0; $i -lt 30 -and -not $again; $i++) {
+            Start-Sleep 1
+            $again = Get-CimInstance Win32_Process -Filter "Name='SalesSlip.exe'" | Where-Object { $_.CommandLine -like "*--updated*" }
+          }
+          if (-not $again) { throw "the program was not started again after the update" }
+          Write-Host "restarted after update: $($again.CommandLine)"
+          $again | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+          Start-Sleep 2
+          # one-file exe: a running exe can be renamed (that is how it replaces itself)
+          $one = Join-Path $env:RUNNER_TEMP "onefile\SalesSlip.exe"
+          New-Item -ItemType Directory -Force -Path (Split-Path $one) | Out-Null
+          Copy-Item dist\SalesSlip.exe $one
+          $o = Start-Process $one -ArgumentList @("--data-dir", "`"$env:RUNNER_TEMP\onefile\data`"") -PassThru
+          Start-Sleep 10
+          if ($o.HasExited) { throw "one-file exe did not stay open" }
+          Rename-Item $one "SalesSlip.old.exe"
+          Copy-Item dist\SalesSlip.exe $one
+          Write-Host "renamed the running one-file exe and put a new one in place: OK"
+          Stop-Process -Id $o.Id -Force
           # uninstall: program gone, sales data kept
           $u = Start-Process (Join-Path $dir "unins000.exe") -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") -PassThru
           $null = $u.Handle

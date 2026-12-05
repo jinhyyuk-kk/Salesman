@@ -70,6 +70,15 @@ class SettingsTab(Tab):
         row.pack(fill="x", padx=8, pady=6)
         retro.label(row, "행사 날 자동 켜기", font="title").pack(side="left")
         retro.button(row, "날짜 정하기", self.edit_schedule, bg=retro.SOFT_PRIMARY).pack(side="left", padx=8)
+        # program update from GitHub (same row: the column has no room for another box at 1366×768)
+        from .. import updater
+        sha = updater.build_info().get("sha", "")
+        self.version_lbl = retro.label(row, f"버전 {sha[:7]}" if sha else "직접 만든 버전", font="small",
+                                       fg=retro.GREY_TEXT)
+        self.version_lbl.pack(side="right")
+        self.update_btn = retro.button(row, "프로그램 업데이트", lambda: self.app.open_update(self.app.update_found),
+                                       bg=retro.INFO_BG)
+        self.update_btn.pack(side="right", padx=6)
         self.sched_lbl = retro.label(row, "", font="small", justify="left")
         self.sched_lbl.pack(side="left")
         self.show_schedule()

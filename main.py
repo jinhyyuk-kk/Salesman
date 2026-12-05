@@ -9,6 +9,9 @@
     SalesSlip.exe --autostart                 run by Windows at log-in (festival-day start):
                                               quits at once unless today is a chosen day
     SalesSlip.exe --shell-guard PID           (POS mode helper) start explorer.exe when PID ends
+    SalesSlip.exe --check-update [--branch B] [--update-log FILE]
+                                              look for a new version on GitHub; exit 0 if the check worked
+    SalesSlip.exe --updated                   started by the updater: wait for the old program to close
 
 Heavy libraries (openpyxl, reportlab, hwpx) are imported lazily inside the
 export/import functions so the password window appears quickly.
@@ -28,6 +31,10 @@ def parse_args(argv=None):
     p.add_argument("--device", action="store_true", help="start as a connected laptop (waits for the admin)")
     p.add_argument("--autostart", action="store_true", help="festival-day start (Windows log-in)")
     p.add_argument("--shell-guard", type=int, default=None, help=argparse.SUPPRESS)
+    p.add_argument("--check-update", action="store_true", help="look for a new version on GitHub")
+    p.add_argument("--branch", default=None, help="branch for --check-update")
+    p.add_argument("--update-log", default=None, help="write the --check-update result to this file")
+    p.add_argument("--updated", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--out", default="screenshots")
     p.add_argument("--shots", default="all", help="comma separated shot names (screenshot mode)")
     return p.parse_args(argv)
@@ -43,6 +50,14 @@ def run_app(customer_mode: bool = False, festival: bool = False, device_mode: bo
     from app.ui.splash import Splash
 
     watchdog = guard.setup()
+    from app import updater
+    if updater.JUST_UPDATED:
+        updater.wait_previous(60)        # the old program is still closing
+    updater.hold_mutex()                 # an update installer waits until this program has closed
+    try:
+        updater.cleanup()
+    except Exception:
+        guard.log.exception("update cleanup failed")
     root = tk.Tk()
     root.withdraw()                      # the start-up picture shows first
     root.title("매출 전표기")
@@ -143,6 +158,12 @@ def main(argv=None) -> int:
         return kiosk.run_guard(args.shell_guard)
     from app import paths
     paths.set_data_dir(args.data_dir)
+    if args.check_update:
+        from app import updater
+        return updater.run_cli(args.branch, args.update_log)
+    if args.updated:
+        from app import updater
+        updater.JUST_UPDATED = True
     if args.selftest:
         from app import selftest
         return selftest.run()

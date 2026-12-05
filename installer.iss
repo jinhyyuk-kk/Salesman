@@ -57,6 +57,9 @@ Name: "{autoprograms}\매출 전표기 광고 사진 폴더"; Filename: "{app}\d
 
 [Run]
 Filename: "{app}\SalesSlip.exe"; Description: "매출 전표기 바로 실행하기"; Flags: nowait postinstall skipifsilent
+; Update from inside the program (/UPDATE=1, silent): start the new version again.
+; No postinstall flag, so it also runs when Setup is silent.
+Filename: "{app}\SalesSlip.exe"; Parameters: "--updated"; Flags: nowait; Check: IsUpdate
 
 ; The data folder ({app}\data: sales, backups) is made by the app, so the
 ; uninstaller leaves it alone and no sale is ever lost.
@@ -64,6 +67,31 @@ Filename: "{app}\SalesSlip.exe"; Description: "매출 전표기 바로 실행하
 [Code]
 var
   AdsExisted: Boolean;
+
+const
+  RunningMutex = 'SalesSlip_Running_6C2F4E1A';   { app/updater.py MUTEX }
+
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+function InitializeSetup: Boolean;
+var
+  Waited: Integer;
+begin
+  { started by the program's [업데이트 하기]: wait (max 60 s) until it has closed }
+  if IsUpdate then
+  begin
+    Waited := 0;
+    while CheckForMutexes(RunningMutex) and (Waited < 60000) do
+    begin
+      Sleep(500);
+      Waited := Waited + 500;
+    end;
+  end;
+  Result := True;
+end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin

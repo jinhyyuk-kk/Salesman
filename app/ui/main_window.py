@@ -94,6 +94,34 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.bind("<F11>", lambda e: self.toggle_full())
         root.after(1500, self._auto_second_screen)
+        self._start_update_check()
+
+    # -------------------------------------------------------------- update
+    def _start_update_check(self):
+        from .. import updater
+        if updater.JUST_UPDATED:
+            self.root.after(1200, lambda: self.flash_status(
+                f"새 버전으로 업데이트했어요! ({updater.version_text()})", 10000))
+        if self.remote is None:          # admin laptop only (계산 기기 gets its menu from it)
+            from .update_ui import AutoCheck
+            try:
+                AutoCheck(self.root, self.conn, self.update_available)
+            except Exception:
+                log.exception("update auto check not started")
+
+    def update_available(self, res):
+        if self.closing:
+            return
+        self.update_found = res
+        self.update_label.configure(text="새 버전 있어요 ▶")
+
+    def open_update(self, found=None):
+        from .update_ui import open_dialog
+        unsaved = [t for t in self.tabs.values() if t.has_unsaved()]
+        if unsaved and not dialogs.yesno("저장하지 않은 내용이 있어요.\n업데이트하면 그 내용은 없어져요. 계속할까요?",
+                                         self.root):
+            return
+        open_dialog(self.root, self.conn, lambda: self.on_close(force=True), found)
 
     def _auto_second_screen(self):
         """A second monitor is connected and table mode is on: show the tables there."""
@@ -133,6 +161,12 @@ class App:
                                    cursor="hand2")
         self.link_label.pack(side="right", padx=4)
         self.link_label.bind("<Button-1>", lambda e: self.show_tab("settings"))
+        # "새 버전 있어요" (shown only when the start-up check found one; click = update window)
+        self.update_label = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"],
+                                     cursor="hand2")
+        self.update_label.pack(side="right", padx=4)
+        self.update_label.bind("<Button-1>", lambda e: self.open_update(self.update_found))
+        self.update_found = None
         # takes the free space between the clock and the link label; long text is cut with "…"
         # (a centred label would clip both ends when the bar is crowded)
         self.status_label = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["status"],
@@ -594,8 +628,8 @@ class App:
         if self.on_close():
             paths.relaunch()
 
-    def on_close(self) -> bool:
-        unsaved = [t for t in self.tabs.values() if t.has_unsaved()]
+    def on_close(self, force: bool = False) -> bool:
+        unsaved = [] if force else [t for t in self.tabs.values() if t.has_unsaved()]
         if unsaved and not dialogs.yesno("저장하지 않은 내용이 있어요. 그냥 닫을까요?", self.root):
             return False
         self.closing = True

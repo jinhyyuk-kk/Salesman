@@ -12,3 +12,4 @@ __pycache__/
 *.spec
 .venv/
 *.pyc
+assets/build_info.json

@@ -86,6 +86,20 @@
 - 화면(1366×768)에 맞춰 창이 꽉 차게 열리고, 작업 표시줄이 보여도 설정 화면 버튼이 다 보여요.
 - 포스기 모드를 켜면 다른 프로그램이 꺼져서 메모리(4GB)가 넉넉해져요. 절전 막기·고성능은 저절로 켜져요.
 
+## 프로그램 업데이트 (인터넷이 될 때만)
+
+GitHub에 새 버전이 올라와 있으면 프로그램 안에서 바로 업데이트할 수 있어요. **어떤 브랜치든** 골라서 받을 수 있어요.
+
+1. **F5 설정 → [프로그램 업데이트]** 를 눌러요. (비밀번호 화면 오른쪽 아래 **[프로그램 업데이트]** 도 돼요)
+2. "새 버전이 있어요!" 가 나오면 **[업데이트 하기]** → 관리자 비밀번호를 넣어요.
+3. 다 받으면 프로그램이 잠깐 꺼졌다가 **새 버전으로 다시 켜져요.**
+
+- 다른 브랜치의 버전을 받으려면 **[브랜치 바꾸기]** 에서 골라요.
+- 프로그램을 켤 때 새 버전이 있으면 맨 위 줄에 **"새 버전 있어요 ▶"** 가 떠요. 이 확인은 창에서 끌 수 있어요.
+- 장바구니, 매출, 설정, 광고 사진은 **그대로 남아요.** 업데이트하기 전에 백업도 저절로 만들어요.
+- 받은 파일은 GitHub가 알려 준 지문(SHA-1)과 똑같을 때만 설치해요. 망가진 파일은 설치하지 않아요.
+- 인터넷이 없으면 아무 일도 안 일어나요. 판매는 인터넷 없이 늘 돼요.
+
 ## 주방 재고 알림 (재고 부족 · 다 떨어짐)
 
 1. 주방 노트북 화면 위쪽의 **[재고 알림]** 을 눌러요 → 메뉴를 누르고 **재고 부족 / 다 떨어짐 / 다시 있음** 중에 골라요.
@@ -179,6 +193,7 @@
 - 테스트: `python -m pytest -q` (화면 테스트는 Linux 에서 `xvfb-run -a python -m pytest -q`)
 - 화면 캡처: `xvfb-run -a -s "-screen 0 1280x1024x24" python tools/screenshot.py --all`
 - exe 자가 점검: `SalesSlip.exe --selftest --data-dir 폴더` (성공하면 종료 코드 0)
+- 업데이트: `app/updater.py`. Windows 빌드가 `assets/build_info.json`(소스 커밋·브랜치)을 exe에 넣고, 브랜치의 `dist/SalesSlip_Setup.exe` 를 만든 커밋 메시지("from <sha>")와 GitHub compare 로 새 버전인지 봐요. 설치본은 설치 프로그램을 `/UPDATE=1` 로 켜고(프로그램이 꺼질 때까지 기다렸다가 다시 켬), exe 하나짜리는 실행 중인 exe 이름을 `SalesSlip.old.exe` 로 바꾸고 새 exe를 넣어요. `SalesSlip.exe --check-update --update-log FILE` 로 확인만 할 수 있어요.
 - 설치 프로그램: `installer.iss` (Inno Setup 6). **폴더형**(`build_fast.bat` → `dist\SalesSlip\`)을 깔아요. 켤 때마다 압축을 풀지 않아서 eMMC 노트북에서 더 빨리 켜져요. `build_fast.bat` 뒤에 `"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss` → `dist\SalesSlip_Setup.exe`. 버전은 `version_info.txt` 와 맞춰요.
 - 코드 서명: `tools/sign.ps1` (저장소 Secrets 에 인증서가 있을 때만 서명)
 - 글꼴: `assets/fonts` 의 나눔고딕은 SIL Open Font License 예요 (`OFL.txt`). 맑은 고딕은 Windows 에 있는 것을 쓰기만 하고 같이 넣지 않아요.

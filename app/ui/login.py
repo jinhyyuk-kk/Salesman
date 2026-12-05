@@ -78,9 +78,22 @@ class LoginFrame(tk.Frame):
             if on_device is not None:
                 retro.button(inner, "연결 기기로 쓰기 (관리자가 권한 주기)",
                              lambda: (self.destroy(), on_device()), bg=retro.WARN_BG).pack(pady=(6, 0))
+        if not self.first_run:
+            retro.button(side, "프로그램 업데이트", self.open_update, font="small").pack(side="bottom", pady=(8, 0))
         if first_entry is not None:
             first_entry.focus_set()
             self.pad.target = first_entry      # the keys type the password first
+
+    def open_update(self):
+        from .update_ui import open_dialog
+
+        def close():
+            try:
+                self.conn.close()
+            except Exception:
+                pass
+            self.winfo_toplevel().destroy()
+        open_dialog(self.winfo_toplevel(), self.conn, close)
 
     def submit(self):
         if self.first_run:
