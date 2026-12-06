@@ -285,6 +285,7 @@ jobs:
       # GITHUB_TOKEN do not start another workflow run, so this cannot loop.
       # Skipped when a push only changed docs/ or dist/ (no new program code).
       - name: Commit exe to dist/
+        id: dist
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/')
         shell: pwsh
         env:
@@ -312,7 +313,32 @@ jobs:
             git add dist/SalesSlip.exe dist/SalesSlip_Setup.exe
             git commit -m "build: Windows exe + installer (dist/) from $($env:GITHUB_SHA.Substring(0,7))"
             git push origin "HEAD:refs/heads/$($env:BRANCH)"
-            if ($LASTEXITCODE -eq 0) { exit 0 }
+            if ($LASTEXITCODE -eq 0) { "committed=true" >> $env:GITHUB_OUTPUT; exit 0 }
             Start-Sleep -Seconds (5 * $i)
           }
           throw "could not push dist/SalesSlip.exe"
+
+      # The download site (get-to-salesman) links to
+      #   releases/latest/download/SalesSlip_Setup.exe  and  .../SalesSlip.exe
+      # so every new exe on the default branch is also published as the latest Release.
+      - name: Publish GitHub Release
+        if: steps.dist.outputs.committed == 'true' && github.ref_name == github.event.repository.default_branch
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          $tag = "build-$(Get-Date -Format yyyyMMdd)-$sha"
+          $notes = "매출 전표기 Windows 프로그램 (커밋 $sha)`n`n" +
+                   "- SalesSlip_Setup.exe : 설치 파일 (처음이라면 이걸 받아요)`n" +
+                   "- SalesSlip.exe : 설치 없이 쓰는 파일 하나`n`n" +
+                   "Windows가 '알 수 없는 게시자'라고 하면 [추가 정보] → [실행]을 눌러요."
+          gh release create $tag dist\SalesSlip_Setup.exe dist\SalesSlip.exe `
+            --target $env:GITHUB_SHA --title "매출 전표기 $(Get-Date -Format yyyy-MM-dd) ($sha)" `
+            --notes $notes --latest
+          if ($LASTEXITCODE -ne 0) { throw "release was not made" }
+          $assets = gh release view $tag --json assets --jq '.assets[].name'
+          Write-Host "release $tag assets: $assets"
+          if (-not ($assets -match 'SalesSlip_Setup.exe') -or -not ($assets -match '^SalesSlip.exe$')) { throw "release files missing" }
