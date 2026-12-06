@@ -109,11 +109,11 @@ class SettingsTab(Tab):
         box.pack(fill="x", pady=4)
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=6)
-        retro.label(row, "화면 스킨", font="title").pack(side="left", padx=(0, 8))
+        retro.label(row, "화면", font="title").pack(side="left", padx=(0, 8))
         self.skin = tk.StringVar(value=retro.SKIN)
-        for key, name in retro.SKIN_NAMES.items():
-            retro.radio(row, name, key, self.skin, command=self.change_skin, font="bold").pack(
-                side="left", padx=2)
+        self.skin_btn = retro.button(row, f"{retro.SKIN_NAMES[retro.SKIN]} 스킨  ▾", self.pick_skin,
+                                     bg=retro.SOFT_PRIMARY)
+        self.skin_btn.pack(side="left")
         # 포스기 모드: only this program runs (other programs and the taskbar are closed)
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=(0, 2))
@@ -194,6 +194,13 @@ class SettingsTab(Tab):
         from .device_ui import DevicesDialog
         DevicesDialog(self.app).run()
 
+    def pick_skin(self):
+        """[OO 스킨 ▾]: a window with a small picture of every skin; tap one."""
+        name = pick_skin(self.app.root, retro.SKIN)
+        if name:
+            self.skin.set(name)
+            self.change_skin()
+
     def change_skin(self):
         name = self.skin.get()
         if name == retro.SKIN:
@@ -204,6 +211,7 @@ class SettingsTab(Tab):
             dialogs.error("스킨을 저장하지 못했어요. 프로그램 폴더에 쓸 수 있는지 확인해 주세요.", self.app.root)
             self.skin.set(retro.SKIN)
             return
+        self.skin_btn.configure(text=f"{retro.SKIN_NAMES[name]} 스킨  ▾")
         if dialogs.yesno(f"'{retro.SKIN_NAMES[name]}' 스킨으로 바꿨어요.\n"
                          "프로그램을 다시 켜야 바뀌어요. 지금 다시 켤까요?", self.app.root):
             self.app.restart()
@@ -493,3 +501,48 @@ class SettingsTab(Tab):
             dialogs.info("백업을 불러왔어요!", self.app.root)
         self.app.run_job(job, button=self.restore_btn, status="백업 불러오는 중…", write=True,
                          name="restore", on_done=done)
+
+
+def _skin_card(parent, key, current, on_pick):
+    """A small picture of skin ``key`` in its own colours (top bar, total box, buttons)."""
+    c = retro.SKINS[key]
+    card = tk.Frame(parent, bg=c["BG"], bd=0, highlightthickness=3, cursor="hand2",
+                    highlightbackground=retro.PRIMARY if key == current else retro.BORDER)
+    tk.Label(card, text="매출 전표기", bg=c["NAVY"], fg=c["WHITE"], anchor="w", padx=6,
+             font=retro.F["small"]).pack(fill="x")
+    body = tk.Frame(card, bg=c["BG"])
+    body.pack(fill="both", padx=6, pady=6)
+    tk.Label(body, text="12,500원", bg=c["DIGITAL_BG"], fg=c["AMBER"], font=retro.F["bold"],
+             width=9, anchor="e", padx=4, relief="sunken" if c["raised"] else "flat").pack(fill="x")
+    btns = tk.Frame(body, bg=c["BG"])
+    btns.pack(fill="x", pady=(5, 0))
+    for cat in ("음료", "세트"):
+        bg = c["CATEGORY_COLORS"][cat]
+        tk.Label(btns, text=cat, bg=bg, fg=c["WHITE"] if retro.is_dark(bg) else c["BLACK"], width=4,
+                 font=retro.F["small"], relief="raised" if c["raised"] else "flat", bd=2).pack(side="left", padx=1)
+    tk.Label(btns, text="완료", bg=c["PRIMARY"], fg=c["WHITE"], width=4, font=retro.F["small"],
+             relief="raised" if c["raised"] else "flat", bd=2).pack(side="right", padx=1)
+    name = retro.SKIN_NAMES[key] + " 스킨" + ("  ✔" if key == current else "")
+    tk.Label(card, text=name, bg=retro.PANEL, fg=retro.BLACK, font=retro.F["bold"], pady=4).pack(fill="x")
+    for w in [card] + list(card.winfo_children()) + list(body.winfo_children()) + list(btns.winfo_children()):
+        w.bind("<Button-1>", lambda e, k=key: on_pick(k))
+    return card
+
+
+def pick_skin(parent, current):
+    """Returns the chosen skin key, or None."""
+    d = dialogs._Modal(parent, "화면 스킨 고르기")
+    retro.label(d, "마음에 드는 화면을 눌러 주세요.", font="bold", bg=retro.PANEL).pack(padx=16, pady=(14, 8))
+    grid = tk.Frame(d, bg=retro.PANEL)
+    grid.pack(padx=12)
+
+    def pick(k):
+        d.result = k
+        d.destroy()
+    d.cards = {}
+    for i, key in enumerate(retro.SKIN_NAMES):
+        card = _skin_card(grid, key, current, pick)
+        card.grid(row=i // 3, column=i % 3, padx=6, pady=6, sticky="nsew")
+        d.cards[key] = card
+    retro.button(d, "닫기", d.cancel, width=8).pack(pady=(6, 12))
+    return d.run()

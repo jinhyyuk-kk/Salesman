@@ -23,7 +23,7 @@ import tkinter.font as tkfont
 from tkinter import ttk
 
 # --------------------------------------------------------------- skins ---
-SKIN_NAMES = {"store": "편의점", "cute": "귀여운", "retro": "레트로"}
+SKIN_NAMES = {"store": "편의점", "cute": "귀여운", "retro": "레트로", "ocean": "바다", "cafe": "카페"}
 DEFAULT_SKIN = "store"
 
 _COLOR_KEYS = ("BG", "PANEL", "NAVY", "WHITE", "BLACK", "DIGITAL_BG", "GREEN", "GREEN_ON_DARK", "AMBER",
@@ -72,6 +72,34 @@ SKINS: dict[str, dict] = {
                          "기타": "#E4E4E4"},
         EXTRA=["#FFD9B3", "#D9CCFF", "#C2F0EE", "#F2D0F0", "#E0F0B0", "#F5E0C0"],
         font="retro", mascot=False, raised=True),
+    # 바다: cool blue and white, like a beach snack bar
+    "ocean": dict(
+        BG="#E8F2F8", PANEL="#FFFFFF", NAVY="#0E3B5C", WHITE="#FFFFFF", BLACK="#14283A",
+        DIGITAL_BG="#E6F4FD", GREEN="#0B8A6A", GREEN_ON_DARK="#7BE6CB", AMBER="#0B6FB8", RED="#D8363A",
+        STRIPE="#F3F8FC", GREY_TEXT="#5F7283", CANCELED="#AEBBC6", WARN_BG="#FFF2C4", ERROR_FG="#CC2E33",
+        BORDER="#D3E2EC", ACCENT="#1E9BE0", PRIMARY="#0A7CC0", SOFT_PRIMARY="#DBEEFA", SELECT="#C9E7FA",
+        OK_BG="#DAF3EC", DANGER_BG="#FDE2E2", DANGER="#CC2E33", WARM_BG="#F2F9FD", INFO_BG="#DDEFFC",
+        BTN="#EAF2F7", FKEY_BG="#FFFFFF", BAR_LINE="#2F5E80", OUTLINE="#8BA3B5", WARN_BADGE="#D08A1E",
+        ERROR_BAR="#6E2418", BUSY_BG="#C9E7FA", FREE_BG="#DAF3EC", WAIT_BG="#FFF2C4", PLACE_BG="#E1EAF0",
+        ALERT_BG="#FFF3D6",
+        CATEGORY_COLORS={"음료": "#1E86D0", "과자": "#E9A21B", "세트": "#E0554A", "음식": "#139C8A",
+                         "기타": "#62788A"},
+        EXTRA=["#5B6FD6", "#0FA3B8", "#C4508C", "#5F9A2E", "#B97A2E", "#3C7CA8"],
+        font="plain", mascot=False, raised=False),
+    # 카페: warm cream and coffee brown
+    "cafe": dict(
+        BG="#F2ECE3", PANEL="#FFFDF9", NAVY="#3A2A21", WHITE="#FFFFFF", BLACK="#2F251F",
+        DIGITAL_BG="#FBF2E4", GREEN="#3E8A4E", GREEN_ON_DARK="#A3E2AE", AMBER="#A9532A", RED="#C7362C",
+        STRIPE="#FAF5EE", GREY_TEXT="#7A6A5E", CANCELED="#BFB3A8", WARN_BG="#FCEFC2", ERROR_FG="#BF332A",
+        BORDER="#E6DACB", ACCENT="#C47A45", PRIMARY="#7E5236", SOFT_PRIMARY="#F0E3D5", SELECT="#F5D9BF",
+        OK_BG="#E1F0DD", DANGER_BG="#F8DFD9", DANGER="#BF332A", WARM_BG="#FBF4EA", INFO_BG="#E7EEF3",
+        BTN="#F3EBE1", FKEY_BG="#FFFDF9", BAR_LINE="#5E4636", OUTLINE="#A8927F", WARN_BADGE="#C27F1C",
+        ERROR_BAR="#6E2418", BUSY_BG="#F5D9BF", FREE_BG="#E1F0DD", WAIT_BG="#FCEFC2", PLACE_BG="#EAE1D6",
+        ALERT_BG="#FCF0D4",
+        CATEGORY_COLORS={"음료": "#D7E6F0", "과자": "#F6E2B3", "세트": "#F2CDBE", "음식": "#D6E8CF",
+                         "기타": "#E7DED4"},
+        EXTRA=["#E9D3C0", "#DCD3EC", "#CDE6E1", "#EFD3DF", "#E3EBC4", "#EEDDC2"],
+        font="plain", mascot=False, raised=False),
 }
 
 SKIN = DEFAULT_SKIN

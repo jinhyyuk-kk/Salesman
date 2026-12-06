@@ -665,7 +665,9 @@ def test_skins(data_dir):
     mascot and Jua; 레트로 has raised 3D buttons; the user's own picture shows in every skin."""
     from app.ui import retro
     assert retro.saved_skin() == "store"
-    for name in ("store", "cute", "retro"):
+    assert list(retro.SKIN_NAMES) == ["store", "cute", "retro", "ocean", "cafe"]
+    for name in retro.SKIN_NAMES:
+        assert set(retro._COLOR_KEYS) <= set(retro.SKINS[name])
         root = new_tk_root()
         try:
             retro.init(root, skin=name)
@@ -691,6 +693,27 @@ def test_skins(data_dir):
     with pytest.raises(ValueError):
         retro.save_skin("nope")
     retro.save_skin("store")
+
+
+def test_skin_button_opens_picker(data_dir, monkeypatch):
+    """설정: [편의점 스킨 ▾] → a window with a picture of each skin; a tap picks it."""
+    from app.ui import dialogs, retro, tab_settings
+    root = new_tk_root()
+    try:
+        retro.init(root, skin="store")
+        seen = {}
+
+        def tap():
+            d = [w for w in root.winfo_children() if hasattr(w, "cards")][-1]
+            seen["cards"] = sorted(d.cards)
+            d.cards["ocean"].event_generate("<Button-1>")
+        root.after(300, tap)
+        assert tab_settings.pick_skin(root, "store") == "ocean"
+        assert seen["cards"] == sorted(retro.SKIN_NAMES)
+        root.after(300, lambda: [w for w in root.winfo_children() if hasattr(w, "cards")][-1].cancel())
+        assert tab_settings.pick_skin(root, "store") is None
+    finally:
+        root.destroy()
 
 
 
