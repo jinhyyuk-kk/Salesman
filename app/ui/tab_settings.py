@@ -21,21 +21,22 @@ class SettingsTab(Tab):
         self._body_id = self.canvas.create_window(0, 0, window=outer, anchor="nw")
         outer.columnconfigure(0, weight=1, uniform="col")
         outer.columnconfigure(1, weight=1, uniform="col")
-        wrap = self.col_left = tk.Frame(outer, bg=retro.BG)
-        side = self.col_right = tk.Frame(outer, bg=retro.BG)
+        self.col_left = tk.Frame(outer, bg=retro.BG)
+        self.col_right = tk.Frame(outer, bg=retro.BG)
+        self._boxes: list[tk.Frame] = []     # in reading order; _arrange splits them into the columns
+        self._hints: list[tuple] = []        # help lines hidden when the screen is too short
         self.two_cols = None
+        self.compact = False
+        self._arranged = None
+        self._arranging = False
+        self._arrange_job = None
         self._layout(True)
         outer.bind("<Configure>", lambda e: self._fit_scroll())
         self.canvas.bind("<Configure>", self._on_resize)
         self.canvas.bind("<Enter>", lambda e: self._wheel(True))
         self.canvas.bind("<Leave>", lambda e: self._wheel(False))
-        self._build_look(side)
-        self._build_link(side)
-        self._build_menu(side)
-
         # shop name
-        box = retro.panel(wrap)
-        box.pack(fill="x", pady=4)
+        box = self._box()
         head = tk.Frame(box, bg=retro.PANEL)
         head.grid(row=0, column=0, columnspan=3, sticky="w", padx=8, pady=(6, 0))
         retro.label(head, "가게 / 행사 이름", font="title").pack(side="left")
@@ -56,8 +57,7 @@ class SettingsTab(Tab):
                        font=retro.F["bold"]).grid(row=4, column=0, columnspan=3, sticky="w", padx=4, pady=(0, 6))
 
         # password
-        box = retro.panel(wrap)
-        box.pack(fill="x", pady=4)
+        box = self._box()
         row = tk.Frame(box, bg=retro.PANEL)            # the boxes are in a window: saves room here
         row.pack(fill="x", padx=8, pady=6)
         retro.label(row, "관리자 비밀번호", font="title").pack(side="left")
@@ -65,8 +65,7 @@ class SettingsTab(Tab):
         self.pw_old, self.pw_new, self.pw_new2 = tk.StringVar(), tk.StringVar(), tk.StringVar()
 
         # backup
-        box = retro.panel(wrap)
-        box.pack(fill="x", pady=4)
+        box = self._box()
         retro.label(box, "백업 (안전하게 복사해 두기)", font="title").pack(anchor="w", padx=8, pady=(6, 2))
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=4)
@@ -75,12 +74,11 @@ class SettingsTab(Tab):
         self.restore_btn = retro.button(row, "백업 불러오기", self.restore, bg=retro.DANGER_BG)
         self.restore_btn.pack(side="left", padx=2)
         self.backup_info = retro.label(box, "", font="small", justify="left", wraplength=440)
-        self.backup_info.pack(anchor="w", padx=8, pady=(0, 2))
-        retro.label(box, "자동 저장: 켜짐 (누를 때마다, 끌 때, 30분마다)",
-                    font="small", fg=retro.PRIMARY, justify="left").pack(anchor="w", padx=8, pady=(0, 6))
+        self._hint(self.backup_info, anchor="w", padx=8, pady=(0, 2))
+        self._hint(retro.label(box, "자동 저장: 켜짐 (누를 때마다, 끌 때, 30분마다)",
+                               font="small", fg=retro.PRIMARY, justify="left"), anchor="w", padx=8, pady=(0, 6))
         # festival-day start
-        box = retro.panel(wrap)
-        box.pack(fill="x", pady=4)
+        box = self._box()
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=6)
         retro.label(row, "행사 날 자동 켜기", font="title").pack(side="left")
@@ -103,8 +101,7 @@ class SettingsTab(Tab):
         self.show_schedule()
 
         # the user's own character pictures (instead of 전표콩)
-        box = retro.panel(wrap)
-        box.pack(fill="x", pady=4)
+        box = self._box()
         head = tk.Frame(box, bg=retro.PANEL)
         head.pack(fill="x", padx=8, pady=(6, 2))
         retro.label(head, "캐릭터 그림", font="title").pack(side="left")
@@ -117,8 +114,12 @@ class SettingsTab(Tab):
                      bg=retro.OK_BG).pack(side="left", padx=(4, 0))
         retro.button(row, "폴더 열기", lambda: character_ui.open_folder(self.app.root)).pack(side="left", padx=4)
         retro.button(row, "전표콩으로", self.reset_character).pack(side="left")
+        self._build_look()
+        self._build_link()
+        self._build_menu()
         self.show_character()
         self._snapshot = ""
+        self._arrange_soon()
 
     # ------------------------------------------------------------ layout
     TWO_COLS_MIN = 960          # narrower than this: one column (800x600 screens)
@@ -137,7 +138,112 @@ class SettingsTab(Tab):
     def _on_resize(self, e):
         self._layout(e.width >= self.TWO_COLS_MIN)
         self.canvas.itemconfigure(self._body_id, width=e.width)
+        self._arrange_soon()
         self._fit_scroll()
+
+    def _arrange_soon(self):
+        """A timer, not after_idle: by then Tk has measured the boxes, and a resize
+        that answers a resize can never spin inside one idle loop."""
+        if not self._arrange_job:
+            self._arrange_job = self.frame.after(30, self._arrange)
+
+    def _box(self) -> tk.Frame:
+        """A settings card. It is packed into a column by _arrange."""
+        box = retro.panel(self.body)
+        self._boxes.append(box)
+        return box
+
+    def _hint(self, widget, **pack):
+        """A help line: shown when there is room, hidden on a short screen."""
+        widget.pack(**pack)
+        self._hints.append([widget, None, None])
+
+    BOX_GAP, BOX_GAP_COMPACT = 4, 1
+
+    def _set_compact(self, on: bool):
+        if on == self.compact:
+            return
+        self.compact = on
+        for h in (self._hints if on else reversed(self._hints)):   # back in reverse: 'before' is packed
+            w = h[0]
+            if on:
+                box = w.master
+                slaves = box.pack_slaves()
+                i = slaves.index(w)
+                h[1] = slaves[i + 1] if i + 1 < len(slaves) else None
+                h[2] = {k: v for k, v in w.pack_info().items() if k != "in"}
+                w.pack_forget()
+            else:
+                w.pack(**h[2], before=h[1]) if h[1] is not None else w.pack(**h[2])
+
+    @staticmethod
+    def _split(hs: list[int]) -> tuple[int, int]:
+        """Where the left column ends (boxes keep their order) so both columns are
+        about as tall; and that height."""
+        best = (len(hs), sum(hs))
+        for k in range(1, len(hs)):
+            tall = max(sum(hs[:k]), sum(hs[k:]))
+            if tall < best[1]:
+                best = (k, tall)
+        return best
+
+    def _hint_room(self) -> dict:
+        """Height each box gets back when its help lines are hidden."""
+        room = {}
+        for h in self._hints:
+            w = h[0]
+            pad = (h[2] or w.pack_info()).get("pady", 0)      # 6 or (top, bottom)
+            pad = [int(x) for x in pad] if isinstance(pad, (tuple, list)) else [int(pad)]
+            pad = sum(pad) if len(pad) == 2 else 2 * pad[0]
+            room[w.master] = room.get(w.master, 0) + w.winfo_reqheight() + pad
+        return room
+
+    def _arrange(self):
+        """Measure the real boxes (fonts differ between computers) and put them in
+        the columns so nothing needs scrolling at 1024x768. Too tall even then:
+        hide the help lines and use smaller gaps. Still too tall: scroll bar.
+        Both heights are worked out from one measurement, so nothing is shown and
+        hidden again just to measure (that would start a resize loop)."""
+        self._arrange_job = None
+        if not self._boxes or self._arranging:          # measuring can fire <Configure> again
+            return
+        self._arranging = True
+        try:
+            self._do_arrange()
+        except tk.TclError:                             # the window is being closed
+            return
+        finally:
+            self._arranging = False
+        self._fit_scroll()
+
+    def _do_arrange(self):
+        room = self.canvas.winfo_height() - 12          # the columns' own pady
+        two = bool(self.two_cols)
+        compact = False
+        k = len(self._boxes)
+        if two:
+            now = [b.winfo_reqheight() for b in self._boxes]
+            if min(now) <= 1:                           # not measured yet: try again soon
+                self._arrange_soon()
+                return
+            back = self._hint_room()
+            extra = [back.get(b, 0) for b in self._boxes]
+            full = [h + e for h, e in zip(now, extra)] if self.compact else now
+            small = now if self.compact else [h - e for h, e in zip(now, extra)]
+            k, tall = self._split([h + 2 * self.BOX_GAP for h in full])
+            if room > 1 and tall > room:
+                compact = True
+                k, tall = self._split([h + 2 * self.BOX_GAP_COMPACT for h in small])
+        state = (two, k, compact)
+        if state == self._arranged:
+            return
+        self._arranged = state
+        self._set_compact(compact)
+        gap = self.BOX_GAP_COMPACT if compact else self.BOX_GAP
+        for b in self._boxes:
+            b.pack_forget()
+        for i, b in enumerate(self._boxes):
+            b.pack(in_=self.col_left if i < k else self.col_right, fill="x", pady=gap)
 
     def _fit_scroll(self):
         """Scroll bar only when the boxes are taller than the screen."""
@@ -169,9 +275,8 @@ class SettingsTab(Tab):
             self.canvas.yview_scroll(step * 3, "units")
 
     # ---------------------------------------------------------------- skin
-    def _build_look(self, parent):
-        box = retro.panel(parent)
-        box.pack(fill="x", pady=4)
+    def _build_look(self):
+        box = self._box()
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=6)
         retro.label(row, "화면", font="title").pack(side="left", padx=(0, 8))
@@ -290,9 +395,8 @@ class SettingsTab(Tab):
             self.app.flash_status("다음에 켤 때 새 스킨으로 보여요.")
 
     # ------------------------------------------------- customer screen (link)
-    def _build_link(self, parent):
-        box = retro.panel(parent)
-        box.pack(fill="x", pady=4)
+    def _build_link(self):
+        box = self._box()
         head = tk.Frame(box, bg=retro.PANEL)
         head.pack(fill="x", padx=8, pady=(6, 2))
         retro.label(head, "다른 노트북 연결", font="title").pack(side="left")
@@ -321,8 +425,9 @@ class SettingsTab(Tab):
         retro.button(row, "저장", self.save_peer, font="small").pack(side="left")
         self.link_info = retro.label(box, "", font="bold", justify="left", wraplength=440)
         self.link_info.pack(anchor="w", padx=8, pady=(2, 2))
-        retro.label(box, "다른 노트북에서 위 연결 번호를 넣어요. '방화벽' 창이 뜨면 [허용].",
-                    font="small", justify="left", fg=retro.GREY_TEXT, wraplength=440).pack(anchor="w", padx=8, pady=(0, 4))
+        self._hint(retro.label(box, "다른 노트북에서 위 연결 번호를 넣어요. '방화벽' 창이 뜨면 [허용].",
+                               font="small", justify="left", fg=retro.GREY_TEXT, wraplength=440),
+                   anchor="w", padx=8, pady=(0, 4))
 
     def toggle_link(self):
         if self.link_on.get() and not plugin_ui.require(self.app.root, "customer"):
@@ -411,18 +516,17 @@ class SettingsTab(Tab):
             self._ticking = False
 
     # ---------------------------------------------------------- ready menu
-    def _build_menu(self, parent):
-        box = retro.panel(parent)
-        box.pack(fill="x", pady=4)
+    def _build_menu(self):
+        box = self._box()
         head = tk.Frame(box, bg=retro.PANEL)           # title and button on one row: fits a 1366x768
         head.pack(fill="x", padx=8, pady=(6, 2))       # laptop screen even with the taskbar showing
         retro.label(head, "메뉴와 계산 방법", font="title").pack(side="left")
         retro.button(head, "예시 메뉴 넣기", self.add_festival, bg=retro.OK_BG).pack(side="left", padx=8)
         self.code_btn = retro.button(head, "데이터 불러오기", self.owner_file, bg=retro.INFO_BG)
         self.code_btn.pack(side="left")
-        retro.label(box, "예시 메뉴: 떡볶이 3,000 · 김밥 2,500 · 콜라 1,000 · 사이다 1,000 / "
-                         "세트: 떡볶이+음료 3,700 · 김밥+음료 3,200 (음료는 콜라/사이다 중 고르기)",
-                    font="small", justify="left", wraplength=440).pack(anchor="w", padx=8)
+        self._hint(retro.label(box, "예시 메뉴: 떡볶이 3,000 · 김밥 2,500 · 콜라 1,000 · 사이다 1,000 / "
+                                    "세트: 떡볶이+음료 3,700 · 김밥+음료 3,200 (음료는 콜라/사이다 중 고르기)",
+                               font="small", justify="left", wraplength=440), anchor="w", padx=8)
         self.group_sets = tk.IntVar()
         tk.Checkbutton(box, text="세트를 버튼 하나로 묶기 (세트 → 메뉴 → 음료)",
                        variable=self.group_sets, command=self.toggle_group, bg=retro.PANEL,

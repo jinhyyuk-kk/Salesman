@@ -73,6 +73,48 @@ def test_settings_fits_1024x768_without_scrolling(conn):
         root.destroy()
 
 
+def test_settings_fits_with_bigger_fonts(conn):
+    """Windows fonts are taller than the Linux ones (CI: 682px where Linux had 578px).
+    The page measures itself: it moves boxes between the columns and, if needed,
+    hides the help lines, so 1024x768 still needs no scrolling."""
+    from app.ui import retro
+    root, app = _app(conn, "1024x768")
+    sizes = {k: f.cget("size") for k, f in retro.F.items()}
+    try:
+        for f in retro.F.values():
+            f.configure(size=round(f.cget("size") * 1.5))
+        app.show_tab("settings")
+        _pump(root, 0.8)
+        st = app.tabs["settings"]
+        assert st.compact
+        assert st.body.winfo_reqheight() <= st.canvas.winfo_height()
+        assert not st.vbar.winfo_ismapped()
+        # (widths: scaling every font this much also makes words far wider than on
+        # Windows; test_settings_nothing_cut_off checks widths with the real fonts)
+        app.teardown()
+    finally:
+        for k, f in retro.F.items():
+            f.configure(size=sizes[k])
+        root.destroy()
+
+
+def test_settings_help_lines_come_back_in_place(conn):
+    root, app = _app(conn, "1024x768")
+    try:
+        app.show_tab("settings")
+        _pump(root)
+        st = app.tabs["settings"]
+        assert not st.compact
+        before = {str(b): [str(w) for w in b.pack_slaves()] for b in st._boxes}
+        st._set_compact(True)
+        assert all(not h[0].winfo_manager() for h in st._hints)
+        st._set_compact(False)
+        assert {str(b): [str(w) for w in b.pack_slaves()] for b in st._boxes} == before
+        app.teardown()
+    finally:
+        root.destroy()
+
+
 def test_keyboard_stays_above_the_fkeys(conn):
     from app.ui import touchkb
     root, app = _app(conn, "1024x768")
