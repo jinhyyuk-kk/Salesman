@@ -100,6 +100,16 @@ def _plugins_unlocked():
 
 
 @pytest.fixture(autouse=True)
+def _touch_screen():
+    """Tests act as if a touch screen is there (the on-screen keyboard is on
+    automatically); the CI computer has none. test_touchkb checks the real check."""
+    from app.ui import touchkb
+    touchkb._detected = True
+    yield
+    touchkb._detected = "unknown"
+
+
+@pytest.fixture(autouse=True)
 def _free_windows_on_main_thread():
     """Free destroyed Tk windows right after each test, on the main thread.
     Otherwise Python may free an old Tk interpreter later from a worker thread,

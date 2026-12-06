@@ -180,3 +180,29 @@ def test_zero_price_ticket_asks_before_selling(conn, monkeypatch):
             root.destroy()
     finally:
         plugins.unlock_all_for_demo(True)
+
+
+def test_settings_touch_keyboard_auto_and_back(conn):
+    from app.ui import touchkb
+    root, app = _app(conn, "1024x768")
+    try:
+        touchkb.set_enabled(None)
+        app.show_tab("settings")
+        _pump(root)
+        st = app.tabs["settings"]
+        st.show_touch()
+        assert st.touch_chk.cget("text") == "터치 자판 (자동)" and not st.touch_auto_btn.winfo_ismapped()
+        st.touch_on.set(0)
+        st.toggle_touch()                                # picked by hand: off
+        _pump(root)
+        assert touchkb.choice() is False and st.touch_chk.cget("text") == "터치 자판"
+        assert st.touch_auto_btn.winfo_ismapped()
+        canvas_right = st.canvas.winfo_rootx() + st.canvas.winfo_width()
+        assert st.touch_auto_btn.winfo_rootx() + st.touch_auto_btn.winfo_width() <= canvas_right
+        st.toggle_touch(auto=True)                       # [자동]
+        _pump(root)
+        assert touchkb.choice() is None and st.touch_on.get() == 1 and not st.touch_auto_btn.winfo_ismapped()
+        app.teardown()
+    finally:
+        touchkb.set_enabled(None)
+        root.destroy()

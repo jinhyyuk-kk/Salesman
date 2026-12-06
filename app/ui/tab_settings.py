@@ -286,9 +286,11 @@ class SettingsTab(Tab):
         self.skin_btn.pack(side="left")
         from . import touchkb
         self.touch_on = tk.IntVar(value=1 if touchkb.enabled() else 0)
-        tk.Checkbutton(row, text="터치 자판", variable=self.touch_on,
-                       command=lambda: touchkb.set_enabled(bool(self.touch_on.get())), bg=retro.PANEL,
-                       activebackground=retro.PANEL, font=retro.F["bold"]).pack(side="left", padx=(10, 0))
+        self.touch_chk = tk.Checkbutton(row, text="터치 자판", variable=self.touch_on, command=self.toggle_touch,
+                                        bg=retro.PANEL, activebackground=retro.PANEL, font=retro.F["bold"])
+        self.touch_chk.pack(side="left", padx=(10, 0))
+        self.touch_auto_btn = retro.button(row, "자동", lambda: self.toggle_touch(auto=True), font="small")
+        self.show_touch()
         # 포스기 모드: only this program runs (other programs and the taskbar are closed)
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=(0, 2))
@@ -369,6 +371,27 @@ class SettingsTab(Tab):
             return
         from .device_ui import DevicesDialog
         DevicesDialog(self.app).run()
+
+    def show_touch(self):
+        """'터치 자판 (자동)' while it follows the screen; [자동] after a pick by hand."""
+        from . import touchkb
+        auto = touchkb.choice() is None
+        self.touch_on.set(1 if touchkb.enabled() else 0)
+        self.touch_chk.configure(text="터치 자판 (자동)" if auto else "터치 자판")
+        if auto:
+            self.touch_auto_btn.pack_forget()
+        elif not self.touch_auto_btn.winfo_manager():
+            self.touch_auto_btn.pack(side="left", padx=(2, 0))
+
+    def toggle_touch(self, auto=False):
+        from . import touchkb
+        touchkb.set_enabled(None if auto else bool(self.touch_on.get()))
+        self.show_touch()
+        if auto:
+            t = touchkb.has_touch_screen()
+            self.app.flash_status("터치 화면이 있어서 화면 자판을 켰어요." if t else
+                                  "터치 화면이 없어서 화면 자판을 껐어요." if t is False else
+                                  "화면 자판을 자동으로 했어요.")
 
     def pick_skin(self):
         """[OO 스킨 ▾]: a window with a small picture of every skin; tap one."""

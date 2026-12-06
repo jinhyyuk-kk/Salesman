@@ -211,3 +211,54 @@ def test_real_keyboard_typing_hides_the_screen_keyboard(root):
     e.event_generate("<KeyPress>", keysym="Shift_L")    # a key that types nothing: nothing changes
     root.update()
     assert e.get() == "a"
+
+
+class _FakeUser32:
+    def __init__(self, digitizer, touches):
+        self.values = {touchkb.SM_DIGITIZER: digitizer, touchkb.SM_MAXIMUMTOUCHES: touches}
+
+    def GetSystemMetrics(self, n):
+        return self.values.get(n, 0)
+
+
+@pytest.mark.parametrize("digitizer, touches, found", [
+    (0x01 | 0x80, 10, True),          # built-in touch screen, ready
+    (0x02 | 0x80, 0, True),           # touch monitor plugged in
+    (0x04 | 0x80, 0, False),          # only a pen
+    (0x01, 0, False),                 # touch screen not ready
+    (0, 0, False),                    # no touch at all
+    (0, 5, True),                     # Windows says it takes 5 touches
+])
+def test_touch_screen_check(monkeypatch, digitizer, touches, found):
+    import ctypes
+    import types
+    monkeypatch.setattr(touchkb.sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "windll", types.SimpleNamespace(user32=_FakeUser32(digitizer, touches)),
+                        raising=False)
+    touchkb._detected = "unknown"
+    assert touchkb.has_touch_screen() is found
+
+
+def test_not_windows_cannot_tell(monkeypatch):
+    monkeypatch.setattr(touchkb.sys, "platform", "linux")
+    touchkb._detected = "unknown"
+    assert touchkb.has_touch_screen() is None
+
+
+def test_keyboard_follows_the_screen_until_picked(root):
+    """Automatic: on with a touch screen, off without one. A pick in 설정 wins;
+    set_enabled(None) goes back to automatic."""
+    touchkb.set_enabled(None)
+    touchkb._detected = False
+    assert touchkb.choice() is None and not touchkb.enabled()
+    e = tk.Entry(root)
+    e.pack()
+    root.update()
+    assert touchkb.show(e) is None                      # no touch screen: no pop-up
+    touchkb._detected = True
+    assert touchkb.enabled() and touchkb.show(e) is not None
+    touchkb.set_enabled(False)                          # picked by hand
+    assert touchkb.choice() is False and not touchkb.enabled()
+    touchkb._detected = None                            # cannot tell: on
+    touchkb.set_enabled(None)
+    assert touchkb.enabled()

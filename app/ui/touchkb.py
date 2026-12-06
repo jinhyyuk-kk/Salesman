@@ -10,7 +10,8 @@ A real keyboard keeps working as before.
   the 123 page first.
 - The keyboard is a child window of the box's own window, so a modal window's
   grab still lets it work. Keys never take the focus.
-- On/off: settings "터치 자판" (saved in data/touch.json, default on).
+- On/off: automatic (on when Windows says a touch screen is there), or picked
+  by hand in settings "터치 자판" (saved in data/touch.json).
 - Mouse or finger? A mouse moves the pointer to the box before it clicks; a
   finger tap does not (Windows moves the pointer once, right onto the tap). A
   click after the pointer moved is a mouse click: no keyboard pops up, the real
@@ -180,20 +181,60 @@ def _cfg_path(create=True) -> str:
     return os.path.join(paths.data_dir(create), "touch.json")
 
 
-def enabled() -> bool:
+# Windows GetSystemMetrics (values from the Windows SDK winuser.h, Windows 7+)
+SM_DIGITIZER, SM_MAXIMUMTOUCHES = 94, 95
+NID_INTEGRATED_TOUCH, NID_EXTERNAL_TOUCH, NID_READY = 0x01, 0x02, 0x80
+_detected: "bool | None | str" = "unknown"     # cached has_touch_screen()
+
+
+def has_touch_screen() -> bool | None:
+    """Is a touch screen plugged in and ready? None when this computer cannot
+    tell (not Windows). Asked once per run."""
+    global _detected
+    if _detected != "unknown":
+        return _detected
+    found = None
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            metric = ctypes.windll.user32.GetSystemMetrics
+            flags = metric(SM_DIGITIZER)
+            found = bool(flags & (NID_INTEGRATED_TOUCH | NID_EXTERNAL_TOUCH) and flags & NID_READY) \
+                or metric(SM_MAXIMUMTOUCHES) > 0
+        except Exception:
+            log.debug("touch screen check failed", exc_info=True)
+    _detected = found
+    log.info("touch screen: %s", {True: "yes", False: "no", None: "unknown"}[found])
+    return found
+
+
+def choice() -> bool | None:
+    """The keyboard setting picked by hand in 설정, or None (automatic)."""
     try:
         with open(_cfg_path(False), encoding="utf-8") as f:
-            return bool(json.load(f).get("keyboard", True))
+            v = json.load(f).get("keyboard")
+        return None if v is None else bool(v)
     except (OSError, ValueError, AttributeError):
-        return True
+        return None
 
 
-def set_enabled(on: bool) -> None:
+def enabled() -> bool:
+    """Picked by hand, or automatic: on with a touch screen, off without one
+    (on when the computer cannot tell)."""
+    c = choice()
+    if c is not None:
+        return c
+    t = has_touch_screen()
+    return True if t is None else t
+
+
+def set_enabled(on: bool | None) -> None:
+    """True / False: picked by hand. None: back to automatic."""
     p = _cfg_path()
     with open(p + ".tmp", "w", encoding="utf-8") as f:
-        json.dump({"keyboard": bool(on)}, f)
+        json.dump({} if on is None else {"keyboard": bool(on)}, f)
     os.replace(p + ".tmp", p)
-    if not on:
+    if not enabled():
         hide()
 
 
