@@ -253,15 +253,23 @@ def sweep(only_pids: set[int] | None = None, grace: float = GRACE_SECS, shell: b
                     time.sleep(0.25)
         except Exception:
             log.exception("kiosk: WM_CLOSE failed")
+    keep_shell = False
     if shell and only_pids is None and any(n.lower() == SHELL for _, n in first):
         try:
             hide_taskbar()
-            exit_shell()            # quit like "Exit Explorer": Windows does not start it again
+            # quit like "Exit Explorer": Windows does not start it again. If it
+            # did not quit yet, it is NOT ended by force (Windows would only start
+            # it again): it stays hidden and is asked again in a moment.
+            keep_shell = not exit_shell()
         except Exception:
             log.exception("kiosk: explorer exit failed")
     for pid, name in targets(only_pids=only_pids, shell=shell):
+        if keep_shell and name.lower() == SHELL:
+            continue
         (report["closed"] if _terminate(pid) else report["skipped"]).append(name)
     gone = {n for _, n in first} - set(report["closed"]) - set(report["skipped"])
+    if keep_shell:
+        gone = {n for n in gone if n.lower() != SHELL}   # still there, only hidden
     report["closed"] += sorted(gone)          # closed by WM_CLOSE
     if report["closed"] or report["skipped"]:
         log.info("kiosk: closed %d, skipped %d (%s)", len(report["closed"]), len(report["skipped"]),
@@ -346,11 +354,18 @@ def exit_shell(wait: float = SHELL_EXIT_WAIT) -> bool:
         return not shell_running()
     u.PostMessageW(hwnd, WM_EXIT_SHELL, 0, 0)
     deadline = time.monotonic() + wait
+    next_post = time.monotonic() + 1.0
     while time.monotonic() < deadline:
         time.sleep(0.25)
         if not shell_running():
             log.info("kiosk: explorer.exe quit by itself")
             return True
+        if time.monotonic() >= next_post:
+            # an explorer.exe that has just started may not listen yet: ask again
+            next_post = time.monotonic() + 1.0
+            hwnd = u.FindWindowW("Shell_TrayWnd", None)
+            if hwnd:
+                u.PostMessageW(hwnd, WM_EXIT_SHELL, 0, 0)
     return False
 
 

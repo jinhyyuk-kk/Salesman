@@ -1,17 +1,12 @@
 """오너 데이터 (owner data): the real shop's menu, prices, settings and ad
-pictures are not inside this program. They are kept in the owner's own
-GitHub repository as one locked file (``OWNER_FILE``). On the first-run
-screen "혹시 오너이신가요?" → the owner password → that file is downloaded,
-unlocked with the password and put into this program.
+pictures are not inside this program. They are kept on the owner's own server
+(a Cloudflare Worker, repository Salesman-admin). On the first-run screen
+"혹시 오너이신가요?" → the owner ID and password → the server checks them and
+sends the data (a zip), which is put into this program.
 
-The file is locked with the password, so the repository can be public: the
-password is not in this program, only someone who knows it can open the file.
-Locking uses only the Python standard library:
-  key   = PBKDF2-HMAC-SHA256(password, salt, ITERATIONS) → 64 bytes
-          (32 to lock, 32 to check)
-  lock  = data XOR BLAKE2b(keyed, nonce ‖ counter) blocks (a stream cipher)
-  check = HMAC-SHA256 over everything before it — a wrong password or a
-          damaged file is found before anything is used.
+The ID and password are made by the owner on the server itself the first time
+it starts; they are not in this program. The server stores only a hash of the
+password and blocks a place that guesses too often.
 
 Inside (a zip): ``menu.json`` and ``ads/<pictures>``. See ``build_zip``.
 Without internet nothing happens; it runs only when the owner asks for it.
@@ -19,14 +14,10 @@ No tkinter here.
 """
 from __future__ import annotations
 
-import hashlib
-import hmac
 import io
 import json
 import logging
 import os
-import secrets
-import struct
 import urllib.error
 import urllib.request
 import zipfile
@@ -36,87 +27,26 @@ from .db import transaction
 
 log = logging.getLogger("salesslip")
 
-GIT_URL = "https://github.com/jinhyyuk-kk/jihye-s-22.git"
-OWNER_FILE = "jihye22.pack"
-MAGIC = b"SSOWNER1"
-ITERATIONS = 400_000
-SALT_LEN = NONCE_LEN = 16
-TAG_LEN = 32
+# the owner's server (Cloudflare Worker). "" = not set up yet.
+WORKER_URL = ""
+API_PATH = "/api/owner"
 MAX_SIZE = 50 * 1024 * 1024
-TIMEOUT = 15
+TIMEOUT = 20
 AD_EXTS = (".jpg", ".jpeg", ".png", ".gif")
 # settings copied from the owner file (never passwords, links, devices…)
 SETTINGS = ("group_sets", "cash_hundreds", "pay_methods", "table_on", "table_chars",
             "table_char_names")
 
 NO_NET = "인터넷에 연결되어 있지 않아요. 연결한 뒤 다시 해 주세요."
-NOT_FOUND = "오너 데이터를 찾지 못했어요. 저장소가 공개로 되어 있는지 확인해 주세요."
-WRONG = "비밀번호가 맞지 않아요."
+NOT_READY = "오너 서버가 아직 준비되지 않았어요."
+WRONG = "아이디나 비밀번호가 맞지 않아요."
+TOO_MANY = "너무 많이 시도했어요. 잠시 뒤에 다시 해 주세요. (많이 틀리면 15분 동안 막혀요)"
 BROKEN = "받은 오너 데이터가 망가졌어요. 다시 해 주세요."
 FAILED = "오너 데이터를 받지 못했어요. 잠시 뒤에 다시 해 주세요."
 
 
 class OwnerError(Exception):
     """A simple Korean message for the user."""
-
-
-# ------------------------------------------------------------------ address
-def raw_url(git_url: str = GIT_URL, file: str = OWNER_FILE) -> str:
-    """https://github.com/OWNER/REPO(.git) → the file on the default branch (HEAD)."""
-    path = git_url.strip().rstrip("/")
-    if path.endswith(".git"):
-        path = path[:-4]
-    prefix = "https://github.com/"
-    if not path.startswith(prefix) or path[len(prefix):].count("/") != 1:
-        raise ValueError("not a GitHub repository address: " + git_url)
-    return f"https://raw.githubusercontent.com/{path[len(prefix):]}/HEAD/{file}"
-
-
-# --------------------------------------------------------------------- lock
-def _keys(password: str, salt: bytes, iterations: int) -> tuple[bytes, bytes]:
-    k = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations, dklen=64)
-    return k[:32], k[32:]
-
-
-def _xor_stream(data: bytes, key: bytes, nonce: bytes) -> bytes:
-    out = bytearray(len(data))
-    block = 64
-    step = block * 1024                     # 64 KiB at a time
-    counter = 0
-    for start in range(0, len(data), step):
-        chunk = data[start:start + step]
-        n = (len(chunk) + block - 1) // block
-        ks = b"".join(hashlib.blake2b(nonce + struct.pack(">Q", counter + i), key=key,
-                                      digest_size=block).digest() for i in range(n))
-        counter += n
-        x = int.from_bytes(chunk, "big") ^ int.from_bytes(ks[:len(chunk)], "big")
-        out[start:start + len(chunk)] = x.to_bytes(len(chunk), "big")
-    return bytes(out)
-
-
-def seal(data: bytes, password: str, iterations: int = ITERATIONS) -> bytes:
-    salt, nonce = secrets.token_bytes(SALT_LEN), secrets.token_bytes(NONCE_LEN)
-    enc, mac = _keys(password, salt, iterations)
-    head = MAGIC + struct.pack(">I", iterations) + salt + nonce
-    body = head + _xor_stream(data, enc, nonce)
-    return body + hmac.new(mac, body, hashlib.sha256).digest()
-
-
-def unseal(blob: bytes, password: str) -> bytes:
-    """The data, or OwnerError(WRONG) for a wrong password / BROKEN for a damaged file."""
-    head_len = len(MAGIC) + 4 + SALT_LEN + NONCE_LEN
-    if len(blob) < head_len + TAG_LEN or not blob.startswith(MAGIC):
-        raise OwnerError(BROKEN)
-    (iterations,) = struct.unpack(">I", blob[len(MAGIC):len(MAGIC) + 4])
-    if not 10_000 <= iterations <= 10_000_000:
-        raise OwnerError(BROKEN)
-    salt = blob[len(MAGIC) + 4:len(MAGIC) + 4 + SALT_LEN]
-    nonce = blob[len(MAGIC) + 4 + SALT_LEN:head_len]
-    body, tag = blob[:-TAG_LEN], blob[-TAG_LEN:]
-    enc, mac = _keys(password, salt, iterations)
-    if not hmac.compare_digest(hmac.new(mac, body, hashlib.sha256).digest(), tag):
-        raise OwnerError(WRONG)
-    return _xor_stream(body[head_len:], enc, nonce)
 
 
 # ---------------------------------------------------------------- the data
@@ -154,17 +84,27 @@ def read_zip(data: bytes) -> tuple[dict, dict[str, bytes]]:
     return menu, ads
 
 
-def download(url: str | None = None, opener=None) -> bytes:
-    url = url or raw_url()
-    req = urllib.request.Request(url, headers={"User-Agent": "SalesSlip-owner"})
+def api_url(base: str | None = None) -> str:
+    base = (WORKER_URL if base is None else base).strip().rstrip("/")
+    if not base.startswith("https://"):
+        raise OwnerError(NOT_READY)
+    return base + API_PATH
+
+
+def download(user_id: str, password: str, base: str | None = None, opener=None) -> bytes:
+    """Ask the owner server: the ID and password → the owner data (zip bytes)."""
+    body = json.dumps({"id": user_id, "password": password}).encode("utf-8")
+    req = urllib.request.Request(api_url(base), data=body, method="POST", headers={
+        "Content-Type": "application/json", "User-Agent": "SalesSlip-owner"})
     try:
         with (opener or urllib.request.urlopen)(req, timeout=TIMEOUT) as r:
             data = r.read(MAX_SIZE + 1)
     except urllib.error.HTTPError as e:
-        if e.code == 404:
-            raise OwnerError(NOT_FOUND) from None
-        log.warning("owner data: HTTP %s", e.code)
-        raise OwnerError(FAILED) from None
+        msg = {401: WRONG, 429: TOO_MANY, 503: NOT_READY, 404: NOT_READY}.get(e.code)
+        if msg is None:
+            log.warning("owner data: HTTP %s", e.code)
+            msg = FAILED
+        raise OwnerError(msg) from None
     except (urllib.error.URLError, OSError) as e:
         log.info("owner data: no connection (%s)", e)
         raise OwnerError(NO_NET) from None
@@ -173,9 +113,9 @@ def download(url: str | None = None, opener=None) -> bytes:
     return data
 
 
-def fetch(password: str, url: str | None = None, opener=None) -> tuple[dict, dict[str, bytes]]:
-    """Download + unlock + read (for a background thread: no database, no tkinter)."""
-    return read_zip(unseal(download(url, opener), password))
+def fetch(user_id: str, password: str, base: str | None = None, opener=None) -> tuple[dict, dict[str, bytes]]:
+    """Download + read (for a background thread: no database, no tkinter)."""
+    return read_zip(download(user_id, password, base, opener))
 
 
 # ------------------------------------------------------------------- apply

@@ -80,11 +80,11 @@ def main() -> int:
 
     # 4. once more (POS mode asks again whenever explorer.exe comes back)
     kiosk.start_shell()
-    if wait(lambda: kiosk.shell_running() and kiosk.taskbar_windows(), 20):
-        time.sleep(3)
-        pids = set(shell_pids())
+    if wait(lambda: kiosk.shell_running() and kiosk.taskbar_windows(), 30):
+        time.sleep(3)                     # a just-restarted explorer may not listen yet:
+        pids = set(shell_pids())          # exit_shell keeps asking
         kiosk.hide_taskbar()
-        q = kiosk.exit_shell(wait=8)
+        q = kiosk.exit_shell(wait=20)
         time.sleep(STAY_SECS)
         gone = not (set(shell_pids()) & pids) and not kiosk.shell_running()
         print("second exit_shell:", q, "stayed gone:", gone)

@@ -104,7 +104,7 @@ def test_taskbar_helpers_do_nothing_elsewhere():
 
 def test_sweep_asks_explorer_to_quit_before_ending_it(monkeypatch):
     """Killing explorer.exe makes Windows start it again (the taskbar came back),
-    so it is first asked to quit; it is ended only if it is still there."""
+    so it is asked to quit and never killed."""
     import types
     monkeypatch.setattr(kiosk, "sys", types.SimpleNamespace(platform="win32", executable=sys.executable))
     calls = []
@@ -125,13 +125,14 @@ def test_sweep_asks_explorer_to_quit_before_ending_it(monkeypatch):
     assert calls == ["hide", "exit"]                 # never killed
     assert rep == {"closed": ["explorer.exe"], "skipped": []}
 
-    # explorer.exe does not quit -> ended as before
+    # explorer.exe does not quit yet -> NOT ended by force (Windows would start
+    # it again); it stays hidden and is asked again next time
     calls.clear()
     left["explorer"] = True
     monkeypatch.setattr(kiosk, "exit_shell", lambda: calls.append("exit") or False)
     rep = kiosk.sweep(grace=0)
-    assert calls == ["hide", "exit", ("kill", 50)]
-    assert rep["closed"] == ["explorer.exe"]
+    assert calls == ["hide", "exit"]
+    assert rep == {"closed": [], "skipped": []}
 
     # a sweep that must not touch the taskbar (shell=False) never asks it to quit
     calls.clear()

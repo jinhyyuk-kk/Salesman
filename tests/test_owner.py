@@ -1,5 +1,6 @@
 """Owner data (app/owner.py): the shop's real menu/prices/settings/ads live only
-in the owner's repository as one file locked with the owner password."""
+on the owner's server (Cloudflare Worker, Salesman-admin). The app sends the
+owner ID and password; the server answers with the data (a zip)."""
 from __future__ import annotations
 
 import io
@@ -14,8 +15,8 @@ import pytest
 from app import models as m
 from app import owner, presets
 
-PW = "test-owner-pw"
-FAST = 10_000          # fewer key rounds so the tests are quick (the real file uses owner.ITERATIONS)
+UID, PW = "owner22", "test-owner-pw"
+BASE = "https://owner.example.workers.dev"
 
 MENU = {
     "version": 1, "shop_name": "  테스트   가게 ",
@@ -33,8 +34,8 @@ MENU = {
 ADS = {"가게광고_1.jpg": b"\xff\xd8 one", "가게광고_2.png": b"\x89PNG two"}
 
 
-def _pack(menu=MENU, ads=ADS, pw=PW, extra=None):
-    return owner.seal(owner.build_zip(menu, ads, extra), pw, iterations=FAST)
+def _zip(menu=MENU, ads=ADS, extra=None):
+    return owner.build_zip(menu, ads, extra)
 
 
 class FakeResp(io.BytesIO):
@@ -45,58 +46,42 @@ class FakeResp(io.BytesIO):
         self.close()
 
 
-def opener_for(data=None, err=None):
+def http_error(code):
+    return urllib.error.HTTPError("u", code, "x", {}, None)
+
+
+def fake_server(data=None, err=None, accounts=None):
+    """Acts like the Worker: checks the ID and password like /api/owner."""
     seen = []
 
     def op(req, timeout=None):
-        seen.append((req.full_url, timeout, req.get_header("User-agent")))
+        body = json.loads(req.data.decode("utf-8"))
+        seen.append((req.full_url, req.get_method(), req.get_header("Content-type"), body, timeout))
         if err is not None:
             raise err
+        if accounts is not None and accounts.get(body["id"]) != body["password"]:
+            raise http_error(401)
         return FakeResp(data)
     op.seen = seen
     return op
 
 
 # ------------------------------------------------------------------ address
-def test_git_link_becomes_the_file_address():
-    assert owner.GIT_URL == "https://github.com/jinhyyuk-kk/jihye-s-22.git"
-    assert owner.raw_url() == "https://raw.githubusercontent.com/jinhyyuk-kk/jihye-s-22/HEAD/jihye22.pack"
-    assert owner.raw_url("https://github.com/a/b/", "x.pack") == \
-        "https://raw.githubusercontent.com/a/b/HEAD/x.pack"
-    for bad in ("https://example.com/a/b.git", "https://github.com/a", "https://github.com/a/b/c"):
-        with pytest.raises(ValueError):
-            owner.raw_url(bad)
+def test_server_address():
+    assert owner.api_url(BASE + "/") == BASE + "/api/owner"
+    assert owner.api_url("  " + BASE + "  ") == BASE + "/api/owner"
+    for bad in ("", "http://owner.example.workers.dev", "owner.example.workers.dev"):
+        with pytest.raises(owner.OwnerError) as e:      # https only; not set up = a simple message
+            owner.api_url(bad)
+        assert str(e.value) == owner.NOT_READY
 
 
-# --------------------------------------------------------------------- lock
-def test_lock_round_trip_and_wrong_password():
-    data = os.urandom(200_000) + "한글".encode()          # several 64 KiB blocks + a tail
-    blob = owner.seal(data, PW, iterations=FAST)
-    assert blob.startswith(owner.MAGIC) and data[:1000] not in blob
-    assert owner.unseal(blob, PW) == data
+def test_no_server_address_yet(monkeypatch):
+    monkeypatch.setattr(owner, "WORKER_URL", "")
+    op = fake_server(b"x")
     with pytest.raises(owner.OwnerError) as e:
-        owner.unseal(blob, "000000")
-    assert str(e.value) == owner.WRONG
-    assert owner.seal(data, PW, iterations=FAST) != blob             # new salt/nonce every time
-    assert owner.unseal(owner.seal(b"", PW, iterations=FAST), PW) == b""
-
-
-def test_damaged_file_is_never_used():
-    blob = bytearray(owner.seal(b"menu data", PW, iterations=FAST))
-    blob[-40] ^= 1                                       # one bit changed in the locked part
-    with pytest.raises(owner.OwnerError):
-        owner.unseal(bytes(blob), PW)
-    for bad in (b"", b"not a pack", owner.MAGIC + b"\x00" * 10):
-        with pytest.raises(owner.OwnerError) as e:
-            owner.unseal(bad, PW)
-        assert str(e.value) == owner.BROKEN
-
-
-def test_real_key_rounds_are_slow_enough_but_not_too_slow():
-    t = time.perf_counter()
-    owner._keys("x", b"s" * 16, owner.ITERATIONS)
-    took = time.perf_counter() - t
-    assert owner.ITERATIONS >= 300_000 and took < 10
+        owner.fetch(UID, PW, opener=op)
+    assert str(e.value) == owner.NOT_READY and op.seen == []     # nothing was sent
 
 
 # ---------------------------------------------------------------- the data
@@ -112,31 +97,51 @@ def test_zip_keeps_only_plain_picture_names():
         z.writestr("source/big.webp", b"6")
     menu, ads = owner.read_zip(buf.getvalue())
     assert menu["shop_name"] == MENU["shop_name"] and ads == {"ok.jpg": b"1"}
-    with pytest.raises(owner.OwnerError):
-        owner.read_zip(b"not a zip")
+    for bad in (b"not a zip", b"", _zip_without_menu()):
+        with pytest.raises(owner.OwnerError) as e:
+            owner.read_zip(bad)
+        assert str(e.value) == owner.BROKEN
 
 
-def test_download_errors_are_simple_messages():
+def _zip_without_menu():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("ads/a.jpg", b"1")
+    return buf.getvalue()
+
+
+def test_request_sends_id_and_password_to_the_server():
+    op = fake_server(_zip())
+    menu, ads = owner.fetch(UID, PW, base=BASE, opener=op)
+    assert [p["name"] for p in menu["products"]] == ["붕어빵", "어묵", "식혜", "수정과"] and ads == ADS
+    assert op.seen == [(BASE + "/api/owner", "POST", "application/json",
+                        {"id": UID, "password": PW}, owner.TIMEOUT)]
+
+
+def test_server_answers_become_simple_messages():
+    cases = {401: owner.WRONG, 429: owner.TOO_MANY, 503: owner.NOT_READY, 404: owner.NOT_READY,
+             500: owner.FAILED, 400: owner.FAILED}
+    for code, msg in cases.items():
+        with pytest.raises(owner.OwnerError) as e:
+            owner.download(UID, PW, base=BASE, opener=fake_server(err=http_error(code)))
+        assert str(e.value) == msg, code
     with pytest.raises(owner.OwnerError) as e:
-        owner.download(opener=opener_for(err=urllib.error.HTTPError("u", 404, "nf", {}, None)))
-    assert str(e.value) == owner.NOT_FOUND           # e.g. the repository is still private
-    with pytest.raises(owner.OwnerError) as e:
-        owner.download(opener=opener_for(err=urllib.error.URLError("no dns")))
+        owner.download(UID, PW, base=BASE, opener=fake_server(err=urllib.error.URLError("no dns")))
     assert str(e.value) == owner.NO_NET
     with pytest.raises(owner.OwnerError) as e:
-        owner.download(opener=opener_for(err=urllib.error.HTTPError("u", 500, "x", {}, None)))
-    assert str(e.value) == owner.FAILED
-    op = opener_for(b"abc")
-    assert owner.download(opener=op) == b"abc"
-    assert op.seen == [(owner.raw_url(), owner.TIMEOUT, "SalesSlip-owner")]
-
-
-def test_fetch_downloads_and_unlocks():
-    menu, ads = owner.fetch(PW, opener=opener_for(_pack()))
-    assert [p["name"] for p in menu["products"]] == ["붕어빵", "어묵", "식혜", "수정과"] and ads == ADS
+        owner.download(UID, PW, base=BASE, opener=fake_server(err=TimeoutError()))
+    assert str(e.value) == owner.NO_NET
+    # wrong ID or password (checked by the server)
+    op = fake_server(_zip(), accounts={UID: PW})
+    for uid, pw in ((UID, "000000"), ("someone", PW)):
+        with pytest.raises(owner.OwnerError) as e:
+            owner.fetch(uid, pw, base=BASE, opener=op)
+        assert str(e.value) == owner.WRONG
+    assert owner.fetch(UID, PW, base=BASE, opener=op)[0]["shop_name"] == MENU["shop_name"]
+    # not owner data (e.g. a web page) -> broken, nothing used
     with pytest.raises(owner.OwnerError) as e:
-        owner.fetch("wrong", opener=opener_for(_pack()))
-    assert str(e.value) == owner.WRONG
+        owner.fetch(UID, PW, base=BASE, opener=fake_server(b"<html>hi</html>"))
+    assert str(e.value) == owner.BROKEN
 
 
 # ------------------------------------------------------------------- apply
@@ -196,7 +201,7 @@ def test_export_then_apply_gives_the_same_menu(conn, tmp_path):
     assert out["settings"]["group_sets"] == "0"
 
 
-def test_tool_builds_and_opens_the_file(tmp_path, monkeypatch, capsys):
+def test_tool_builds_and_opens_the_file(tmp_path, capsys):
     import sys
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(__file__)), "tools"))
     import make_owner_pack as tool
@@ -207,18 +212,17 @@ def test_tool_builds_and_opens_the_file(tmp_path, monkeypatch, capsys):
     for n, b in ADS.items():
         (src / "ads" / n).write_bytes(b)
     (src / "source" / "원본.webp").write_bytes(b"orig")
-    monkeypatch.setenv("OWNER_PASSWORD", PW)
-    monkeypatch.setattr(owner, "ITERATIONS", FAST)
-    pack = tmp_path / "x.pack"
+    pack = tmp_path / "owner.zip"
     assert tool.main(["build", str(src), str(pack)]) == 0
-    blob = pack.read_bytes()
-    assert "붕어빵".encode() not in blob and b"menu.json" not in blob
+    menu, ads = owner.read_zip(pack.read_bytes())          # what the server sends
+    assert menu == MENU and ads == ADS
     assert tool.main(["unpack", str(pack), str(tmp_path / "out")]) == 0
     assert (tmp_path / "out" / "source" / "원본.webp").read_bytes() == b"orig"
     assert json.loads((tmp_path / "out" / "menu.json").read_text(encoding="utf-8")) == MENU
-    monkeypatch.setenv("OWNER_PASSWORD", "wrong")
-    assert tool.main(["unpack", str(pack), str(tmp_path / "out2")]) == 1
-    assert owner.WRONG in capsys.readouterr().out
+    (tmp_path / "bad.zip").write_bytes(b"nope")
+    assert tool.main(["unpack", str(tmp_path / "bad.zip"), str(tmp_path / "out2")]) == 1
+    assert owner.BROKEN in capsys.readouterr().out
+    assert tool.main(["build"]) == 2
 
 
 # ----------------------------------------------------------------- screen
@@ -226,6 +230,7 @@ def test_first_run_screen_owner_button(data_dir, monkeypatch):
     from conftest import new_tk_root
     from app import db, paths
     from app.ui import dialogs, login, retro
+    real_fetch = owner.fetch
     root = new_tk_root()
     retro.init(root)
     conn = db.connect(paths.db_path())
@@ -233,11 +238,12 @@ def test_first_run_screen_owner_button(data_dir, monkeypatch):
         lf = login.LoginFrame(root, conn, lambda: None)
         assert lf.owner_btn.cget("text") == "혹시 오너이신가요?"
         asked = []
-        monkeypatch.setattr(dialogs, "ask_text", lambda parent, prompt, **kw: asked.append(kw) or PW)
-        packed = _pack()
-        monkeypatch.setattr(owner, "fetch", lambda pw: owner.read_zip(owner.unseal(packed, pw)))
+        monkeypatch.setattr(dialogs, "ask_login", lambda parent, prompt, **kw: asked.append(prompt) or (UID, PW))
+        server = fake_server(_zip(), accounts={UID: PW})
+        monkeypatch.setattr(owner, "fetch", lambda uid, pw: real_fetch(uid, pw, base=BASE, opener=server))
         lf.owner_btn.invoke()
-        assert asked == [{"show": "*"}]
+        assert len(asked) == 1 and "아이디와 비밀번호" in asked[0]
+        assert server.seen and server.seen[0][3] == {"id": UID, "password": PW}
         end = time.time() + 10
         while "넣었어요" not in lf.msg.cget("text") and time.time() < end:
             root.update()
@@ -250,7 +256,7 @@ def test_first_run_screen_owner_button(data_dir, monkeypatch):
         assert "가게광고_1.jpg" in names and not [n for n in names if n.startswith("기본광고_")]
         assert m.has_password(conn) is False               # the admin password is still made by hand
         # a wrong password: a simple message, nothing changes
-        monkeypatch.setattr(dialogs, "ask_text", lambda parent, prompt, **kw: "000000")
+        monkeypatch.setattr(dialogs, "ask_login", lambda parent, prompt, **kw: (UID, "000000"))
         lf.owner_btn.invoke()
         end = time.time() + 10
         while lf.msg.cget("text") != owner.WRONG and time.time() < end:
@@ -258,7 +264,7 @@ def test_first_run_screen_owner_button(data_dir, monkeypatch):
             time.sleep(0.02)
         assert lf.msg.cget("text") == owner.WRONG and str(lf.owner_btn.cget("state")) == "normal"
         # canceled: nothing happens
-        monkeypatch.setattr(dialogs, "ask_text", lambda parent, prompt, **kw: None)
+        monkeypatch.setattr(dialogs, "ask_login", lambda parent, prompt, **kw: None)
         lf.owner_btn.invoke()
         assert lf.msg.cget("text") == owner.WRONG
         # after the first run the button is not there
@@ -268,4 +274,38 @@ def test_first_run_screen_owner_button(data_dir, monkeypatch):
         assert not hasattr(lf2, "owner_btn")
     finally:
         conn.close()
+        root.destroy()
+
+
+def test_login_dialog_asks_id_and_password(data_dir):
+    from conftest import new_tk_root
+    from app.ui import dialogs, retro
+    root = new_tk_root()
+    retro.init(root)
+    try:
+        def drive(cancel=False, uid="", pw=""):
+            def step():
+                d = [w for w in root.winfo_children() if hasattr(w, "pw_entry")][-1]
+                assert d.pw_entry.cget("show") == "*" and d.id_entry.cget("show") == ""
+                d.id_entry.insert(0, uid)
+                d.pw_entry.insert(0, pw)
+                if cancel:
+                    d.cancel()
+                else:
+                    d.id_entry.focus_force()
+                    d.update()
+                    d.id_entry.event_generate("<Return>")   # 아이디 -> 비밀번호
+                    d.update()
+                    assert d.focus_get() is d.pw_entry
+                    d.pw_entry.event_generate("<Return>")   # = 확인
+                    if d.winfo_exists():                     # empty field: stays open
+                        d.cancel()
+            root.after(200, step)
+        drive(uid="  owner22 ", pw="pw 1")
+        assert dialogs.ask_login(root, "오너 아이디와 비밀번호") == ("owner22", "pw 1")
+        drive(uid="owner22", pw="")
+        assert dialogs.ask_login(root, "x") is None
+        drive(cancel=True, uid="a", pw="b")
+        assert dialogs.ask_login(root, "x") is None
+    finally:
         root.destroy()

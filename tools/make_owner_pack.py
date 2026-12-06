@@ -1,15 +1,14 @@
-"""Make / open the owner's locked data file (app/owner.py).
+"""Make / open the owner data file (app/owner.py).
 
-The owner's real data (menu, prices, settings, ad pictures) lives only in the
-owner's repository as one locked file. To change it:
+The owner's real data (menu, prices, settings, ad pictures) lives only on the
+owner's server (Cloudflare Worker, repository Salesman-admin) as one zip file.
+To change it:
 
-    python tools/make_owner_pack.py unpack jihye22.pack folder     # open it
+    python tools/make_owner_pack.py unpack owner.zip folder     # open it
     (edit folder/menu.json, put pictures in folder/ads/)
-    python tools/make_owner_pack.py build folder jihye22.pack      # lock it again
-    (commit jihye22.pack to the owner's repository)
-
-The password is asked for (or read from the OWNER_PASSWORD environment
-variable). It is never written anywhere.
+    python tools/make_owner_pack.py build folder owner.zip      # make it again
+    (upload owner.zip on the server's page, or commit it as data/owner.zip
+     in Salesman-admin)
 
 folder/
   menu.json   {"version": 1, "shop_name": "...", "products": [{"name", "price",
@@ -19,7 +18,6 @@ folder/
   ads/        pictures shown on the customer screen
   source/     anything else to keep with it (not used by the program)
 """
-import getpass
 import json
 import os
 import sys
@@ -27,16 +25,6 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app import owner  # noqa: E402
-
-
-def password(confirm: bool) -> str:
-    pw = os.environ.get("OWNER_PASSWORD")
-    if pw:
-        return pw
-    pw = getpass.getpass("owner password: ")
-    if confirm and getpass.getpass("again: ") != pw:
-        sys.exit("passwords differ")
-    return pw
 
 
 def build(src: str, out: str) -> None:
@@ -57,20 +45,20 @@ def build(src: str, out: str) -> None:
     extra = {"source/" + n: b for n, b in files("source").items()}
     data = owner.build_zip(menu, ads, extra)
     owner.read_zip(data)                                  # it must read back
-    blob = owner.seal(data, password(confirm=True))
     tmp = out + ".tmp"
     with open(tmp, "wb") as f:
-        f.write(blob)
+        f.write(data)
     os.replace(tmp, out)
     print(f"{out}: {len(menu.get('products', []))} products, {len(menu.get('sets', []))} sets, "
-          f"{len(ads)} ads, {len(extra)} other files, {len(blob)} bytes")
+          f"{len(ads)} ads, {len(extra)} other files, {len(data)} bytes")
 
 
 def unpack(pack: str, out: str) -> None:
     import io
     import zipfile
     with open(pack, "rb") as f:
-        data = owner.unseal(f.read(), password(confirm=False))
+        data = f.read()
+    owner.read_zip(data)                                  # it must be owner data
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         for info in z.infolist():
             target = os.path.realpath(os.path.join(out, info.filename))

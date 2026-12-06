@@ -80,7 +80,7 @@ class LoginFrame(tk.Frame):
                              lambda: (self.destroy(), on_device()), bg=retro.WARN_BG).pack(pady=(6, 0))
         if not self.first_run:
             retro.button(side, "프로그램 업데이트", self.open_update, font="small").pack(side="bottom", pady=(8, 0))
-        else:       # the real shop's menu, prices and ads come from the owner's locked data
+        else:       # the real shop's menu, prices and ads come from the owner's server
             self.owner_btn = retro.button(side, "혹시 오너이신가요?", self.owner_data, font="small",
                                           bg=retro.INFO_BG)
             self.owner_btn.pack(side="bottom", pady=(8, 0))

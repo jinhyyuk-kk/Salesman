@@ -207,6 +207,41 @@ def ask_text(parent, prompt, title=TITLE, show=None, initial="", width=24, touch
     return d.run()
 
 
+def ask_login(parent, prompt, title=TITLE):
+    """아이디 + 비밀번호 in one window. Returns (id, password) or None when canceled.
+    Enter in 아이디 goes to 비밀번호; Enter in 비밀번호 = 확인."""
+    d = _Modal(parent, title)
+    retro.label(d, prompt, font="bold", bg=retro.PANEL, justify="left").pack(padx=16, pady=(14, 6), anchor="w")
+    grid = tk.Frame(d, bg=retro.PANEL)
+    grid.pack(padx=16, pady=4)
+    id_var, pw_var = tk.StringVar(), tk.StringVar()
+    retro.label(grid, "아이디", bg=retro.PANEL).grid(row=0, column=0, sticky="w", padx=(0, 8), pady=3)
+    e_id = retro.entry(grid, width=20, var=id_var, font="num")
+    e_id.grid(row=0, column=1, pady=3)
+    retro.label(grid, "비밀번호", bg=retro.PANEL).grid(row=1, column=0, sticky="w", padx=(0, 8), pady=3)
+    e_pw = retro.entry(grid, width=20, var=pw_var, font="num", show="*")
+    e_pw.grid(row=1, column=1, pady=3)
+    d.id_entry, d.pw_entry = e_id, e_pw
+
+    def ok(_=None):
+        if not id_var.get().strip():
+            e_id.focus_set()
+            return
+        if not pw_var.get():
+            e_pw.focus_set()
+            return
+        d.result = (id_var.get().strip(), pw_var.get())
+        d.destroy()
+    row = tk.Frame(d, bg=retro.PANEL)
+    row.pack(pady=(8, 12))
+    retro.button(row, "확인", ok, width=8).pack(side="left", padx=6)
+    retro.button(row, "취소", d.cancel, width=8).pack(side="left", padx=6)
+    e_id.bind("<Return>", lambda e: e_pw.focus_set())
+    e_pw.bind("<Return>", ok)
+    d.first_focus = e_id
+    return d.run()
+
+
 def choose(parent, prompt, options, title=TITLE):
     """options: list of (key, label). Returns the chosen key or None."""
     d = _Modal(parent, title)

@@ -1,7 +1,8 @@
-""""혹시 오너이신가요?" on the first-run screen: the owner password → the
-owner's locked data is downloaded from GitHub and put in (app/owner.py).
+""""혹시 오너이신가요?" on the first-run screen: the owner ID and password →
+the owner's server checks them and sends the owner data, which is put in
+(app/owner.py).
 
-Downloading and unlocking run in a background thread (update_ui.run_bg);
+Downloading runs in a background thread (update_ui.run_bg);
 the database and the widgets are touched only here, on the main thread."""
 from __future__ import annotations
 
@@ -30,12 +31,13 @@ def apply_found(conn, menu: dict, ads: dict) -> dict:
 
 
 def ask(parent, conn, status, done) -> None:
-    """Ask for the owner password, then download and put the data in.
+    """Ask for the owner ID and password, then download and put the data in.
     status(text, is_error): show progress on the calling screen.
     done(result): called after it was put in (result from owner.apply)."""
-    pw = dialogs.ask_text(parent, "오너 비밀번호를 넣어 주세요.\n(오너 데이터를 인터넷에서 받아 와요)", show="*")
-    if not pw:
+    got = dialogs.ask_login(parent, "오너 아이디와 비밀번호를 넣어 주세요.\n(오너 데이터를 인터넷에서 받아 와요)")
+    if not got:
         return
+    user_id, pw = got
     status("오너 데이터를 받는 중… (조금 걸려요)", False)
 
     def ok(found):
@@ -58,7 +60,7 @@ def ask(parent, conn, status, done) -> None:
         else:
             log.error("owner data failed: %r", e)
             status(owner.FAILED, True)
-    run_bg(parent, lambda: owner.fetch(pw), ok, failed)
+    run_bg(parent, lambda: owner.fetch(user_id, pw), ok, failed)
 
 
 def done_text(res: dict) -> str:
