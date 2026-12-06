@@ -30,7 +30,7 @@ class LoginFrame(tk.Frame):
         side = tk.Frame(wrap, bg=retro.PANEL)              # touch keys: type the password with a finger
         side.pack(side="left", fill="y", padx=(0, 22), pady=16)
         retro.label(side, "손가락으로 누르기", font="small", fg=retro.GREY_TEXT).pack(pady=(0, 4))
-        self.pad = TouchPad(side, on_enter=self.submit, enter_text="들어가기" if not self.first_run else "확인")
+        self.pad = TouchPad(side, on_enter=self.enter, enter_text="들어가기" if not self.first_run else "확인")
         self.pad.pack()
         retro.mascot(inner, "mascot.png", sub=2).pack(pady=(0, 4))      # 전표콩
         retro.label(inner, "매출 전표기", font="big").pack()
@@ -53,12 +53,14 @@ class LoginFrame(tk.Frame):
             rows = (("비밀번호", self.pw, "*"),)
             btn_text = "들어가기"
         first_entry = None
+        self.entries: list[tk.Entry] = []
         for r, (text, var, show) in enumerate(rows):
             retro.label(form, text, font="bold").grid(row=r, column=0, sticky="e", padx=4, pady=3)
             e = retro.entry(form, width=20, var=var, show=show, font="num")
             e.grid(row=r, column=1, pady=3)
-            e.bind("<Return>", lambda ev: self.submit())
+            e.bind("<Return>", lambda ev, w=e: self.enter(w))
             self.pad.attach(e)
+            self.entries.append(e)
             if first_entry is None and (show or not self.first_run):
                 first_entry = e
         self.msg = retro.label(inner, "", font="bold", fg=retro.ERROR_FG)
@@ -118,10 +120,37 @@ class LoginFrame(tk.Frame):
             self.winfo_toplevel().destroy()
         open_dialog(self.winfo_toplevel(), self.conn, close)
 
+    def _go_to(self, e: tk.Entry) -> None:
+        e.focus_set()
+        e.select_range(0, "end")
+        e.icursor("end")
+        self.pad.target = e
+
+    def enter(self, e: tk.Entry | None = None) -> None:
+        """Enter key / [확인]: first run moves to the next box (password → 한 번 더);
+        only the last box (or the button) makes the password."""
+        e = e or self.pad.target
+        if self.first_run and e in self.entries[:-1]:
+            self.msg.configure(text="")
+            self._go_to(self.entries[self.entries.index(e) + 1])
+            return
+        self.submit()
+
     def submit(self):
         if self.first_run:
+            pw_box, again_box = self.entries[-2], self.entries[-1]
+            if not self.pw.get():
+                self.msg.configure(text="새 비밀번호를 넣어 주세요.")
+                self._go_to(pw_box)
+                return
+            if not self.pw2.get():
+                self.msg.configure(text="비밀번호를 한 번 더 넣어 주세요.")
+                self._go_to(again_box)
+                return
             if self.pw.get() != self.pw2.get():
-                self.msg.configure(text="두 비밀번호가 서로 달라요.")
+                self.msg.configure(text="두 비밀번호가 서로 달라요. 한 번 더 넣어 주세요.")
+                self.pw2.set("")
+                self._go_to(again_box)
                 return
             try:
                 models.set_password(self.conn, self.pw.get())

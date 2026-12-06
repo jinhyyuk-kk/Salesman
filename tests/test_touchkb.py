@@ -169,3 +169,45 @@ def test_keyboard_works_inside_modal(root):
     root.after(600, later)
     got = dialogs.ask_text(root, "새 분류 이름")
     assert seen["shown"] and got == "김밥"
+
+
+def _click(root, e, moves=()):
+    """Point at ``e`` (after the pointer moved through ``moves``) and click it."""
+    for x, y in moves:
+        e.event_generate("<Motion>", x=x, y=y)
+    e.event_generate("<ButtonPress-1>", x=4, y=4)
+    e.event_generate("<ButtonRelease-1>", x=4, y=4)
+    root.update()
+
+
+def test_mouse_click_keeps_the_real_keyboard(root):
+    """A mouse moves the pointer to the box before it clicks: no keyboard pops up.
+    A finger tap (no moves first) still opens it."""
+    e = tk.Entry(root)
+    e.pack(padx=40, pady=40)
+    root.update()
+    _click(root, e, moves=[(30, 2), (20, 3), (10, 4)])
+    assert touchkb.using_mouse()
+    kb = getattr(root, "_touch_keyboard", None)
+    assert kb is None or not kb.winfo_viewable()
+    _click(root, e)                                     # tap
+    assert not touchkb.using_mouse()
+    kb = root._touch_keyboard
+    assert kb.target is e and kb.winfo_viewable()
+
+
+def test_real_keyboard_typing_hides_the_screen_keyboard(root):
+    e = tk.Entry(root)
+    e.pack()
+    root.update()
+    _click(root, e)
+    kb = root._touch_keyboard
+    assert kb.winfo_viewable()
+    e.focus_force()
+    root.update()
+    e.event_generate("<KeyPress>", keysym="a")
+    root.update()
+    assert e.get() == "a" and not kb.winfo_viewable()
+    e.event_generate("<KeyPress>", keysym="Shift_L")    # a key that types nothing: nothing changes
+    root.update()
+    assert e.get() == "a"

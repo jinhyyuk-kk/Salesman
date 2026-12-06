@@ -266,6 +266,64 @@ def test_recovery_prompt(ui):
     assert [(ln.name, ln.qty) for ln in sell.cart.lines] == [("콜라", 2)]
 
 
+def test_first_run_enter_goes_to_password_again(data_dir):
+    """Typing the new password and pressing Enter (or the pad's [확인]) must move to
+    '비밀번호 한 번 더', not complain that the two passwords differ."""
+    from conftest import new_tk_root
+    root = new_tk_root()
+    from app.ui import retro
+    from app.ui.login import LoginFrame
+    retro.init(root)
+    conn = db.connect(paths.db_path())
+    ok = []
+    lf = LoginFrame(root, conn, lambda: ok.append(1))
+    root.update()
+    shop, pw, again = lf.entries
+    pw.focus_force()
+    root.update()
+    for k in "1234":
+        lf.pad.keys[k].invoke()
+    pw.event_generate("<Return>")                       # real Enter key
+    root.update()
+    assert root.focus_get() is again and lf.msg.cget("text") == "" and not ok
+    for k in "1299":
+        lf.pad.keys[k].invoke()
+    lf.pad.on_enter()                                   # [확인] on the last box: try to make it
+    root.update()
+    assert "서로 달라요" in lf.msg.cget("text") and lf.pw2.get() == "" and root.focus_get() is again
+    for k in "1234":
+        lf.pad.keys[k].invoke()
+    lf.pad.on_enter()
+    assert ok == [1] and m.check_password(conn, "1234")
+    root.destroy()
+    conn.close()
+
+
+def test_first_run_empty_boxes_say_what_to_do(data_dir):
+    from conftest import new_tk_root
+    root = new_tk_root()
+    from app.ui import retro
+    from app.ui.login import LoginFrame
+    retro.init(root)
+    conn = db.connect(paths.db_path())
+    lf = LoginFrame(root, conn, lambda: None)
+    root.update()
+    shop, pw, again = lf.entries
+    shop.focus_force()                                  # (a test window has no focus yet)
+    root.update()
+    shop.event_generate("<Return>")
+    root.update()
+    assert root.focus_get() is pw
+    lf.submit()                                         # the button with nothing typed
+    assert lf.msg.cget("text") == "새 비밀번호를 넣어 주세요."
+    lf.pw.set("1234")
+    lf.submit()
+    assert lf.msg.cget("text") == "비밀번호를 한 번 더 넣어 주세요." and root.focus_get() is again
+    assert not m.has_password(conn)
+    root.destroy()
+    conn.close()
+
+
 def test_login_first_run_and_wrong_password(data_dir):
     root = new_tk_root()
     from app.ui import retro

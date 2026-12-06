@@ -11,6 +11,10 @@ A real keyboard keeps working as before.
 - The keyboard is a child window of the box's own window, so a modal window's
   grab still lets it work. Keys never take the focus.
 - On/off: settings "터치 자판" (saved in data/touch.json, default on).
+- Mouse or finger? A mouse moves the pointer to the box before it clicks; a
+  finger tap does not (Windows moves the pointer once, right onto the tap). A
+  click after the pointer moved is a mouse click: no keyboard pops up, the real
+  keyboard is used. Typing on the real keyboard also hides a keyboard that is up.
 
 Hangul is composed with the usual 두벌식 rules (class Hangul, no tkinter)."""
 from __future__ import annotations
@@ -20,6 +24,7 @@ import logging
 import os
 import re
 import sys
+import time
 import tkinter as tk
 
 from . import retro
@@ -499,10 +504,47 @@ def hide() -> None:
             pass
 
 
-def show(entry) -> TouchKeyboard | None:
-    """Open the keyboard for ``entry`` (when on and the box wants one)."""
+# --------------------------------------------------------- mouse or finger
+MOUSE_WINDOW = 0.8        # s: pointer moves this long before a press count
+_moves: list[tuple[float, int, int]] = []
+_mouse = False            # the last press was a mouse click
+
+
+def _on_motion(e) -> None:
+    _moves.append((time.monotonic(), e.x_root, e.y_root))
+    if len(_moves) > 8:
+        del _moves[:-8]
+
+
+def _on_press(e) -> None:
+    """A press after the pointer moved to 2+ other places just before = a mouse."""
+    global _mouse
+    now = time.monotonic()
+    places = {(x, y) for t, x, y in _moves if now - t <= MOUSE_WINDOW and (x, y) != (e.x_root, e.y_root)}
+    _mouse = len(places) >= 2
+    _moves.clear()
+
+
+def using_mouse() -> bool:
+    return _mouse
+
+
+def _typed(e) -> None:
+    """A key on the real keyboard: hide the on-screen one that is up for this box."""
+    if _kb is None or not (e.char and e.char.isprintable() or e.keysym in ("BackSpace", "Delete")):
+        return
     try:
-        if (getattr(entry, "_touchkb", "") == "skip" or not enabled()
+        if _kb.target is e.widget and _kb.winfo_viewable():
+            _kb.hide()
+    except tk.TclError:
+        pass
+
+
+def show(entry) -> TouchKeyboard | None:
+    """Open the keyboard for ``entry`` (when on, the box wants one and the
+    last click was not a mouse click)."""
+    try:
+        if (getattr(entry, "_touchkb", "") == "skip" or not enabled() or _mouse
                 or str(entry.cget("state")) in ("disabled", "readonly")):
             return None
         kb = keyboard_for(entry)
@@ -514,4 +556,10 @@ def show(entry) -> TouchKeyboard | None:
 
 def install(root: tk.Misc) -> None:
     """Every text box shows the keyboard when tapped."""
+    global _mouse
+    _mouse = False
+    _moves.clear()
+    root.bind_all("<Motion>", _on_motion, add="+")
+    root.bind_all("<ButtonPress-1>", _on_press, add="+")
     root.bind_class("Entry", "<ButtonRelease-1>", lambda e: show(e.widget), add="+")
+    root.bind_class("Entry", "<KeyPress>", _typed, add="+")
