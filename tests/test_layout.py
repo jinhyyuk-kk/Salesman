@@ -73,28 +73,44 @@ def test_settings_fits_1024x768_without_scrolling(conn):
         root.destroy()
 
 
-def test_settings_fits_with_bigger_fonts(conn):
-    """Windows fonts are taller than the Linux ones (CI: 682px where Linux had 578px).
-    The page measures itself: it moves boxes between the columns and, if needed,
-    hides the help lines, so 1024x768 still needs no scrolling."""
-    from app.ui import retro
+def _tall(st, compact):
+    """How tall the page is with (or without) the help lines, from the boxes' measured sizes."""
+    now = [b.winfo_reqheight() for b in st._boxes]
+    back = st._hint_room()
+    extra = [back.get(b, 0) for b in st._boxes]
+    if compact and not st.compact:
+        now = [h - e for h, e in zip(now, extra)]
+    elif st.compact and not compact:
+        now = [h + e for h, e in zip(now, extra)]
+    gap = st.BOX_GAP_COMPACT if compact else st.BOX_GAP
+    return st._split([h + 2 * gap for h in now])[1] + 12
+
+
+def test_settings_short_screen_hides_help_lines(conn):
+    """Fonts differ between computers (Windows CI: 682px where Linux had 578px).
+    The page measures itself: on a screen too short for everything it hides the
+    help lines and uses smaller gaps instead of needing a scroll bar.
+    The window is made just short enough for that, on any computer."""
     root, app = _app(conn, "1024x768")
-    sizes = {k: f.cget("size") for k, f in retro.F.items()}
     try:
-        for f in retro.F.values():
-            f.configure(size=round(f.cget("size") * 1.5))
         app.show_tab("settings")
-        _pump(root, 0.8)
+        _pump(root, 0.6)
         st = app.tabs["settings"]
+        full, small = _tall(st, False), _tall(st, True)
+        assert small < full
+        cut = st.canvas.winfo_height() - (small + 4)    # canvas: room for the short page only
+        root.geometry(f"1024x{root.winfo_height() - cut}")
+        _pump(root, 0.6)
+        assert st.canvas.winfo_height() < full
         assert st.compact
         assert st.body.winfo_reqheight() <= st.canvas.winfo_height()
         assert not st.vbar.winfo_ismapped()
-        # (widths: scaling every font this much also makes words far wider than on
-        # Windows; test_settings_nothing_cut_off checks widths with the real fonts)
+        root.geometry("1024x1000")                      # tall again: help lines come back
+        _pump(root, 0.6)
+        if st.canvas.winfo_height() >= full:
+            assert not st.compact
         app.teardown()
     finally:
-        for k, f in retro.F.items():
-            f.configure(size=sizes[k])
         root.destroy()
 
 
@@ -104,12 +120,14 @@ def test_settings_help_lines_come_back_in_place(conn):
         app.show_tab("settings")
         _pump(root)
         st = app.tabs["settings"]
-        assert not st.compact
+        start = st.compact                              # (on Windows the fonts already need it)
+        st._set_compact(False)
         before = {str(b): [str(w) for w in b.pack_slaves()] for b in st._boxes}
         st._set_compact(True)
         assert all(not h[0].winfo_manager() for h in st._hints)
         st._set_compact(False)
         assert {str(b): [str(w) for w in b.pack_slaves()] for b in st._boxes} == before
+        st._set_compact(start)
         app.teardown()
     finally:
         root.destroy()
