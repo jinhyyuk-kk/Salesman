@@ -269,6 +269,9 @@ def ui(conn, monkeypatch):
     monkeypatch.setattr(dialogs, "yesno", lambda msg, parent=None: True)
     monkeypatch.setattr(dialogs, "warn", lambda msg, parent=None: calls["warn"].append(msg))
     monkeypatch.setattr(updater, "mode", lambda: "installer")
+    # never ask GitHub for the default branch here: on CI the tests run before
+    # build_info.json has a branch, and a slow or rate-limited network failed this
+    monkeypatch.setattr(updater, "default_branch", lambda opener=None: BRANCH)
     yield root, calls, monkeypatch
     try:
         root.destroy()
