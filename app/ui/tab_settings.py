@@ -5,7 +5,7 @@ import os
 import tkinter as tk
 
 from .. import cart as cart_mod, db, models, paths
-from . import character_ui, dialogs, filepick, retro
+from . import character_ui, dialogs, filepick, plugin_ui, retro
 from .main_window import Tab
 
 
@@ -79,6 +79,8 @@ class SettingsTab(Tab):
         self.update_btn = retro.button(row, "프로그램 업데이트", lambda: self.app.open_update(self.app.update_found),
                                        bg=retro.INFO_BG)
         self.update_btn.pack(side="right", padx=6)
+        self.plugin_btn = retro.button(row, "플러그인", self.open_plugins, bg=retro.WARM_BG)
+        self.plugin_btn.pack(side="right")
         self.sched_lbl = retro.label(row, "", font="small", justify="left")
         self.sched_lbl.pack(side="left")
         self.show_schedule()
@@ -171,6 +173,8 @@ class SettingsTab(Tab):
         if self.app.second_screen is not None:
             self.app.toggle_second_screen()          # already open here: close it
             return
+        if not plugin_ui.require(self.app.root, "tables"):
+            return
         from .. import tables
         if not tables.is_on(self.conn):
             dialogs.info("두 번째 화면은 테이블 현황을 보여 줘요.\n먼저 [테이블 번호 쓰기]를 켜 주세요.", self.app.root)
@@ -185,6 +189,8 @@ class SettingsTab(Tab):
             self.open_devices()
 
     def open_devices(self):
+        if not plugin_ui.require(self.app.root, "devices"):
+            return
         from .device_ui import DevicesDialog
         DevicesDialog(self.app).run()
 
@@ -238,6 +244,9 @@ class SettingsTab(Tab):
                     font="small", justify="left", fg=retro.GREY_TEXT).pack(anchor="w", padx=8, pady=(0, 4))
 
     def toggle_link(self):
+        if self.link_on.get() and not plugin_ui.require(self.app.root, "customer"):
+            self.link_on.set(0)
+            return
         models.set_setting(self.conn, "link_on", "1" if self.link_on.get() else "0")
         self.app.restart_link()
         self.update_link_info()
@@ -245,6 +254,9 @@ class SettingsTab(Tab):
     def toggle_tables(self):
         from .. import tables
         on = bool(self.table_on.get())
+        if on and not plugin_ui.require(self.app.root, "tables"):
+            self.table_on.set(0)
+            return
         tables.set_on(self.conn, on)
         self.app.restart_link()          # the link also carries the table list
         self.app.tables_changed()
@@ -349,8 +361,9 @@ class SettingsTab(Tab):
             sell.set_hundreds(on)
 
     def reload(self):
-        self.link_on.set(1 if models.get_setting(self.conn, "link_on", "0") == "1" else 0)
-        self.table_on.set(1 if models.get_setting(self.conn, "table_on", "0") == "1" else 0)
+        from .. import tables
+        self.link_on.set(1 if self.app.customer_on() else 0)
+        self.table_on.set(1 if tables.is_on(self.conn) else 0)
         self.peer.set(models.get_setting(self.conn, "link_peer") or "")
         self.group_sets.set(1 if models.get_setting(self.conn, "group_sets", "1") == "1" else 0)
         self.hundreds.set(1 if models.get_setting(self.conn, "cash_hundreds", "1") == "1" else 0)
@@ -433,7 +446,22 @@ class SettingsTab(Tab):
         character_ui.reset(self.app.root)
         self.show_character()
 
+    def open_plugins(self):
+        plugin_ui.PluginDialog(self.app.root).run()
+        self.refresh_plugins()
+
+    def refresh_plugins(self):
+        """After a code: the switches show what may be used now."""
+        from .. import tables
+        self.link_on.set(1 if self.app.customer_on() else 0)
+        self.table_on.set(1 if tables.is_on(self.conn) else 0)
+        self.app.restart_link()
+        self.app.tables_changed()
+        self.update_link_info()
+
     def edit_schedule(self):
+        if not plugin_ui.require(self.app.root, "autostart"):
+            return
         from .autostart_ui import edit_schedule
         edit_schedule(self.app.root, "cashier")
         self.show_schedule()

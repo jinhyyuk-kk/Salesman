@@ -749,6 +749,10 @@ class ManagerSetup(tk.Frame):
                 self.msg.configure(text="주소는 예: 192.168.137.1 처럼 넣어 주세요.", fg=retro.ERROR_FG)
                 return
         role = "kitchen" if self.role.get() == "kitchen" else "table"
+        if role == "kitchen":
+            from .plugin_ui import require
+            if not require(self, "kitchen"):
+                return
         save_settings(code=code, peer=peer, role=role)
         self.destroy()
         self.on_start(code, [peer] if peer else [], role)

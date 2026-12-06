@@ -18,7 +18,9 @@ MANUAL = ""          # slip_no of a table marked busy by hand
 
 
 def is_on(conn) -> bool:
-    return models.get_setting(conn, "table_on", "0") == "1"
+    """Table-number mode: switched on and the 'tables' plugin unlocked."""
+    from . import plugins
+    return models.get_setting(conn, "table_on", "0") == "1" and plugins.enabled("tables")
 
 
 def set_on(conn, on: bool) -> None:

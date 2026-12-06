@@ -13,7 +13,7 @@ import zipfile
 import pytest
 
 from app import models as m
-from app import owner, presets
+from app import owner, plugins, presets
 
 UID, PW = "owner22", "test-owner-pw"
 BASE = "https://owner.example.workers.dev"
@@ -115,7 +115,7 @@ def test_request_sends_id_and_password_to_the_server():
     menu, ads = owner.fetch(UID, PW, base=BASE, opener=op)
     assert [p["name"] for p in menu["products"]] == ["붕어빵", "어묵", "식혜", "수정과"] and ads == ADS
     assert op.seen == [(BASE + "/api/owner", "POST", "application/json",
-                        {"id": UID, "password": PW}, owner.TIMEOUT)]
+                        {"id": UID, "password": PW, "device": plugins.device_id()}, owner.TIMEOUT)]
 
 
 def test_server_answers_become_simple_messages():
@@ -243,7 +243,7 @@ def test_first_run_screen_owner_button(data_dir, monkeypatch):
         monkeypatch.setattr(owner, "fetch", lambda uid, pw: real_fetch(uid, pw, base=BASE, opener=server))
         lf.owner_btn.invoke()
         assert len(asked) == 1 and "아이디와 비밀번호" in asked[0]
-        assert server.seen and server.seen[0][3] == {"id": UID, "password": PW}
+        assert server.seen and server.seen[0][3] == {"id": UID, "password": PW, "device": plugins.device_id()}
         end = time.time() + 10
         while "넣었어요" not in lf.msg.cget("text") and time.time() < end:
             root.update()

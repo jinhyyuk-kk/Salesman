@@ -93,8 +93,9 @@ def run(out_dir: str, only=None) -> int:
     from . import retro
     from .login import LoginFrame
     from .main_window import App, fit_to_screen, set_icon
-    from .. import importer, report
+    from .. import importer, plugins, report
 
+    plugins.unlock_all_for_demo()       # demo data: show every screen (plugins too)
     wanted = set(only or ALL_SHOTS + EXTRA_SHOTS + FESTIVAL_SHOTS)
     conn, ids = _fresh_db()
     os.makedirs(out_dir, exist_ok=True)

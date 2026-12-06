@@ -95,15 +95,26 @@ def run_app(customer_mode: bool = False, festival: bool = False, device_mode: bo
     def login():
         LoginFrame(root, conn, start, customer, table_manager, device)
 
+    def allowed(pid):
+        """A plugin feature: unlocked? (else "관리자에게 문의" + [코드 넣기])"""
+        from app.ui.plugin_ui import require
+        return require(root, pid)
+
     def device():
+        if not allowed("devices"):
+            return login()
         from app.ui.device_ui import DeviceRunner
         DeviceRunner(root, conn, on_back=login)
 
     def customer(auto=False):
+        if not allowed("customer"):
+            return login()
         from app.ui import customer as customer_mod
         customer_mod.start(root, on_back=login, auto=auto)
 
     def table_manager():
+        if not allowed("tables"):
+            return login()
         from app.ui import table_ui
         table_ui.start(root, on_back=login)
 
@@ -172,9 +183,10 @@ def main(argv=None) -> int:
         return shots.run(args.out, None if args.shots == "all" else args.shots.split(","))
     if args.autostart:
         from app import autostart
+        from app import plugins
         sched = autostart.load()
-        if not autostart.is_festival_day(sched):
-            return 0                     # not a festival day: Windows starts as usual
+        if not autostart.is_festival_day(sched) or not plugins.enabled("autostart"):
+            return 0                     # not a festival day (or no plugin): Windows starts as usual
         return run_app(customer_mode=sched["mode"] == "customer", festival=True)
     return run_app(customer_mode=args.customer, device_mode=args.device)
 

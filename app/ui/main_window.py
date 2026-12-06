@@ -7,7 +7,7 @@ import sys
 import time
 import tkinter as tk
 
-from .. import cart as cart_mod, db, models, paths, worker as worker_mod
+from .. import cart as cart_mod, db, models, paths, plugins, worker as worker_mod
 from . import dialogs, retro
 
 log = logging.getLogger("salesslip")
@@ -253,6 +253,9 @@ class App:
     def key_tables(self, char_mode: bool = False):
         """[F7 테이블]: the 8 tables on the floor plan (table-number mode)."""
         from .. import tables
+        from .plugin_ui import require
+        if not require(self.root, "tables"):
+            return
         if not tables.is_on(self.conn):
             dialogs.info("테이블 번호를 쓰려면\n[F5 설정 → 메뉴와 계산 방법 → 테이블 번호 쓰기]를 켜 주세요.",
                          self.root)
@@ -287,6 +290,10 @@ class App:
             models.set_setting(self.conn, "link_code", code)
         return code
 
+    def customer_on(self) -> bool:
+        """손님 화면 switched on and the 'customer' plugin unlocked."""
+        return models.get_setting(self.conn, "link_on", "0") == "1" and plugins.enabled("customer")
+
     def restart_link(self):
         """Start/stop the link: customer screen (link_on), table laptops (table mode),
         connected laptops (saved devices)."""
@@ -298,8 +305,8 @@ class App:
         if self.remote is not None:
             return
         from .. import tables
-        saved = devices.saved(self.conn) or self.devices_listening
-        if models.get_setting(self.conn, "link_on", "0") == "1" or tables.is_on(self.conn) or saved:
+        saved = (devices.saved(self.conn) or self.devices_listening) and plugins.enabled("devices")
+        if self.customer_on() or tables.is_on(self.conn) or saved:
             peers = (models.get_setting(self.conn, "link_peer") or "").replace(" ", "").split(",")
             lk = link.CashierLink(self.link_code(), [p for p in peers if p],
                                   listen_port=link.CASHIER_PORT, send_port=link.DISPLAY_PORT,
@@ -327,7 +334,7 @@ class App:
             text, fg = ("연결 ✖ 준비 실패", retro.RED) if self.link_error else ("", retro.AMBER)
         else:
             parts = []          # (short name, long name, connected)
-            if models.get_setting(self.conn, "link_on", "0") == "1":
+            if self.customer_on():
                 parts.append(("손님", "손님 화면", bool(self.link_displays())))
             if tables.is_on(self.conn):
                 parts.append(("테이블", "테이블 관리", bool(self.link.managers())))
@@ -466,10 +473,11 @@ class App:
         if self.link is None or self.remote is not None:
             return
         saved = devices.saved(self.conn)
-        if not saved and not self.devices_listening:
+        if (not saved and not self.devices_listening) or not plugins.enabled("devices"):
             self.link.set_devices(None)
             return
-        roles = {d["id"]: d["role"] for d in saved}
+        on = plugins.unlocked()          # a role whose plugin is locked stays 대기
+        roles = {d["id"]: d["role"] for d in saved if plugins.ROLE_PLUGIN.get(d["role"]) in on}
         self.link.set_devices(roles, kiosk.is_on(), models.shop_name(self.conn))
         self.link.set_menu(devices.menu_snapshot(self.conn) if "pos" in roles.values() else None)
         self._board_at = 0.0

@@ -89,6 +89,17 @@ def new_tk_root():
 
 
 @pytest.fixture(autouse=True)
+def _plugins_unlocked():
+    """Feature tests use every plugin; tests/test_plugins.py locks them again."""
+    from app import plugins
+    plugins.unlock_all_for_demo(True)
+    plugins.forget_cache()
+    yield
+    plugins.unlock_all_for_demo(False)
+    plugins.forget_cache()
+
+
+@pytest.fixture(autouse=True)
 def _free_windows_on_main_thread():
     """Free destroyed Tk windows right after each test, on the main thread.
     Otherwise Python may free an old Tk interpreter later from a worker thread,

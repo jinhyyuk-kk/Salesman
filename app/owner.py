@@ -92,13 +92,18 @@ def api_url(base: str | None = None) -> str:
 
 
 def download(user_id: str, password: str, base: str | None = None, opener=None) -> bytes:
-    """Ask the owner server: the ID and password → the owner data (zip bytes)."""
-    body = json.dumps({"id": user_id, "password": password}).encode("utf-8")
+    """Ask the owner server: the ID and password → the owner data (zip bytes).
+    This computer's device number goes along: the server answers with a
+    license for every plugin (header X-Plugin-License), kept by app/plugins.py."""
+    from . import plugins
+    body = json.dumps({"id": user_id, "password": password,
+                       "device": plugins.device_id()}).encode("utf-8")
     req = urllib.request.Request(api_url(base), data=body, method="POST", headers={
         "Content-Type": "application/json", "User-Agent": "SalesSlip-owner"})
     try:
         with (opener or urllib.request.urlopen)(req, timeout=TIMEOUT) as r:
             data = r.read(MAX_SIZE + 1)
+            lic = (getattr(r, "headers", None) or {}).get("X-Plugin-License")
     except urllib.error.HTTPError as e:
         msg = {401: WRONG, 429: TOO_MANY, 503: NOT_READY, 404: NOT_READY}.get(e.code)
         if msg is None:
@@ -110,6 +115,13 @@ def download(user_id: str, password: str, base: str | None = None, opener=None) 
         raise OwnerError(NO_NET) from None
     if len(data) > MAX_SIZE:
         raise OwnerError(BROKEN)
+    if lic:
+        try:
+            plugins.add_license(lic)            # the owner: every plugin unlocked
+        except plugins.PluginError:
+            log.warning("owner data: plugin license not valid")
+        except OSError:
+            log.exception("owner data: plugin license not saved")
     return data
 
 

@@ -136,6 +136,11 @@ class DevicesDialog(dialogs._Modal):
     def save(self):
         keep = [self.rows[i] for i in self.order if self.rows[i]["role"] or i in self.saved_ids]
         keep = [r for r in keep if r["role"]] + [r for r in keep if not r["role"]]
+        from .. import plugins
+        from .plugin_ui import require
+        for pid in dict.fromkeys(plugins.ROLE_PLUGIN[r["role"]] for r in keep if r["role"]):
+            if not require(self, pid):         # e.g. 주방 without the kitchen plugin
+                return
         try:
             saved = devices.save_devices(self.app.conn, [r for r in keep if r["role"]])
         except Exception as e:

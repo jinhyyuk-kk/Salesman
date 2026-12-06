@@ -781,6 +781,9 @@ class CustomerSetup(tk.Frame):
             self.msg.configure(text="폴더를 열지 못했어요.", fg=retro.ERROR_FG)
 
     def edit_schedule(self):
+        from .plugin_ui import require
+        if not require(self, "autostart"):
+            return
         from .autostart_ui import edit_schedule
         edit_schedule(self, "customer")
 
