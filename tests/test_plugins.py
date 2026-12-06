@@ -159,10 +159,20 @@ def test_copied_to_another_computer_unlocks_nothing(locked, monkeypatch):
     assert not plugins.enabled("customer")
 
 
-def test_owner_license_unlocks_everything(locked):
+def test_owner_license_unlocks_everything_but_custom(locked):
     plugins.add_license(lic(locked, ["*"], code="owner"))
     assert plugins.is_owner()
+    assert all(plugins.enabled(p) for p in plugins.PLUGINS if p not in plugins.CUSTOM)
+    assert "counting" in plugins.CUSTOM and not plugins.enabled("counting")   # its own code only
+    plugins.add_license(lic(locked, ["counting"], code="STARSTARSTAR"))
+    assert plugins.enabled("counting") and plugins.is_owner()
     assert all(plugins.enabled(p) for p in plugins.PLUGINS)
+
+
+def test_custom_code_alone_unlocks_only_counting(locked):
+    plugins.add_license(lic(locked, ["counting"]))
+    assert plugins.enabled("counting")
+    assert not any(plugins.enabled(p) for p in plugins.PLUGINS if p != "counting")
 
 
 def test_newer_license_for_the_same_code_replaces_the_old_one(locked, data_dir):

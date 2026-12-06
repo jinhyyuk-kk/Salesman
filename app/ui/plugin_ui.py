@@ -60,7 +60,9 @@ class PluginDialog(dialogs._Modal):
             row.pack(fill="x", pady=2)
             state = tk.Label(row, width=10, font=retro.F["bold"], bg=retro.WHITE)
             state.pack(side="right", padx=8)
-            retro.label(row, name, font="bold", bg=retro.WHITE).pack(anchor="w", padx=8, pady=(4, 0))
+            retro.label(row, ("[커스텀] " if pid in plugins.CUSTOM else "") + name, font="bold",
+                        fg=retro.PRIMARY if pid in plugins.CUSTOM else retro.BLACK,
+                        bg=retro.WHITE).pack(anchor="w", padx=8, pady=(4, 0))
             retro.label(row, what, font="small", fg=retro.GREY_TEXT, bg=retro.WHITE).pack(
                 anchor="w", padx=8, pady=(0, 4))
             self.rows[pid] = state
@@ -98,7 +100,8 @@ class PluginDialog(dialogs._Modal):
                 lbl.configure(text="✔ 쓸 수 있어요", fg=retro.GREEN)
             else:
                 lbl.configure(text="잠김", fg=retro.GREY_TEXT)
-        self.owner_lbl.configure(text="오너 데이터를 받은 기기라서 모든 플러그인이 풀려 있어요."
+        self.owner_lbl.configure(text="오너 데이터를 받은 기기라서 기본 플러그인이 모두 풀려 있어요.\n"
+                                      "([커스텀] 기능은 따로 코드를 넣어야 해요)"
                                  if plugins.is_owner() else "")
 
     def say(self, text, error=False):

@@ -190,6 +190,7 @@ class App:
                 ("F7", "테이블", self.key_tables),
                 ("F8", "수량", self.key_qty),
                 ("F9", "세트", self.key_sets),
+                ("F10", "카운팅", self.key_counting),
                 ("F12", "판매완료", self.key_checkout)]
         if self.remote is not None:     # 계산 기기: selling only (the menu comes from the admin laptop)
             keys = [k for k in keys if k[0] in ("F1", "F6", "F8", "F12")]
@@ -245,6 +246,11 @@ class App:
         cur = self.tabs.get(self.current)
         if cur and cur.dirty:
             cur.on_show()
+
+    def key_counting(self):
+        """[F10 카운팅]: 카운팅 스타 밤하늘에 펄 (custom plugin, its own code)."""
+        from .counting_ui import open_window
+        open_window(self)
 
     def key_discount(self):
         self.show_tab("sell")
@@ -625,7 +631,7 @@ class App:
         laptop leaving the 계산 role). The widgets are destroyed by the caller."""
         self.closing = True
         self.worker.stop_polling()
-        for key in ("F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F12"):
+        for key in ("F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F12"):
             self.root.unbind_all(f"<{key}>")
         for seq in [str(n) for n in range(10)] + ["<Return>", "<KP_Enter>", "<Escape>"]:
             self.root.unbind_all(seq)

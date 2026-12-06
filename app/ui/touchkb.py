@@ -168,6 +168,9 @@ _kb: "TouchKeyboard | None" = None
 
 
 class TouchKeyboard(tk.Toplevel):
+    closable = True
+    key_w = 3
+
     def __init__(self, owner: tk.Misc):
         super().__init__(owner)
         self.withdraw()
@@ -345,7 +348,7 @@ class TouchKeyboard(tk.Toplevel):
                     ch = HAN_SHIFT.get(ch, ch)
                 elif self.page == "abc" and self.shift:
                     ch = ch.upper()
-                b = self._key(line, ch, lambda ch=ch: self.type(ch), w=3, font="c_mid")
+                b = self._key(line, ch, lambda ch=ch: self.type(ch), w=self.key_w, font="c_mid")
                 b.pack(side="left", padx=1)
                 self.keys[ch] = b
         last = tk.Frame(body, bg=retro.PANEL)
@@ -360,8 +363,44 @@ class TouchKeyboard(tk.Toplevel):
                           font="bold").pack(side="left", padx=1)
         self._key(last, "띄어쓰기", lambda: self.type(" "), w=10, font="bold").pack(side="left", padx=1)
         self._key(last, "← 지우기", self.backspace, bg=retro.WARN_BG, w=7, font="bold").pack(side="left", padx=1)
-        self._key(last, "확인", self.enter, bg=retro.PRIMARY, w=6, font="button").pack(side="left", padx=1)
-        self._key(last, "닫기", self.hide, w=5, font="bold").pack(side="left", padx=1)
+        self._key(last, getattr(self, "enter_text", "확인"), self.enter, bg=retro.PRIMARY, w=6,
+                  font="button").pack(side="left", padx=1)
+        if self.closable:
+            self._key(last, "닫기", self.hide, w=5, font="bold").pack(side="left", padx=1)
+
+
+class KeyPanel(tk.Frame):
+    """The same keyboard inside a window (always shown), typing into one box.
+    on_enter: what 확인 does (e.g. 입장)."""
+    closable = False
+    key_w = 2                                     # a bit narrower: fits next to a list
+
+    def __init__(self, parent, entry: tk.Entry, on_enter=None, enter_text="확인", page="han"):
+        super().__init__(parent, bg=retro.PANEL)
+        self.on_enter = on_enter
+        self.enter_text = enter_text
+        self.target = entry
+        entry._touchkb = "skip"                  # no pop-up keyboard on top of this one
+        self.page = page
+        self.shift = False
+        self.han = Hangul()
+        self.comp_at = None
+        self.keys = {}
+        self.body = None
+        self._build()
+
+    def enter(self) -> None:
+        self.finish()
+        if self.on_enter:
+            self.on_enter()
+
+    def hide(self) -> None:
+        self.finish()
+
+
+for _name in ("_alive", "_in_sync", "finish", "_show", "type", "backspace", "_key", "toggle",
+              "toggle_shift", "_build"):
+    setattr(KeyPanel, _name, TouchKeyboard.__dict__[_name])
 
 
 def keyboard_for(entry: tk.Entry) -> TouchKeyboard:

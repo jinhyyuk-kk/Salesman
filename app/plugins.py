@@ -13,7 +13,7 @@ How a code unlocks (the only time the internet is used, on a button press):
      Windows machine ID): copying the file to another PC unlocks nothing,
      and editing the file breaks the signature.
 Getting the owner data (app/owner.py) sends the device too; the server then
-adds a license for every plugin ("*").
+adds a license for every plugin ("*") except the custom ones (CUSTOM).
 
 No tkinter here (the windows are in app/ui/plugin_ui.py).
 """
@@ -41,7 +41,10 @@ PLUGINS = {
     "kitchen": ("주방 알림", "주방용 기기 (주문 알림 + 소리)"),
     "devices": ("연결 기기", "다른 노트북 연결, 두 번째 계산대, 순위판"),
     "autostart": ("행사날 자동 시작", "정한 날 컴퓨터를 켜면 이 프로그램만 켜기"),
+    "counting": ("카운팅 스타 밤하늘에 펄", "누가 몇 시 몇 분에 들어왔는지, 몇 번 재입장했는지 기록"),
 }
+# Custom features: only their own code unlocks them (owner data "*" does not).
+CUSTOM = frozenset({"counting"})
 ALL = "*"
 # connected-laptop roles (app/devices.py ROLES) -> the plugin each one needs
 ROLE_PLUGIN = {"pos": "devices", "board": "devices", "customer": "customer",
@@ -169,7 +172,7 @@ def _unlocked_from(tokens) -> frozenset:
         if lic and lic.get("device") == me:
             out.update(p for p in lic["plugins"] if isinstance(p, str))
     if ALL in out:
-        out = set(PLUGINS) | {ALL}
+        out = (set(PLUGINS) - CUSTOM) | (out & CUSTOM) | {ALL}
     return frozenset(out)
 
 

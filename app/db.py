@@ -137,6 +137,25 @@ CREATE TABLE IF NOT EXISTS outbox (
     result      TEXT NOT NULL DEFAULT ''
 );
 
+-- 카운팅 스타 밤하늘에 펄 (plugin "counting"): who came in, when, how many times.
+-- Works on its own (nothing to do with table numbers). One row per person per
+-- day; every 입장 / 나감 is a row in count_visits.
+CREATE TABLE IF NOT EXISTS count_people (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    day         TEXT    NOT NULL,                 -- YYYY-MM-DD
+    name        TEXT    NOT NULL,
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+    UNIQUE (day, name)
+);
+
+CREATE TABLE IF NOT EXISTS count_visits (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id   INTEGER NOT NULL REFERENCES count_people(id),
+    kind        TEXT    NOT NULL CHECK(kind IN ('in', 'out')),
+    at          TEXT    NOT NULL                  -- YYYY-MM-DD HH:MM:SS
+);
+
+CREATE INDEX IF NOT EXISTS idx_count_visits    ON count_visits(person_id);
 CREATE INDEX IF NOT EXISTS idx_slips_created   ON slips(created_at);
 CREATE INDEX IF NOT EXISTS idx_items_slip      ON slip_items(slip_id);
 CREATE INDEX IF NOT EXISTS idx_parts_item      ON slip_item_parts(slip_item_id);
