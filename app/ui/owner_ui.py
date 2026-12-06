@@ -38,6 +38,63 @@ def ask(parent, conn, status, done) -> None:
     if not got:
         return
     user_id, pw = got
+    _get(parent, conn, status, done, lambda: owner.fetch(user_id, pw))
+
+
+def ask_code(parent, conn, status, done) -> None:
+    """The 6-digit code from the 코드 받기 site (touch keys) → download and put in.
+    Same status/done as ask()."""
+    code = code_dialog(parent)
+    if not code:
+        return
+    _get(parent, conn, status, done, lambda: owner.fetch_code(code))
+
+
+def code_dialog(parent):
+    """A window with 6 big digit boxes and number keys. Returns the code or None."""
+    import tkinter as tk
+    from . import retro
+    from .touchpad import TouchPad
+    d = dialogs._Modal(parent, "코드로 받기")
+    retro.label(d, "코드 받기 사이트에 나온 6자리 코드를 넣어 주세요.", font="bold", bg=retro.PANEL,
+                justify="left").pack(padx=16, pady=(14, 2), anchor="w")
+    retro.label(d, "넣으면 그 가게의 메뉴·가격·광고를 이어받아요. (받을 때만 인터넷을 써요)", font="small",
+                fg=retro.GREY_TEXT, bg=retro.PANEL, justify="left").pack(padx=16, anchor="w")
+    var = tk.StringVar()
+    e = retro.entry(d, width=8, var=var, font="total", justify="center")
+    e.pack(padx=16, pady=(10, 2))
+    d.entry = e
+
+    def only_digits(*_):
+        v = "".join(ch for ch in var.get() if ch.isdigit())[:6]
+        if v != var.get():
+            var.set(v)
+            e.icursor("end")
+    var.trace_add("write", only_digits)
+    msg = retro.label(d, "", font="bold", fg=retro.ERROR_FG, bg=retro.PANEL)
+    msg.pack()
+
+    def ok(_=None):
+        code = owner.clean_code(var.get())
+        if not code:
+            msg.configure(text="숫자 6자리를 넣어 주세요.")
+            e.focus_set()
+            return
+        d.result = code
+        d.destroy()
+    pad = TouchPad(d, on_enter=ok, enter_text="받기", letters=False)
+    pad.pack(padx=16, pady=(4, 0))
+    pad.attach(e)
+    d.pad = pad
+    row = tk.Frame(d, bg=retro.PANEL)
+    row.pack(pady=(8, 12))
+    retro.button(row, "취소", d.cancel, width=8).pack(side="left", padx=6)
+    e.bind("<Return>", ok)
+    d.first_focus = e
+    return d.run()
+
+
+def _get(parent, conn, status, done, job) -> None:
     status("오너 데이터를 받는 중… (조금 걸려요)", False)
 
     def ok(found):
@@ -60,7 +117,7 @@ def ask(parent, conn, status, done) -> None:
         else:
             log.error("owner data failed: %r", e)
             status(owner.FAILED, True)
-    run_bg(parent, lambda: owner.fetch(user_id, pw), ok, failed)
+    run_bg(parent, job, ok, failed)
 
 
 def done_text(res: dict) -> str:

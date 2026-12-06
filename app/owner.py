@@ -30,6 +30,7 @@ log = logging.getLogger("salesslip")
 # the owner's server (Cloudflare Worker). "" = not set up yet.
 WORKER_URL = ""
 API_PATH = "/api/owner"
+CODE_PATH = "/api/code"          # the 6-digit code from a 코드 받기 link page
 MAX_SIZE = 50 * 1024 * 1024
 TIMEOUT = 20
 AD_EXTS = (".jpg", ".jpeg", ".png", ".gif")
@@ -43,6 +44,7 @@ WRONG = "아이디나 비밀번호가 맞지 않아요."
 TOO_MANY = "너무 많이 시도했어요. 잠시 뒤에 다시 해 주세요. (많이 틀리면 15분 동안 막혀요)"
 BROKEN = "받은 오너 데이터가 망가졌어요. 다시 해 주세요."
 FAILED = "오너 데이터를 받지 못했어요. 잠시 뒤에 다시 해 주세요."
+WRONG_CODE = "코드가 맞지 않거나 시간이 지났어요.\n코드 받기 사이트에서 새 코드를 만들어 넣어 주세요."
 
 
 class OwnerError(Exception):
@@ -91,21 +93,41 @@ def api_url(base: str | None = None) -> str:
     return base + API_PATH
 
 
+def clean_code(text: str) -> str:
+    """'123 456' / '123-456' -> '123456'; '' when it is not 6 digits."""
+    digits = "".join(ch for ch in str(text) if ch.isdigit())
+    return digits if len(digits) == 6 else ""
+
+
 def download(user_id: str, password: str, base: str | None = None, opener=None) -> bytes:
     """Ask the owner server: the ID and password → the owner data (zip bytes).
     This computer's device number goes along: the server answers with a
     license for every plugin (header X-Plugin-License), kept by app/plugins.py."""
+    return _post(api_url(base), {"id": user_id, "password": password},
+                 {401: WRONG, 429: TOO_MANY, 503: NOT_READY, 404: NOT_READY}, opener)
+
+
+def download_code(code: str, base: str | None = None, opener=None) -> bytes:
+    """The 6-digit code (made on the server's 코드 받기 page) → the owner data."""
+    code = clean_code(code)
+    if not code:
+        raise OwnerError(WRONG_CODE)
+    url = api_url(base)[:-len(API_PATH)] + CODE_PATH
+    return _post(url, {"code": code}, {404: WRONG_CODE, 400: WRONG_CODE, 429: TOO_MANY,
+                                       503: NOT_READY}, opener)
+
+
+def _post(url: str, payload: dict, errors: dict, opener=None) -> bytes:
     from . import plugins
-    body = json.dumps({"id": user_id, "password": password,
-                       "device": plugins.device_id()}).encode("utf-8")
-    req = urllib.request.Request(api_url(base), data=body, method="POST", headers={
+    body = json.dumps({**payload, "device": plugins.device_id()}).encode("utf-8")
+    req = urllib.request.Request(url, data=body, method="POST", headers={
         "Content-Type": "application/json", "User-Agent": "SalesSlip-owner"})
     try:
         with (opener or urllib.request.urlopen)(req, timeout=TIMEOUT) as r:
             data = r.read(MAX_SIZE + 1)
             lic = (getattr(r, "headers", None) or {}).get("X-Plugin-License")
     except urllib.error.HTTPError as e:
-        msg = {401: WRONG, 429: TOO_MANY, 503: NOT_READY, 404: NOT_READY}.get(e.code)
+        msg = errors.get(e.code)
         if msg is None:
             log.warning("owner data: HTTP %s", e.code)
             msg = FAILED
@@ -128,6 +150,11 @@ def download(user_id: str, password: str, base: str | None = None, opener=None) 
 def fetch(user_id: str, password: str, base: str | None = None, opener=None) -> tuple[dict, dict[str, bytes]]:
     """Download + read (for a background thread: no database, no tkinter)."""
     return read_zip(download(user_id, password, base, opener))
+
+
+def fetch_code(code: str, base: str | None = None, opener=None) -> tuple[dict, dict[str, bytes]]:
+    """Same with the 6-digit code."""
+    return read_zip(download_code(code, base, opener))
 
 
 # ------------------------------------------------------------------- apply

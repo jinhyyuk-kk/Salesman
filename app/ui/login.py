@@ -84,17 +84,22 @@ class LoginFrame(tk.Frame):
             self.owner_btn = retro.button(side, "혹시 오너이신가요?", self.owner_data, font="small",
                                           bg=retro.INFO_BG)
             self.owner_btn.pack(side="bottom", pady=(8, 0))
+            self.code_btn = retro.button(side, "코드로 받기 (6자리)", lambda: self.owner_data(code=True),
+                                         font="small", bg=retro.OK_BG)
+            self.code_btn.pack(side="bottom", pady=(8, 0))
         self.first_entry = first_entry
         if first_entry is not None:
             first_entry.focus_set()
             self.pad.target = first_entry      # the keys type the password first
 
-    def owner_data(self):
+    def owner_data(self, code=False):
+        """혹시 오너이신가요? (ID + password) or 코드로 받기 (6-digit code)."""
         from . import owner_ui
 
         def status(text, error):
             self.msg.configure(text=text, fg=retro.ERROR_FG if error else retro.PRIMARY)
-            self.owner_btn.configure(state="normal" if error or not text else "disabled")
+            for b in (self.owner_btn, self.code_btn):
+                b.configure(state="normal" if error or not text else "disabled")
 
         def done(res):
             if res.get("shop"):
@@ -103,7 +108,7 @@ class LoginFrame(tk.Frame):
                                fg=retro.PRIMARY)
             if self.first_entry is not None:
                 self.first_entry.focus_set()
-        owner_ui.ask(self.winfo_toplevel(), self.conn, status, done)
+        (owner_ui.ask_code if code else owner_ui.ask)(self.winfo_toplevel(), self.conn, status, done)
 
     def open_update(self):
         from .update_ui import open_dialog

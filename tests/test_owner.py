@@ -309,3 +309,101 @@ def test_login_dialog_asks_id_and_password(data_dir):
         assert dialogs.ask_login(root, "x") is None
     finally:
         root.destroy()
+
+
+# ------------------------------------------------------------ 6-digit code
+def code_server(data, good="482913"):
+    """Acts like the Worker's /api/code: one right code, used once."""
+    seen, used = [], []
+
+    def op(req, timeout=None):
+        body = json.loads(req.data.decode("utf-8"))
+        seen.append((req.full_url, body))
+        if body.get("code") != good or used:
+            raise http_error(404)
+        used.append(1)
+        return FakeResp(data)
+    op.seen = seen
+    return op
+
+
+def test_code_cleaning():
+    assert owner.clean_code("482 913") == "482913"
+    assert owner.clean_code("482-913") == "482913"
+    assert owner.clean_code("48291") == "" and owner.clean_code("4829134") == ""
+    assert owner.clean_code("abcdef") == ""
+
+
+def test_code_download_posts_to_api_code():
+    op = code_server(_zip())
+    menu, ads = owner.fetch_code("482-913", base=BASE, opener=op)
+    assert menu["shop_name"].split() == ["테스트", "가게"] and ads == ADS
+    assert op.seen == [(BASE + "/api/code", {"code": "482913", "device": plugins.device_id()})]
+    with pytest.raises(owner.OwnerError) as e:                 # used once already
+        owner.fetch_code("482913", base=BASE, opener=op)
+    assert str(e.value) == owner.WRONG_CODE
+    with pytest.raises(owner.OwnerError) as e:                 # not 6 digits: never sent
+        owner.fetch_code("12", base=BASE, opener=op)
+    assert str(e.value) == owner.WRONG_CODE and len(op.seen) == 2
+    for code, msg in {429: owner.TOO_MANY, 503: owner.NOT_READY, 500: owner.FAILED}.items():
+        with pytest.raises(owner.OwnerError) as e:
+            owner.fetch_code("482913", base=BASE, opener=fake_server(err=http_error(code)))
+        assert str(e.value) == msg
+
+
+def test_code_dialog_typed_with_touch_keys(data_dir):
+    from conftest import new_tk_root
+    from app.ui import owner_ui, retro
+    root = new_tk_root()
+    retro.init(root)
+    try:
+        def drive(keys, then="ok"):
+            def step():
+                d = [w for w in root.winfo_children() if hasattr(w, "pad")][-1]
+                assert "ABC" not in [b.cget("text") for b in d.pad.body.winfo_children()]   # numbers only
+                for k in keys:
+                    d.pad.keys[k].invoke()
+                if then == "ok":
+                    d.pad.enter()
+                if d.winfo_exists():
+                    d.cancel()
+            root.after(200, step)
+        drive("4829137")                    # the 7th digit is not taken
+        assert owner_ui.code_dialog(root) == "482913"
+        drive("123")                        # too short: stays open (then canceled)
+        assert owner_ui.code_dialog(root) is None
+    finally:
+        root.destroy()
+
+
+def test_first_run_screen_code_button(data_dir, monkeypatch):
+    from conftest import new_tk_root
+    from app import db, paths
+    from app.ui import login, owner_ui, retro
+    real = owner.fetch_code
+    root = new_tk_root()
+    retro.init(root)
+    conn = db.connect(paths.db_path())
+    try:
+        lf = login.LoginFrame(root, conn, lambda: None)
+        assert "코드로 받기" in lf.code_btn.cget("text")
+        server = code_server(_zip())
+        monkeypatch.setattr(owner_ui, "code_dialog", lambda parent: "482913")
+        monkeypatch.setattr(owner, "fetch_code", lambda code: real(code, base=BASE, opener=server))
+        lf.code_btn.invoke()
+        end = time.time() + 10
+        while "넣었어요" not in lf.msg.cget("text") and time.time() < end:
+            root.update()
+            time.sleep(0.02)
+        assert "'테스트 가게' 오너 데이터를 넣었어요!" in lf.msg.cget("text")
+        assert [p["name"] for p in m.list_products(conn)][0] == "붕어빵"
+        lf.code_btn.invoke()                # same code again: refused, simple message
+        end = time.time() + 10
+        while lf.msg.cget("text") != owner.WRONG_CODE and time.time() < end:
+            root.update()
+            time.sleep(0.02)
+        assert lf.msg.cget("text") == owner.WRONG_CODE
+        assert str(lf.code_btn.cget("state")) == "normal" and str(lf.owner_btn.cget("state")) == "normal"
+    finally:
+        conn.close()
+        root.destroy()

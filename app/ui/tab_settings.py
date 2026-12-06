@@ -114,6 +114,11 @@ class SettingsTab(Tab):
         self.skin_btn = retro.button(row, f"{retro.SKIN_NAMES[retro.SKIN]} 스킨  ▾", self.pick_skin,
                                      bg=retro.SOFT_PRIMARY)
         self.skin_btn.pack(side="left")
+        from . import touchkb
+        self.touch_on = tk.IntVar(value=1 if touchkb.enabled() else 0)
+        tk.Checkbutton(row, text="터치 자판 (글자 칸을 누르면 화면 자판이 떠요)", variable=self.touch_on,
+                       command=lambda: touchkb.set_enabled(bool(self.touch_on.get())), bg=retro.PANEL,
+                       activebackground=retro.PANEL, font=retro.F["bold"]).pack(side="left", padx=10)
         # 포스기 모드: only this program runs (other programs and the taskbar are closed)
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=(0, 2))
@@ -243,7 +248,7 @@ class SettingsTab(Tab):
         row.pack(fill="x", padx=8, pady=2)
         retro.label(row, "다른 노트북 주소 (보통 비워 두기)", font="small").pack(side="left")
         self.peer = tk.StringVar()
-        retro.entry(row, width=16, var=self.peer).pack(side="left", padx=4)
+        retro.entry(row, width=16, var=self.peer, keys="123").pack(side="left", padx=4)
         retro.button(row, "저장", self.save_peer, font="small").pack(side="left")
         self.link_info = retro.label(box, "", font="bold", justify="left")
         self.link_info.pack(anchor="w", padx=8, pady=(2, 2))
@@ -332,6 +337,8 @@ class SettingsTab(Tab):
         head.pack(fill="x", padx=8, pady=(6, 2))       # laptop screen even with the taskbar showing
         retro.label(head, "메뉴와 계산 방법", font="title").pack(side="left")
         retro.button(head, "예시 메뉴 넣기", self.add_festival, bg=retro.OK_BG).pack(side="left", padx=10)
+        self.code_btn = retro.button(head, "코드로 받기", self.owner_code, bg=retro.INFO_BG)
+        self.code_btn.pack(side="left")
         retro.label(box, "예시 메뉴: 떡볶이 3,000 · 김밥 2,500 · 콜라 1,000 · 사이다 1,000\n"
                          "세트: 떡볶이+음료 3,700 · 김밥+음료 3,200 (음료는 콜라/사이다 중 고르기)",
                     font="small", justify="left").pack(anchor="w", padx=8)
@@ -356,6 +363,29 @@ class SettingsTab(Tab):
         if res["skipped"]:
             msg += "\n이미 있어서 그대로 둔 것: " + ", ".join(res["skipped"])
         dialogs.info(msg, self.app.root)
+
+    def owner_code(self):
+        """The 6-digit code from the 코드 받기 site → the owner's menu, prices and ads."""
+        from . import owner_ui
+        if not dialogs.yesno("코드로 오너 데이터를 받을까요?\n지금 메뉴는 그 가게 메뉴로 바뀌어요.\n"
+                             "(지난 판매 기록은 그대로 남아요. 받기 전에 자동으로 백업해요)", self.app.root):
+            return
+
+        def status(text, error):
+            if text:
+                self.app.flash_status(text)
+            self.code_btn.configure(state="normal" if error or not text else "disabled")
+            if error:
+                dialogs.warn(text, self.app.root)
+
+        def done(res):
+            self.code_btn.configure(state="normal")
+            if res.get("shop"):
+                self.shop.set(res["shop"])
+            self.group_sets.set(1 if models.get_setting(self.conn, "group_sets", "0") == "1" else 0)
+            self.app.mark_changed("products", "settings")
+            dialogs.info(owner_ui.done_text(res), self.app.root)
+        owner_ui.ask_code(self.app.root, self.conn, status, done)
 
     def toggle_group(self):
         models.set_setting(self.conn, "group_sets", "1" if self.group_sets.get() else "0")

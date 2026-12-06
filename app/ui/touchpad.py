@@ -15,15 +15,19 @@ ABC_ROWS = ("qwertyuiop", "asdfghjkl", "zxcvbnm")
 
 
 class TouchPad(tk.Frame):
-    def __init__(self, parent, on_enter=None, bg=None, enter_text="확인"):
+    def __init__(self, parent, on_enter=None, bg=None, enter_text="확인", page="123",
+                 upper=False, letters=True):
+        """page: "123" or "abc" first; upper: capital letters first;
+        letters=False: numbers only (no ABC key)."""
         bg = bg or retro.PANEL
         super().__init__(parent, bg=bg)
         self.on_enter = on_enter
         self.enter_text = enter_text
         self.bg = bg
         self.target: tk.Entry | None = None
-        self.page = "123"
-        self.upper = False
+        self.letters = letters
+        self.page = page if letters else "123"
+        self.upper = upper
         self.keys: dict[str, tk.Button] = {}     # text typed -> button (for tests)
         self.body = None
         self._build()
@@ -33,6 +37,7 @@ class TouchPad(tk.Frame):
         """Keys type into ``entry`` when it has the focus (the first one by default)."""
         if self.target is None:
             self.target = entry
+        entry._touchkb = "skip"            # keys are right here: no pop-up keyboard
         entry.bind("<FocusIn>", lambda e, w=entry: self._set_target(w), add="+")
         return entry
 
@@ -96,17 +101,24 @@ class TouchPad(tk.Frame):
                     b = self._key(body, ch, lambda ch=ch: self.type(ch), w=4, font="c_mid")
                     b.grid(row=r, column=c, padx=2, pady=2, sticky="nsew")
                     self.keys[ch] = b
-            self._key(body, "ABC", self.toggle_page, bg=retro.INFO_BG, w=4).grid(
-                row=3, column=0, padx=2, pady=2, sticky="nsew")
+            if self.letters:
+                self._key(body, "ABC", self.toggle_page, bg=retro.INFO_BG, w=4).grid(
+                    row=3, column=0, padx=2, pady=2, sticky="nsew")
             b = self._key(body, "0", lambda: self.type("0"), w=4, font="c_mid")
             b.grid(row=3, column=1, padx=2, pady=2, sticky="nsew")
             self.keys["0"] = b
             self._key(body, "← 지우기", self.backspace, bg=retro.WARN_BG, w=6, font="bold").grid(
                 row=3, column=2, padx=2, pady=2, sticky="nsew")
-            self._key(body, "모두 지우기", self.clear, w=6, font="bold").grid(
-                row=4, column=0, columnspan=1, padx=2, pady=2, sticky="nsew")
-            self._key(body, self.enter_text, self.enter, bg=retro.PRIMARY, w=8, font="button").grid(
-                row=4, column=1, columnspan=2, padx=2, pady=2, sticky="nsew")
+            if self.letters:
+                self._key(body, "모두 지우기", self.clear, w=6, font="bold").grid(
+                    row=4, column=0, columnspan=1, padx=2, pady=2, sticky="nsew")
+                self._key(body, self.enter_text, self.enter, bg=retro.PRIMARY, w=8, font="button").grid(
+                    row=4, column=1, columnspan=2, padx=2, pady=2, sticky="nsew")
+            else:              # numbers only: 모두 지우기 takes the ABC place, the big key the whole row
+                self._key(body, "모두 지우기", self.clear, w=4, font="bold").grid(
+                    row=3, column=0, padx=2, pady=2, sticky="nsew")
+                self._key(body, self.enter_text, self.enter, bg=retro.PRIMARY, w=8, font="button").grid(
+                    row=4, column=0, columnspan=3, padx=2, pady=2, sticky="nsew")
         else:
             for r, row in enumerate(ABC_ROWS):
                 line = tk.Frame(body, bg=self.bg)

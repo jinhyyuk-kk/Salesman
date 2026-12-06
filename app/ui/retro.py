@@ -245,6 +245,8 @@ def init(root: tk.Misc, skin: str | None = None) -> None:
     if F and _ROOT is root:
         return
     apply_skin(saved_skin() if skin is None else skin)
+    from . import touchkb
+    touchkb.install(root)           # tap a text box -> on-screen keyboard
     F.clear()           # a new Tk root (fonts belong to one Tk interpreter)
     _IMAGES.clear()
     _ROOT = root
@@ -488,12 +490,19 @@ def mark(btn, on: bool, base=None) -> None:
                   highlightbackground=edge, highlightcolor=edge)
 
 
-def entry(parent, width=20, var=None, justify="left", font="normal", **kw) -> tk.Entry:
+def entry(parent, width=20, var=None, justify="left", font="normal", keys=None, **kw) -> tk.Entry:
+    """A text box. keys: the touch keyboard page it opens first ("123" or "han");
+    by default "123" for a number box (num font, not left-aligned)."""
     kw.setdefault("bg", WHITE)
     look = (dict(relief="sunken", bd=3, highlightthickness=0) if RAISED else
             dict(relief="flat", bd=7, highlightthickness=2, highlightbackground=BORDER, highlightcolor=ACCENT))
-    return tk.Entry(parent, width=width, textvariable=var, justify=justify, font=F[font],
-                    insertbackground=BLACK, **look, **kw)
+    e = tk.Entry(parent, width=width, textvariable=var, justify=justify, font=F[font],
+                 insertbackground=BLACK, **look, **kw)
+    if keys is None and font.startswith("num") and justify != "left":
+        keys = "123"
+    if keys:
+        e._touchkb = keys
+    return e
 
 
 def digital(parent, font="total", fg=None, **kw) -> tk.Label:

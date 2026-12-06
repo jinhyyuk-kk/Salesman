@@ -734,7 +734,7 @@ class CustomerSetup(tk.Frame):
         e = retro.entry(form, width=8, var=self.code, font="num_bold", justify="center")
         e.grid(row=0, column=1, sticky="w", pady=3)
         retro.label(form, "계산대 주소 (모르면 비워 두기)", font="small").grid(row=1, column=0, sticky="e", padx=4, pady=3)
-        retro.entry(form, width=16, var=self.peer).grid(row=1, column=1, sticky="w", pady=3)
+        retro.entry(form, width=16, var=self.peer, keys="123").grid(row=1, column=1, sticky="w", pady=3)
         self.msg = retro.label(inner, "", font="bold", fg=retro.ERROR_FG)
         self.msg.pack(pady=2)
         row = tk.Frame(inner, bg=retro.PANEL)

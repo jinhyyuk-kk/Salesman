@@ -203,6 +203,9 @@ def ask_text(parent, prompt, title=TITLE, show=None, initial="", width=24, touch
         pad = TouchPad(d, on_enter=ok)
         pad.pack(before=row, padx=16, pady=(6, 0))
         pad.attach(e)
+    else:
+        from . import touchkb
+        d.after(150, lambda: d.winfo_exists() and touchkb.show(e))
     d.first_focus = e
     return d.run()
 
@@ -232,9 +235,20 @@ def ask_login(parent, prompt, title=TITLE):
             return
         d.result = (id_var.get().strip(), pw_var.get())
         d.destroy()
+    from .touchpad import TouchPad
+
+    def pad_enter():
+        if d.focus_get() is e_id and not pw_var.get():
+            e_pw.focus_set()
+        else:
+            ok()
+    pad = TouchPad(d, on_enter=pad_enter, page="abc")       # a finger is enough (no keyboard)
+    pad.pack(padx=16, pady=(6, 0))
+    pad.attach(e_id)
+    pad.attach(e_pw)
+    d.pad = pad
     row = tk.Frame(d, bg=retro.PANEL)
     row.pack(pady=(8, 12))
-    retro.button(row, "확인", ok, width=8).pack(side="left", padx=6)
     retro.button(row, "취소", d.cancel, width=8).pack(side="left", padx=6)
     e_id.bind("<Return>", lambda e: e_pw.focus_set())
     e_pw.bind("<Return>", ok)

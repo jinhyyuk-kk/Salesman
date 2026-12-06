@@ -18,8 +18,14 @@ has those files can be updated from.
 - One-file exe: the running exe is renamed to SalesSlip.old.exe (Windows allows
   renaming a running exe), the new one takes its name and is started.
 
-Without internet nothing happens: selling never needs this. Only public
-GitHub addresses are used, no account or key.
+Without internet nothing happens: selling never needs this.
+
+Where it asks (sources(), first that answers wins):
+1. The owner server (owner.WORKER_URL): ``/api/gh/...`` and ``/api/raw/...``
+   are the same GitHub answers, fetched by the server with its own read-only
+   key, so updates keep working after the repository is made private.
+   The app itself has no key.
+2. Public GitHub (works only while the repository is public).
 """
 from __future__ import annotations
 
@@ -41,7 +47,7 @@ from . import paths
 log = logging.getLogger("salesslip")
 
 REPO = "jinhyyuk-kk/Salesman"
-API = "https://api.github.com/repos/" + REPO
+API = "https://api.github.com/repos/" + REPO          # public GitHub
 RAW = "https://raw.githubusercontent.com/" + REPO
 SETUP_FILE = "dist/SalesSlip_Setup.exe"
 ONEFILE_FILE = "dist/SalesSlip.exe"
@@ -140,17 +146,43 @@ def _q(s: str) -> str:
     return urllib.parse.quote(s, safe="")
 
 
+def sources() -> list[tuple[str, str]]:
+    """(api, raw) base addresses to try, in order: the owner server, then public GitHub."""
+    from . import owner
+    out = []
+    base = (owner.WORKER_URL or "").strip().rstrip("/")
+    if base.startswith("https://"):
+        out.append((base + "/api/gh", base + "/api/raw"))
+    out.append((API, RAW))
+    return out
+
+
+def _source(opener=None) -> tuple[str, str, dict]:
+    """The first source that answers with the repository info: (api, raw, repo info)."""
+    err: UpdateError | None = None
+    for api, raw in sources():
+        try:
+            repo = _get_json(api, opener)
+        except UpdateError as e:
+            log.info("update: %s did not answer", api.split("/api/")[0] if "/api/" in api else "GitHub")
+            err = err if (err and err.args[0] != NO_NET) else e
+            continue
+        if isinstance(repo, dict) and repo.get("default_branch"):
+            return api, raw, repo
+    raise err or UpdateError(FAILED)
+
+
 def branches(opener=None) -> list[str]:
     """Branch names of the repository (the default branch first)."""
+    api, _, repo = _source(opener)
     names: list[str] = []
     for page in range(1, 6):
-        d = _get_json(f"{API}/branches?per_page=100&page={page}", opener)
+        d = _get_json(f"{api}/branches?per_page=100&page={page}", opener)
         if not d:
             break
         names += [b["name"] for b in d if isinstance(b, dict) and b.get("name")]
         if len(d) < 100:
             break
-    repo = _get_json(API, opener) or {}
     first = repo.get("default_branch")
     if first in names:
         names.remove(first)
@@ -162,8 +194,7 @@ def default_branch(opener=None) -> str:
     info = build_info()
     if info.get("branch"):
         return info["branch"]
-    repo = _get_json(API, opener) or {}
-    return repo.get("default_branch") or "main"
+    return _source(opener)[2].get("default_branch") or "main"
 
 
 def check(branch: str, info: dict | None = None, file: str | None = None, opener=None) -> dict:
@@ -178,9 +209,10 @@ def check(branch: str, info: dict | None = None, file: str | None = None, opener
     branch = (branch or "").strip()
     if not branch:
         raise UpdateError("브랜치 이름이 비어 있어요.")
+    api, raw, _ = _source(opener)
     res = {"branch": branch, "available": False, "state": "none", "commit": "", "src": "",
-           "date": "", "file": file, "blob": "", "size": 0}
-    d = _get_json(f"{API}/commits?sha={_q(branch)}&path={_q(file)}&per_page=1", opener)
+           "date": "", "file": file, "blob": "", "size": 0, "raw": raw}
+    d = _get_json(f"{api}/commits?sha={_q(branch)}&path={_q(file)}&per_page=1", opener)
     if d is None:
         raise UpdateError(f"'{branch}' 브랜치를 찾을 수 없어요.")
     if not d:
@@ -194,14 +226,14 @@ def check(branch: str, info: dict | None = None, file: str | None = None, opener
     if ours and res["src"] and ours.startswith(res["src"]):
         res["state"] = "same"
     elif ours and res["src"]:
-        cmp = _get_json(f"{API}/compare/{res['src']}...{ours}?per_page=1", opener)
+        cmp = _get_json(f"{api}/compare/{res['src']}...{ours}?per_page=1", opener)
         status = (cmp or {}).get("status")
         res["state"] = {"identical": "same", "ahead": "ahead", "behind": "newer"}.get(status, "other")
     else:
         res["state"] = "other"
     res["available"] = res["state"] in ("newer", "other")
     if res["available"]:
-        meta = _get_json(f"{API}/contents/{file}?ref={res['commit']}", opener) or {}
+        meta = _get_json(f"{api}/contents/{file}?ref={res['commit']}", opener) or {}
         res["blob"], res["size"] = str(meta.get("sha") or ""), int(meta.get("size") or 0)
         if not res["blob"] or res["size"] <= 0:
             raise UpdateError(FAILED)
@@ -239,7 +271,7 @@ def download(res: dict, dest_dir: str | None = None, progress=None, cancel=None,
     done = 0
     head = b""
     try:
-        with _open(f"{RAW}/{res['commit']}/{res['file']}", timeout=30, opener=opener) as r, \
+        with _open(f"{res.get('raw') or RAW}/{res['commit']}/{res['file']}", timeout=30, opener=opener) as r, \
                 open(part, "wb") as f:
             while True:
                 if cancel and cancel():

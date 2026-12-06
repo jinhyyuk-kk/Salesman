@@ -80,6 +80,7 @@ class PayDialog(tk.Toplevel):
         self.entry = tk.Entry(row, textvariable=sell.received, font=retro.F["change"], width=9,
                               justify="right", bg=retro.WARN_BG, relief="flat", bd=3)
         self.entry.pack(side="right", fill="x", expand=True, padx=(0, 4))
+        self.entry._touchkb = "skip"          # the number keys are right here
         hint = "15 → 1,500원 · 비우면 딱 맞게" if sell.hundreds else "비우면 딱 맞게"
         retro.label(cash, hint, font="small", fg=retro.GREY_TEXT).pack(anchor="e")
 

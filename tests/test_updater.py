@@ -57,9 +57,9 @@ def fake_github(src=NEWER_SRC, compare="behind", data=PROGRAM, commits=True, fai
             body = {"sha": blob_sha(data), "size": len(data), "encoding": "none", "content": ""}
         elif "/branches" in url:
             body = [{"name": "feature/a"}, {"name": BRANCH}]
-        elif url.startswith(updater.RAW):
+        elif url.startswith(updater.RAW) or "/api/raw/" in url:
             return FakeResp(data)
-        elif url == updater.API:
+        elif url == updater.API or url.endswith("/api/gh"):
             body = {"default_branch": BRANCH}
         else:
             raise AssertionError(url)
@@ -345,3 +345,64 @@ def test_auto_check_shows_new_version_in_top_bar(ui, conn):
     updater.set_auto(conn, False)
     a = update_ui.AutoCheck(root, conn, found.append)
     assert not a.started
+
+
+# ---------------------------------------------------------- owner server first
+WORKER = "https://owner.example.workers.dev"
+
+
+def test_sources_owner_server_first(monkeypatch):
+    from app import owner
+    monkeypatch.setattr(owner, "WORKER_URL", "")
+    assert updater.sources() == [(updater.API, updater.RAW)]
+    monkeypatch.setattr(owner, "WORKER_URL", WORKER + "/")
+    assert updater.sources() == [(WORKER + "/api/gh", WORKER + "/api/raw"), (updater.API, updater.RAW)]
+    monkeypatch.setattr(owner, "WORKER_URL", "http://plain.example")      # never without https
+    assert updater.sources() == [(updater.API, updater.RAW)]
+
+
+def test_check_and_download_through_owner_server(monkeypatch, tmp_path):
+    """Private repository: everything (also the exe) comes from the owner server."""
+    from app import owner
+    monkeypatch.setattr(owner, "WORKER_URL", WORKER)
+    op = fake_github()
+    res = updater.check(BRANCH, info={"sha": OURS}, file=updater.ONEFILE_FILE, opener=op)
+    assert res["available"] and res["raw"] == WORKER + "/api/raw"
+    path = updater.download(res, str(tmp_path), opener=op)
+    assert open(path, "rb").read() == PROGRAM
+    assert op.asked and all(u.startswith(WORKER) for u in op.asked)
+    assert any(u.startswith(WORKER + "/api/raw/" + DIST + "/") for u in op.asked)
+
+
+def test_falls_back_to_github_when_owner_server_down(monkeypatch, tmp_path):
+    from app import owner
+    monkeypatch.setattr(owner, "WORKER_URL", WORKER)
+    inner = fake_github()
+
+    def op(req, timeout=None):
+        if req.full_url.startswith(WORKER):
+            raise urllib.error.URLError("server down")
+        return inner(req, timeout)
+    res = updater.check(BRANCH, info={"sha": OURS}, file=updater.ONEFILE_FILE, opener=op)
+    assert res["available"] and res["raw"] == updater.RAW
+    assert updater.branches(opener=op)[0] == BRANCH
+
+
+def test_owner_server_and_github_both_offline(monkeypatch):
+    from app import owner
+    monkeypatch.setattr(owner, "WORKER_URL", WORKER)
+    with pytest.raises(updater.UpdateError) as e:
+        updater.check(BRANCH, info={"sha": OURS}, opener=fake_github(fail="offline"))
+    assert e.value.args[0] == updater.NO_NET
+
+
+def test_private_repo_without_owner_server_key(monkeypatch):
+    """Both answer 'not found' (private repository, server has no key yet): a plain message."""
+    from app import owner
+    monkeypatch.setattr(owner, "WORKER_URL", WORKER)
+
+    def op(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+    with pytest.raises(updater.UpdateError) as e:
+        updater.check(BRANCH, info={"sha": OURS}, opener=op)
+    assert e.value.args[0] == updater.FAILED

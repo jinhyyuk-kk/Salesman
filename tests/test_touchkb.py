@@ -1,0 +1,143 @@
+"""On-screen keyboard: 두벌식 Hangul composing and typing into a text box."""
+import tkinter as tk
+
+import pytest
+
+from app import paths
+from app.ui import touchkb
+from app.ui.touchkb import Hangul, compose
+
+
+@pytest.mark.parametrize("keys, text", [
+    ("ㅎㅏㄴㄱㅡㄹ", "한글"),
+    ("ㄷㅏㄹㄱ", "닭"),                    # compound final
+    ("ㄷㅏㄹㄱㅇㅣ", "닭이"),
+    ("ㄷㅏㄹㄱㅣ", "달기"),                # ㄺ splits: ㄹ stays, ㄱ moves on
+    ("ㄱㅗㅏㅇ", "광"),                    # compound vowel
+    ("ㅇㅜㅣ", "위"),
+    ("ㄲㅗㅊ", "꽃"),
+    ("ㅃㅏㅇ", "빵"),
+    ("ㅇㅔㄱㅡㅁㅏㅇㅛ", "에그마요"),
+    ("ㅋㅜㄹㅍㅣㅅㅡ", "쿨피스"),
+    ("ㅏ", "ㅏ"),
+    ("ㄱㄴ", "ㄱㄴ"),
+    ("ㅂㅏㄸ", "바ㄸ"),                    # ㄸ can never be a final
+    ("ㅁㅏㅇ ㄱㅗ", "망 고"),
+    ("ㅈㅣㅎㅖ's 22", "지혜's 22"),
+])
+def test_compose(keys, text):
+    assert compose(keys) == text
+
+
+def test_back_takes_back_one_jamo():
+    h = Hangul()
+    for k in "ㄷㅏㄹㄱ":
+        h.feed(k)
+    assert h.now() == "닭"
+    assert h.back() == "달"
+    assert h.back() == "다"
+    assert h.back() == "ㄷ"
+    assert h.back() == ""
+    assert not h.active()
+
+
+@pytest.fixture
+def root(tmp_path):
+    paths.set_data_dir(str(tmp_path))
+    try:
+        r = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    from app.ui import retro
+    retro.init(r)
+    yield r
+    r.destroy()
+
+
+def press(kb, keys):
+    for k in keys:
+        if k == "<":
+            kb.backspace()
+        else:
+            kb.type(k)
+
+
+def test_types_hangul_into_entry(root):
+    e = tk.Entry(root)
+    e.pack()
+    root.update()
+    kb = touchkb.show(e)
+    assert kb is not None and kb.target is e
+    press(kb, "ㅇㅔㄱㅡㅁㅏㅇㅛ ㅅㅔㅌㅡ")
+    assert e.get() == "에그마요 세트"
+    press(kb, "<<")                       # 트 -> ㅌ -> (gone)
+    assert e.get() == "에그마요 세"
+    press(kb, "<")                        # ordinary backspace now
+    assert e.get() == "에그마요 "
+    press(kb, "123")
+    assert e.get() == "에그마요 123"
+
+
+def test_cursor_moved_starts_new_syllable(root):
+    e = tk.Entry(root)
+    e.pack()
+    kb = touchkb.show(e)
+    press(kb, "ㄱㅏ")
+    e.icursor(0)                          # finger moved the cursor
+    press(kb, "ㄴ")
+    assert e.get() == "ㄴ가"
+
+
+def test_enter_presses_return_and_hides(root):
+    e = tk.Entry(root)
+    e.pack()
+    got = []
+    e.bind("<Return>", lambda ev: got.append(e.get()))
+    kb = touchkb.show(e)
+    press(kb, "ㅇㅏ")
+    kb.enter()
+    root.update()
+    assert got == ["아"]
+    assert not kb.winfo_viewable()
+
+
+def test_number_box_and_skip(root):
+    from app.ui import retro
+    price = retro.entry(root, justify="right", font="num")
+    price.pack()
+    kb = touchkb.show(price)
+    assert kb.page == "123" and "5" in kb.keys
+    own = retro.entry(root)
+    touchkb.skip(own)
+    assert touchkb.show(own) is None
+
+
+def test_tap_opens_keyboard_and_setting_off(root):
+    e = tk.Entry(root)
+    e.pack()
+    root.update()
+    e.event_generate("<ButtonRelease-1>", x=2, y=2)
+    root.update()
+    kb = getattr(root, "_touch_keyboard", None)
+    assert kb is not None and kb.target is e and kb.winfo_viewable()
+    touchkb.set_enabled(False)
+    assert not touchkb.enabled() and not kb.winfo_viewable()
+    assert touchkb.show(e) is None
+    touchkb.set_enabled(True)
+    assert touchkb.enabled()
+
+
+def test_keyboard_works_inside_modal(root):
+    """A modal window grabs the pointer; the keyboard is its child, so taps still reach it."""
+    from app.ui import dialogs
+    seen = {}
+
+    def later():
+        d = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel)][-1]
+        kb = d._touch_keyboard
+        seen["shown"] = kb.winfo_viewable()
+        press(kb, "ㄱㅣㅁㅂㅏㅂ")
+        kb.enter()
+    root.after(600, later)
+    got = dialogs.ask_text(root, "새 분류 이름")
+    assert seen["shown"] and got == "김밥"

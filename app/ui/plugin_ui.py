@@ -46,8 +46,14 @@ class PluginDialog(dialogs._Modal):
         retro.label(self, "기본 판매 기능은 누구나 쓸 수 있어요.\n"
                           "아래 기능은 플러그인이에요. 쓰고 싶으면 관리자에게 문의해 주세요.",
                     font="bold", bg=retro.PANEL, justify="left").pack(padx=16, pady=(14, 8), anchor="w")
-        self.list = tk.Frame(self, bg=retro.PANEL)
-        self.list.pack(fill="x", padx=16)
+        cols = tk.Frame(self, bg=retro.PANEL)          # list on the left, code + keys on the right
+        cols.pack(fill="x", padx=16)
+        left = tk.Frame(cols, bg=retro.PANEL)
+        left.pack(side="left", fill="y", anchor="n")
+        right = tk.Frame(cols, bg=retro.PANEL)
+        right.pack(side="left", fill="y", anchor="n", padx=(14, 0))
+        self.list = tk.Frame(left, bg=retro.PANEL)
+        self.list.pack(fill="x")
         self.rows: dict[str, tk.Label] = {}
         for pid, (name, what) in plugins.PLUGINS.items():
             row = tk.Frame(self.list, bg=retro.WHITE, bd=1, relief="solid")
@@ -58,23 +64,28 @@ class PluginDialog(dialogs._Modal):
             retro.label(row, what, font="small", fg=retro.GREY_TEXT, bg=retro.WHITE).pack(
                 anchor="w", padx=8, pady=(0, 4))
             self.rows[pid] = state
-        self.owner_lbl = retro.label(self, "", font="small", fg=retro.GREY_TEXT, bg=retro.PANEL)
-        self.owner_lbl.pack(anchor="w", padx=16, pady=(4, 0))
+        self.owner_lbl = retro.label(left, "", font="small", fg=retro.GREY_TEXT, bg=retro.PANEL,
+                                     wraplength=380, justify="left")
+        self.owner_lbl.pack(anchor="w", pady=(4, 0))
 
-        retro.label(self, "관리자에게 받은 플러그인 코드", font="bold", bg=retro.PANEL).pack(
-            anchor="w", padx=16, pady=(10, 2))
-        box = tk.Frame(self, bg=retro.PANEL)
-        box.pack(fill="x", padx=16)
+        retro.label(right, "관리자에게 받은 플러그인 코드", font="bold", bg=retro.PANEL).pack(
+            anchor="w", pady=(0, 2))
+        box = tk.Frame(right, bg=retro.PANEL)
+        box.pack(fill="x")
         self.code = tk.StringVar()
         self.entry = retro.entry(box, width=18, var=self.code, font="num")
         self.entry.pack(side="left")
         self.add_btn = retro.button(box, "등록", self.register, width=6, bg=retro.PRIMARY)
         self.add_btn.pack(side="left", padx=6)
         self.entry.bind("<Return>", lambda e: self.register())
-        retro.label(self, "예: ABCD-EFGH-JKLM  (등록할 때만 인터넷을 써요)", font="small",
-                    fg=retro.GREY_TEXT, bg=retro.PANEL).pack(anchor="w", padx=16, pady=(2, 0))
-        self.msg = retro.label(self, "", font="normal", bg=retro.PANEL, justify="left", wraplength=440)
-        self.msg.pack(anchor="w", padx=16, pady=(6, 0))
+        retro.label(right, "예: ABCD-EFGH-JKLM  (등록할 때만 인터넷을 써요)", font="small",
+                    fg=retro.GREY_TEXT, bg=retro.PANEL).pack(anchor="w", pady=(2, 0))
+        from .touchpad import TouchPad
+        self.pad = TouchPad(right, on_enter=self.register, page="abc", upper=True, enter_text="등록")
+        self.pad.pack(pady=(6, 0))
+        self.pad.attach(self.entry)
+        self.msg = retro.label(right, "", font="normal", bg=retro.PANEL, justify="left", wraplength=400)
+        self.msg.pack(anchor="w", pady=(6, 0))
         retro.button(self, "닫기", self.cancel, width=8).pack(pady=(8, 12))
         self.first_focus = self.entry
         self.busy = False
