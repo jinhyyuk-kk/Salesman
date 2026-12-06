@@ -41,7 +41,7 @@ PLUGINS = {
     "kitchen": ("주방 알림", "주방용 기기 (주문 알림 + 소리)"),
     "devices": ("연결 기기", "다른 노트북 연결, 두 번째 계산대, 순위판"),
     "autostart": ("행사날 자동 시작", "정한 날 컴퓨터를 켜면 이 프로그램만 켜기"),
-    "counting": ("카운팅 스타 밤하늘에 펄", "누가 몇 시 몇 분에 들어왔는지, 몇 번 재입장했는지 기록"),
+    "counting": ("카운팅 스타 밤하늘에 펄", "켜면 입장권 파는 포스기로 바뀌어요. 입장권 번호·이름·재입장 횟수 관리"),
 }
 # Custom features: only their own code unlocks them (owner data "*" does not).
 CUSTOM = frozenset({"counting"})
@@ -179,16 +179,18 @@ def _unlocked_from(tokens) -> frozenset:
 _demo = False          # screenshots / self-test with demo data: everything shown
 
 
-def unlock_all_for_demo(on: bool = True) -> None:
+def unlock_all_for_demo(on: bool = True, custom=()) -> None:
+    """Demo / tests: every normal plugin. A custom plugin (it changes how the
+    whole POS works) only when named in ``custom``."""
     global _demo
-    _demo = on
+    _demo = frozenset(PLUGINS) - CUSTOM | (frozenset(custom) & CUSTOM) | {ALL} if on else None
 
 
 def unlocked() -> frozenset:
     """Plugin ids this computer may use."""
     global _cache
     if _demo:
-        return frozenset(PLUGINS) | {ALL}
+        return _demo
     d = paths.data_dir()
     with _lock:
         if _cache is None or _cache[0] != d:

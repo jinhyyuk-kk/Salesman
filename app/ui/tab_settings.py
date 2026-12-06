@@ -37,6 +37,9 @@ class SettingsTab(Tab):
         for m, var in self.pay_on.items():
             tk.Checkbutton(pay, text=m, variable=var, command=self.save_pay, bg=retro.PANEL,
                            activebackground=retro.PANEL, font=retro.F["bold"], padx=4).pack(side="left")
+        self.ticket_on = tk.IntVar()      # 카운팅 스타 밤하늘에 펄: the POS sells 입장권
+        tk.Checkbutton(pay, text="입장권 포스기", variable=self.ticket_on, command=self.toggle_ticket,
+                       bg=retro.PANEL, activebackground=retro.PANEL, font=retro.F["bold"]).pack(side="left", padx=(16, 0))
 
         # password
         box = retro.panel(wrap)
@@ -277,6 +280,17 @@ class SettingsTab(Tab):
         if on:
             self.app.flash_status("이제 주문 번호 대신 테이블 번호(1~8번)를 줘요. [F7 테이블]")
 
+    def toggle_ticket(self):
+        from .. import counting
+        on = bool(self.ticket_on.get())
+        if on and not plugin_ui.require(self.app.root, "counting"):
+            self.ticket_on.set(0)
+            return
+        counting.set_mode(self.conn, on)
+        self.app.mark_changed("products")
+        if on:
+            self.app.flash_status("이제 입장권을 팔면 번호와 이름이 생겨요. [F10 입장관리]")
+
     def new_code(self):
         from .. import link
         if not dialogs.yesno("연결 번호를 바꾸면 손님 노트북에도 새 번호를 넣어야 해요.\n바꿀까요?", self.app.root):
@@ -399,9 +413,10 @@ class SettingsTab(Tab):
             sell.set_hundreds(on)
 
     def reload(self):
-        from .. import tables
+        from .. import counting, tables
         self.link_on.set(1 if self.app.customer_on() else 0)
         self.table_on.set(1 if tables.is_on(self.conn) else 0)
+        self.ticket_on.set(1 if counting.mode_on(self.conn) else 0)
         self.peer.set(models.get_setting(self.conn, "link_peer") or "")
         self.group_sets.set(1 if models.get_setting(self.conn, "group_sets", "1") == "1" else 0)
         self.hundreds.set(1 if models.get_setting(self.conn, "cash_hundreds", "1") == "1" else 0)
@@ -493,6 +508,9 @@ class SettingsTab(Tab):
         from .. import tables
         self.link_on.set(1 if self.app.customer_on() else 0)
         self.table_on.set(1 if tables.is_on(self.conn) else 0)
+        from .. import counting
+        self.ticket_on.set(1 if counting.mode_on(self.conn) else 0)
+        self.app.mark_changed("products")   # a new 입장권 POS: the 입장권 buttons
         self.app.restart_link()
         self.app.tables_changed()
         self.update_link_info()

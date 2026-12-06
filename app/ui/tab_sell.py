@@ -4,6 +4,7 @@ from __future__ import annotations
 import tkinter as tk
 
 from .. import cart as cart_mod, models
+from ..db import transaction
 from . import dialogs, retro
 from .main_window import Tab
 
@@ -128,6 +129,14 @@ class SellTab(Tab):
 
     # ------------------------------------------------------------ products
     def reload(self):
+        from .. import counting
+        ticket = counting.mode_on(self.conn)
+        if ticket:                                 # 입장권 POS: there is a 입장권 to sell
+            if counting.ensure_ticket_product(self.conn):
+                self.app.flash_status("입장권 상품을 만들었어요. 가격은 [F2 상품]에서 바꿔 주세요.", 8000)
+            if not getattr(self, "_ticket_mode", False):
+                self.filter = counting.TICKET_CATEGORY   # opens on the 입장권 buttons
+        self._ticket_mode = ticket
         removed = self.cart.refresh_from_db()
         for _, _, b, _ in self.buttons:
             b.destroy()
@@ -638,7 +647,20 @@ class SellTab(Tab):
                                      "테이블 없이 (포장으로) 팔까요?", parent):
                     return
                 table = 0
-        slip_id, slip_no, total = self.cart.checkout(pay, table_no=table or None)
+        from .. import counting
+        units, names = [], []
+        if counting.mode_on(self.conn):        # 입장권 POS: a name for every ticket first
+            units = counting.ticket_units(self.conn, self.cart.lines)
+            if units:
+                from . import counting_ui
+                names = counting_ui.ask_names(parent, units)
+                if names is None:              # 판매 취소: nothing is saved, the cart stays
+                    return
+        issued = []
+        with transaction(self.conn):           # the sale and its tickets: all or nothing
+            slip_id, slip_no, total = self.cart.checkout(pay, table_no=table or None)
+            if units:
+                issued = counting.issue(self.conn, slip_id, units, names)
         order = models.order_number(slip_no)
         self._last_done = (order, change, table)
         self.received.set("")
@@ -658,7 +680,13 @@ class SellTab(Tab):
         if change is not None:
             msg += f"\n받은 돈 {retro.won(received)}\n거스름돈 {retro.won(change)}"
         msg += f"\n(전표번호 {slip_no})"
-        dialogs.toast(msg, self.app.root)          # closes by itself after 2 seconds
+        if issued:                                  # ticket numbers: stays until 확인
+            from . import counting_ui
+            counting_ui.show_tickets(self.app.root, issued,
+                                     f"합계 {retro.won(total)}" + ("" if change is None else
+                                                                 f" / 거스름돈 {retro.won(change)}"))
+        else:
+            dialogs.toast(msg, self.app.root)      # closes by itself after 2 seconds
         if self._done_job is not None:
             self.frame.after_cancel(self._done_job)
         self._done_job = self.frame.after(dialogs.NOTICE_MS, self._forget_done)

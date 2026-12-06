@@ -363,8 +363,9 @@ class TouchKeyboard(tk.Toplevel):
                           font="bold").pack(side="left", padx=1)
         self._key(last, "띄어쓰기", lambda: self.type(" "), w=10, font="bold").pack(side="left", padx=1)
         self._key(last, "← 지우기", self.backspace, bg=retro.WARN_BG, w=7, font="bold").pack(side="left", padx=1)
-        self._key(last, getattr(self, "enter_text", "확인"), self.enter, bg=retro.PRIMARY, w=6,
-                  font="button").pack(side="left", padx=1)
+        self.enter_key = self._key(last, getattr(self, "enter_text", "확인"), self.enter, bg=retro.PRIMARY,
+                                   w=6, font="button")
+        self.enter_key.pack(side="left", padx=1)
         if self.closable:
             self._key(last, "닫기", self.hide, w=5, font="bold").pack(side="left", padx=1)
 
