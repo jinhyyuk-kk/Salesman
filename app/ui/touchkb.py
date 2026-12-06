@@ -18,12 +18,56 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import sys
 import tkinter as tk
 
 from . import retro
 
 log = logging.getLogger("salesslip")
+
+# ------------------------------------------------------------- Enter key
+# Values Tk puts in for a real Enter key press (anything else: "??", as Tk does).
+_RETURN_FIELDS = {"%": "%", "#": "0", "K": "Return", "A": "\\r", "N": "65293", "T": "2", "E": "1",
+                  "k": "13", "s": "0", "t": "0", "x": "0", "y": "0", "X": "0", "Y": "0"}
+
+
+def press_return(e: tk.Entry) -> None:
+    """Act as if Enter was pressed in ``e``.
+
+    Tk sends a key event only to the box that has the focus, and drops it when
+    this program has no focus at all (tkEvent.c / TkFocusKeyEvent). Windows can
+    refuse focus_force while another program is in front, so in that case the
+    box's Enter bindings are run here directly, in the same order Tk would."""
+    try:
+        e.focus_force()
+        e.update_idletasks()
+        if str(e.tk.call("focus")) == str(e):
+            e.event_generate("<Return>")
+            return
+    except tk.TclError:
+        return
+    _run_return_bindings(e)
+
+
+def _run_return_bindings(e: tk.Entry) -> None:
+    fields = dict(_RETURN_FIELDS, W=str(e))
+    for tag in e.bindtags():
+        try:
+            script = str(e.tk.call("bind", tag, "<Key-Return>")) or \
+                str(e.tk.call("bind", tag, "<KeyPress>"))
+            if not script:
+                continue
+            script = re.sub(r"%(.)", lambda m: fields.get(m.group(1), "??"), script)
+            code = int(e.tk.call("catch", script))
+        except (tk.TclError, ValueError):
+            log.exception("touch keyboard: Enter binding failed")
+            return
+        if code == 3:                         # "break": stop like Tk does
+            return
+        if code == 1:
+            log.error("touch keyboard: Enter binding error on %s", tag)
+
 
 # ------------------------------------------------------------------ Hangul
 CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
@@ -306,9 +350,7 @@ class TouchKeyboard(tk.Toplevel):
         self.finish()
         self.hide()
         if e is not None:
-            e.focus_force()                   # key events go to the box with the focus
-            e.update_idletasks()
-            e.event_generate("<Return>")
+            press_return(e)
 
     def hide(self) -> None:
         self.finish()

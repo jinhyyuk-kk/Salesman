@@ -101,6 +101,34 @@ def test_enter_presses_return_and_hides(root):
     assert not kb.winfo_viewable()
 
 
+def test_enter_without_focus_runs_bindings(root):
+    """Windows drops key events when the program has no focus; Enter must still work."""
+    top = tk.Toplevel(root)
+    e = tk.Entry(top)
+    e.pack()
+    e.insert(0, "아")
+    got = []
+    e.bind("<Return>", lambda ev: got.append(("box", e.get(), ev.keysym, ev.widget is e)))
+    top.bind("<Return>", lambda ev: got.append(("window", ev.keysym)))
+    touchkb._run_return_bindings(e)
+    assert got == [("box", "아", "Return", True), ("window", "Return")]
+    assert e.get() == "아"                # the Entry class binding inserts nothing
+    top.destroy()
+
+
+def test_enter_without_focus_break_stops(root):
+    e = tk.Entry(root)
+    e.pack()
+    got = []
+    e.bind("<Return>", lambda ev: (got.append("box"), "break")[1])
+    root.bind("<Return>", lambda ev: got.append("window"))
+    try:
+        touchkb._run_return_bindings(e)
+    finally:
+        root.unbind("<Return>")
+    assert got == ["box"]
+
+
 def test_number_box_and_skip(root):
     from app.ui import retro
     price = retro.entry(root, justify="right", font="num")
