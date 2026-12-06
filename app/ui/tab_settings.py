@@ -311,9 +311,9 @@ class SettingsTab(Tab):
         head = tk.Frame(box, bg=retro.PANEL)           # title and button on one row: fits a 1366x768
         head.pack(fill="x", padx=8, pady=(6, 2))       # laptop screen even with the taskbar showing
         retro.label(head, "메뉴와 계산 방법", font="title").pack(side="left")
-        retro.button(head, "축제 메뉴 넣기", self.add_festival, bg=retro.OK_BG).pack(side="left", padx=10)
-        retro.label(box, "축제 메뉴: 에그마요 2,500 · 햄치즈 2,000 · 망고주스 1,500 · 쿨피스 1,500\n"
-                         "세트: 에그마요+음료 3,500 · 햄치즈+음료 3,000 (음료는 망고주스/쿨피스 중 고르기)",
+        retro.button(head, "예시 메뉴 넣기", self.add_festival, bg=retro.OK_BG).pack(side="left", padx=10)
+        retro.label(box, "예시 메뉴: 떡볶이 3,000 · 김밥 2,500 · 콜라 1,000 · 사이다 1,000\n"
+                         "세트: 떡볶이+음료 3,700 · 김밥+음료 3,200 (음료는 콜라/사이다 중 고르기)",
                     font="small", justify="left").pack(anchor="w", padx=8)
         self.group_sets = tk.IntVar()
         tk.Checkbutton(box, text="세트를 버튼 하나로 묶기 (세트 → 메뉴 → 음료 순서로 고르기)",
@@ -326,13 +326,13 @@ class SettingsTab(Tab):
 
     def add_festival(self):
         from .. import presets
-        if not dialogs.yesno("축제 메뉴(상품 4개, 세트 2개)를 넣을까요?\n이미 같은 이름이 있는 상품은 그대로 둬요.",
+        if not dialogs.yesno("예시 메뉴(상품 4개, 세트 2개)를 넣을까요?\n이미 같은 이름이 있는 상품은 그대로 둬요.",
                              self.app.root):
             return
         res = presets.apply_festival_menu(self.conn)
         self.group_sets.set(1)
         self.app.mark_changed("products")
-        msg = f"축제 메뉴 {res['added']}개를 넣었어요!"
+        msg = f"예시 메뉴 {res['added']}개를 넣었어요!"
         if res["skipped"]:
             msg += "\n이미 있어서 그대로 둔 것: " + ", ".join(res["skipped"])
         dialogs.info(msg, self.app.root)

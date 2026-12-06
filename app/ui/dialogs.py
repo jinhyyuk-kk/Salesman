@@ -293,7 +293,7 @@ def assign_keys(items, preferred, taken=()):
 
 
 def choose_set_group(parent, sets, quick_keys=None, below=None, title="[세트] 세트 메뉴"):
-    """One button for all sets: ① pick the set (e.g. 에그마요 / 햄치즈) with the
+    """One button for all sets: ① pick the set (e.g. 떡볶이 / 김밥) with the
     same number key the item has on the Sell screen, ② pick the drink the same
     way; the final price shows as soon as the set is picked.
 
@@ -416,7 +416,7 @@ def choose_set_group(parent, sets, quick_keys=None, below=None, title="[세트] 
             state["set"] = sid
             old = state["picks"]
             s = set_by_id[sid]
-            # keep the drink when switching 에그마요 <-> 햄치즈 if the new set has it too
+            # keep the drink when switching 떡볶이 <-> 김밥 if the new set has it too
             state["picks"] = {i: old[i] for i, _, opts in choice_slots(s)
                               if i in old and any(o[0] == old[i] for o in opts)}
             state.pop("vars", None)

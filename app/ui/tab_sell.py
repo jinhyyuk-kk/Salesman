@@ -335,7 +335,7 @@ class SellTab(Tab):
         if not sets:
             dialogs.warn("지금 팔 수 있는 세트가 없어요.", self.app.root)
             return None
-        # the numbers the items show on screen right now (1. 에그마요, 3. 망고주스 ...)
+        # the numbers the items show on screen right now (1. 떡볶이, 3. 콜라 ...)
         shown = getattr(self, "_shown", [])[:9]
         keys = {pid: i + 1 for i, (pid, *_rest) in enumerate(shown) if pid != GROUP}
         return dialogs.choose_set_group(self.app.root, sets, keys, below=button)

@@ -60,7 +60,10 @@ def save_settings(**kw) -> None:
 
 # The basic ads of an earlier version: replaced once by the current ones (see ads_dir).
 OLD_BASIC_ADS = ("1_어서오세요.jpg", "2_차례대로.jpg", "3_주문번호.jpg", "4_감사합니다.jpg")
-BASIC_MARK = "ads_basic_v2.txt"      # in data/ (not in ads/): the current basic ads were put in once
+BASIC_MARK = "ads_basic_v3.txt"      # in data/ (not in ads/): the current basic ads were put in once
+# A folder that already got the previous version's ads (the shop's own banners)
+# keeps them as they are: only the mark is written.
+KEEP_MARKS = ("ads_basic_v2.txt",)
 
 
 def ads_dir() -> str:
@@ -72,12 +75,13 @@ def ads_dir() -> str:
     os.makedirs(d, exist_ok=True)
     mark = os.path.join(paths.data_dir(), BASIC_MARK)    # outside ads/: "select all, delete" keeps it
     if not os.path.exists(mark):
-        for n in OLD_BASIC_ADS:
-            try:
-                os.remove(os.path.join(d, n))
-            except OSError:
-                pass
-        seed_basic_ads(d)
+        if not any(os.path.exists(os.path.join(paths.data_dir(), k)) for k in KEEP_MARKS):
+            for n in OLD_BASIC_ADS:
+                try:
+                    os.remove(os.path.join(d, n))
+                except OSError:
+                    pass
+            seed_basic_ads(d)
         try:
             with open(mark, "w", encoding="utf-8") as f:
                 f.write("basic ads copied\n")

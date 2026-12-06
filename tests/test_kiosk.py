@@ -92,3 +92,54 @@ def test_windows_closes_a_real_program(tmp_path):
             p.kill()
     # explorer.exe is recognised as the shell when it runs
     assert isinstance(kiosk.shell_running(), bool)
+
+
+def test_taskbar_helpers_do_nothing_elsewhere():
+    if sys.platform == "win32":
+        pytest.skip("Windows: checked by tools/check_taskbar.py in CI")
+    assert kiosk.taskbar_windows() == []
+    assert kiosk.hide_taskbar() == 0 and kiosk.show_taskbar() == 0
+    assert kiosk.exit_shell() is False
+
+
+def test_sweep_asks_explorer_to_quit_before_ending_it(monkeypatch):
+    """Killing explorer.exe makes Windows start it again (the taskbar came back),
+    so it is first asked to quit; it is ended only if it is still there."""
+    import types
+    monkeypatch.setattr(kiosk, "sys", types.SimpleNamespace(platform="win32", executable=sys.executable))
+    calls = []
+    left = {"explorer": True}
+
+    def fake_targets(only_pids=None, shell=True):
+        return [(50, "explorer.exe")] if left["explorer"] else []
+
+    def fake_exit():
+        calls.append("exit")
+        left["explorer"] = False          # it quit by itself
+        return True
+    monkeypatch.setattr(kiosk, "targets", fake_targets)
+    monkeypatch.setattr(kiosk, "hide_taskbar", lambda: calls.append("hide") or 1)
+    monkeypatch.setattr(kiosk, "exit_shell", fake_exit)
+    monkeypatch.setattr(kiosk, "_terminate", lambda pid: calls.append(("kill", pid)) or True)
+    rep = kiosk.sweep(grace=0)
+    assert calls == ["hide", "exit"]                 # never killed
+    assert rep == {"closed": ["explorer.exe"], "skipped": []}
+
+    # explorer.exe does not quit -> ended as before
+    calls.clear()
+    left["explorer"] = True
+    monkeypatch.setattr(kiosk, "exit_shell", lambda: calls.append("exit") or False)
+    rep = kiosk.sweep(grace=0)
+    assert calls == ["hide", "exit", ("kill", 50)]
+    assert rep["closed"] == ["explorer.exe"]
+
+    # a sweep that must not touch the taskbar (shell=False) never asks it to quit
+    calls.clear()
+    kiosk.sweep(grace=0, shell=False)
+    assert "exit" not in calls
+
+
+def test_loop_hides_the_taskbar_often():
+    assert kiosk.TRAY_CHECK_SECS <= 0.5
+    assert kiosk.WM_EXIT_SHELL == 0x5B4
+    assert kiosk.TRAY_CLASSES == ("Shell_TrayWnd", "Shell_SecondaryTrayWnd")

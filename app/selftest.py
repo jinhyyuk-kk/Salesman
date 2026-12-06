@@ -122,31 +122,31 @@ def run() -> int:
         db.restore_from(bk, conn)
         assert models.get_product_by_name(conn, "임시") is None
         say("backup/restore ok")
-        # festival menu + customer-screen link over loopback (real sockets)
+        # example menu + customer-screen link over loopback (real sockets)
         from . import presets, link
         res = presets.apply_festival_menu(conn)
-        assert res["added"] == 6, res
-        egg = models.get_product_by_name(conn, "에그마요 세트")
+        assert res["added"] + len(res["skipped"]) == 6, res      # 콜라/사이다 may be there already
+        egg = models.get_product_by_name(conn, "떡볶이 세트")
         k = cart.Cart(conn)
-        k.add(egg["id"], choices=(models.get_product_by_name(conn, "에그마요")["id"],
-                                  models.get_product_by_name(conn, "쿨피스")["id"]))
-        assert k.total == 3500 and k.lines[0].parts == [("에그마요", 1), ("쿨피스", 1)]
+        k.add(egg["id"], choices=(models.get_product_by_name(conn, "떡볶이")["id"],
+                                  models.get_product_by_name(conn, "사이다")["id"]))
+        assert k.total == 3700 and k.lines[0].parts == [("떡볶이", 1), ("사이다", 1)]
         k.clear()
         c = link.CashierLink("1234", listen_port=47791, send_port=47792, use_broadcast=False)
         d = link.DisplayLink("1234", ["127.0.0.1"], listen_port=47792, send_port=47791, use_broadcast=False)
         assert c.start() and d.start(), c.error or d.error
         try:
-            c.update({"total": 3500, "lines": [["에그마요 세트", 1, 3500, ["에그마요", "쿨피스"]]]})
+            c.update({"total": 3700, "lines": [["떡볶이 세트", 1, 3700, ["떡볶이", "사이다"]]]})
             end = time.time() + 10
             while not d.connected() and time.time() < end:
                 time.sleep(0.05)
-            assert d.connected() and d.latest()[1]["total"] == 3500
+            assert d.connected() and d.latest()[1]["total"] == 3700
         finally:
             c.stop()
             d.stop()
         from PIL import ImageTk      # customer-screen ad photos need it in the exe
         assert ImageTk.PhotoImage
-        say("festival menu + customer link ok")
+        say("example menu + customer link ok")
         conn.close()
         say(f"SELFTEST PASSED in {time.perf_counter() - t0:.1f}s")
         return 0

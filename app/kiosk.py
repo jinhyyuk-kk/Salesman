@@ -17,8 +17,14 @@ What is closed and what is never closed (Windows only; a no-op elsewhere):
   short wait whatever still runs is ended (TerminateProcess). Unsaved work in
   those programs is lost — the settings screen warns before turning it on.
 
-While POS mode is on, a background thread ends explorer.exe again if Windows
-restarts it, and closes programs that start later (updaters, chat apps…).
+The taskbar must not come back. Windows starts explorer.exe again by itself
+when it was *killed* (Winlogon "AutoRestartShell"), so explorer.exe is first
+asked to quit the way its own hidden "Exit Explorer" menu does (message
+0x5B4 = WM_USER+436 to the taskbar window "Shell_TrayWnd"); only if it is still
+there a few seconds later is it ended. While POS mode is on, a background
+thread hides any taskbar window it sees every half second (so a taskbar that
+Windows brings back is gone at once), asks a restarted explorer.exe to quit
+again, and closes programs that start later (updaters, chat apps…).
 When the program closes normally — or the admin presses [바탕화면 다시 켜기] —
 explorer.exe is started again. If the program crashes, a tiny guard copy
 (``SalesSlip.exe --shell-guard PID``) that waits for it starts explorer.exe so
@@ -50,7 +56,11 @@ KEEP_NAMES = {
     "securityhealthsystray.exe", "lsass.exe", "smss.exe", "wininit.exe", "services.exe",
 }
 GRACE_SECS = 3.0           # after WM_CLOSE, wait this long before ending what is left
-SHELL_CHECK_SECS = 3.0     # how often explorer.exe is checked while POS mode is on
+SHELL_CHECK_SECS = 2.0     # how often explorer.exe is checked while POS mode is on
+TRAY_CHECK_SECS = 0.5      # how often a taskbar window that came back is hidden
+SHELL_EXIT_WAIT = 4.0      # after asking explorer.exe to quit, wait this long before ending it
+TRAY_CLASSES = ("Shell_TrayWnd", "Shell_SecondaryTrayWnd")   # main taskbar, taskbars on other screens
+WM_EXIT_SHELL = 0x0400 + 436   # explorer's own "Exit Explorer" (Windows does not restart it)
 SWEEP_AT = (20.0, 60.0)    # extra sweeps after the start (programs that start late)
 SWEEP_EVERY = 60.0         # then once a minute
 CREATE_NO_WINDOW = 0x08000000
@@ -243,6 +253,12 @@ def sweep(only_pids: set[int] | None = None, grace: float = GRACE_SECS, shell: b
                     time.sleep(0.25)
         except Exception:
             log.exception("kiosk: WM_CLOSE failed")
+    if shell and only_pids is None and any(n.lower() == SHELL for _, n in first):
+        try:
+            hide_taskbar()
+            exit_shell()            # quit like "Exit Explorer": Windows does not start it again
+        except Exception:
+            log.exception("kiosk: explorer exit failed")
     for pid, name in targets(only_pids=only_pids, shell=shell):
         (report["closed"] if _terminate(pid) else report["skipped"]).append(name)
     gone = {n for _, n in first} - set(report["closed"]) - set(report["skipped"])
@@ -261,9 +277,92 @@ def shell_running() -> bool:
     return any(n.lower() == SHELL and os.path.dirname(_norm(p)) == windir for _, _, n, p in _win_processes())
 
 
+# ------------------------------------------------------------- the taskbar
+def _user32():
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.WinDLL("user32", use_last_error=True)
+    u.FindWindowW.restype = wintypes.HWND
+    u.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+    u.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    u.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    u.IsWindowVisible.argtypes = [wintypes.HWND]
+    u.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    return u
+
+
+def taskbar_windows() -> list[tuple[int, bool]]:
+    """[(window, visible)] of the taskbars (every screen). Windows only."""
+    if sys.platform != "win32":
+        return []
+    import ctypes
+    from ctypes import wintypes
+    u = _user32()
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(hwnd, _):
+        buf = ctypes.create_unicode_buffer(64)
+        if u.GetClassNameW(hwnd, buf, 64) and buf.value in TRAY_CLASSES:
+            found.append((hwnd, bool(u.IsWindowVisible(hwnd))))
+        return True
+    u.EnumWindows(each, 0)
+    return found
+
+
+def hide_taskbar() -> int:
+    """Hide every visible taskbar now. Returns how many were hidden."""
+    if sys.platform != "win32":
+        return 0
+    u = _user32()
+    n = 0
+    for hwnd, visible in taskbar_windows():
+        if visible:
+            u.ShowWindow(hwnd, 0)          # SW_HIDE
+            n += 1
+    return n
+
+
+def show_taskbar() -> int:
+    """Show the taskbars again (when explorer.exe kept running but they were hidden)."""
+    if sys.platform != "win32":
+        return 0
+    u = _user32()
+    n = 0
+    for hwnd, visible in taskbar_windows():
+        if not visible:
+            u.ShowWindow(hwnd, 5)          # SW_SHOW
+            n += 1
+    return n
+
+
+def exit_shell(wait: float = SHELL_EXIT_WAIT) -> bool:
+    """Ask explorer.exe (the taskbar) to quit by itself. True when it is gone."""
+    if sys.platform != "win32":
+        return False
+    u = _user32()
+    hwnd = u.FindWindowW("Shell_TrayWnd", None)
+    if not hwnd:
+        return not shell_running()
+    u.PostMessageW(hwnd, WM_EXIT_SHELL, 0, 0)
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        time.sleep(0.25)
+        if not shell_running():
+            log.info("kiosk: explorer.exe quit by itself")
+            return True
+    return False
+
+
 def start_shell() -> bool:
     """Start explorer.exe again (taskbar + desktop) if it is not running."""
-    if sys.platform != "win32" or shell_running():
+    if sys.platform != "win32":
+        return False
+    if shell_running():
+        try:
+            show_taskbar()                 # it was only hidden
+        except Exception:
+            log.exception("kiosk: taskbar not shown")
         return False
     try:
         subprocess.Popen([os.path.join(windows_dir(), SHELL)], close_fds=True,
@@ -298,22 +397,26 @@ class Kiosk:
     def _run(self):
         t0 = time.monotonic()
         try:
+            hide_taskbar()
             sweep()
         except Exception:
             log.exception("kiosk: first sweep failed")
         extra = list(SWEEP_AT)
-        last = time.monotonic()
-        while not self._stop.wait(SHELL_CHECK_SECS):
+        last = last_shell = time.monotonic()
+        while not self._stop.wait(TRAY_CHECK_SECS):
             try:
+                hide_taskbar()              # Windows brought the taskbar back: hide it at once
                 now = time.monotonic()
                 due = (extra and now - t0 >= extra[0]) or now - last >= SWEEP_EVERY
                 if due:
                     if extra and now - t0 >= extra[0]:
                         extra.pop(0)
-                    last = now
+                    last = last_shell = now
                     sweep()
-                elif shell_running():
-                    sweep(grace=0)          # Windows restarted the taskbar: end it again
+                elif now - last_shell >= SHELL_CHECK_SECS:
+                    last_shell = now
+                    if shell_running():
+                        sweep(grace=0)      # explorer.exe came back: ask it to quit again
             except Exception:
                 log.exception("kiosk: check failed")
 

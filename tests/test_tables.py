@@ -224,7 +224,7 @@ def test_cashier_gives_tables_and_frees_them(tapp):
     # off: F7 explains how to turn it on, sales keep order numbers
     app.key_tables()
     assert "테이블 번호 쓰기" in said["info"][-1]
-    _sell_one(app, ids["쿨피스"])
+    _sell_one(app, ids["사이다"])
     assert said["toast"][-1].startswith("01번 주문서")
     # turn on in settings (checkbox) -> the link starts for the table laptop too
     st = app.tabs["settings"]
@@ -235,10 +235,10 @@ def test_cashier_gives_tables_and_frees_them(tapp):
     app.show_tab("sell")
     sell._forget_done()                     # what the 2-second timer does after a sale
     assert sell.order_title.cget("text") == "테이블 (빈 곳 8)" and sell.order_lbl.cget("text") == "1번"
-    _sell_one(app, ids["망고주스"])
+    _sell_one(app, ids["콜라"])
     assert said["toast"][-1].startswith("1번 테이블로 안내해 주세요!")
     assert sell.order_title.cget("text") == "방금 판 테이블" and sell.order_lbl.cget("text") == "1번"
-    _sell_one(app, ids["햄치즈"])
+    _sell_one(app, ids["김밥"])
     assert said["toast"][-1].startswith("2번 테이블")
     row = app.conn.execute("SELECT table_no FROM slips ORDER BY id DESC LIMIT 1").fetchone()
     assert row["table_no"] == 2
@@ -272,7 +272,7 @@ def test_all_tables_busy_asks_for_take_away(tapp):
     sell = app.tabs["sell"]
     assert sell.order_lbl.cget("text") == "빈 곳 없음"
     answers["yesno"] = False
-    _sell_one(app, ids["쿨피스"])
+    _sell_one(app, ids["사이다"])
     assert "빈 테이블이 없어요" in said["ask"][-1]
     assert len(sell.cart.lines) == 1 and app.conn.execute("SELECT COUNT(*) FROM slips").fetchone()[0] == 0
     answers["yesno"] = True
@@ -332,13 +332,13 @@ def test_manager_screen_shows_and_taps(tapp):
     pump(app.root)
     assert "찾는 중" in scr.status_lbl.cget("text")
     lk.pics["p1"] = _png()
-    lk.rows = [[1, 1, 7, "12:05", "20261220-0007", "p1", [["햄치즈 세트", 1, "햄치즈, 쿨피스"], ["망고주스", 2, ""]]]] + \
+    lk.rows = [[1, 1, 7, "12:05", "20261220-0007", "p1", [["김밥 세트", 1, "김밥, 사이다"], ["콜라", 2, ""]]]] + \
         [[n, 0, 0, "", "", "", []] for n in range(2, 9)]
     pump(app.root, 0.5)
     assert "연결됨" in scr.status_lbl.cget("text") and scr.count_lbl.cget("text") == "빈 테이블 7 / 8"
     t1 = scr.board.tiles[1]
     assert t1["state"].cget("text") == "사용 중"
-    assert t1["items"].cget("text") == "12:05부터 · 주문 07\n햄치즈 세트 ×1\n · 햄치즈, 쿨피스\n망고주스 ×2"
+    assert t1["items"].cget("text") == "12:05부터 · 주문 07\n김밥 세트 ×1\n · 김밥, 사이다\n콜라 ×2"
     assert t1["pic"].winfo_manager() == "pack" and t1["pic"].image.width() == 20     # the character, half size beside the order
     assert scr.board.tiles[2]["state"].cget("text") == "비어 있음" and not scr.board.tiles[2]["pic"].winfo_manager()
     # tiles sit like the floor drawing: 3 higher than 1, 5 level with 1, 4 under 3
@@ -368,17 +368,17 @@ def test_kitchen_pops_up_new_orders_with_a_sound(tapp):
     win = tk.Toplevel(app.root)
     win.geometry("1024x768+0+0")
     lk.rows = [[n, 0, 0, "", "", "", []] for n in range(1, 9)]
-    lk.order_list = [["20261220-0001", 1, 1, "11:50", [["쿨피스", 1, ""]]]]     # before the screen opened
+    lk.order_list = [["20261220-0001", 1, 1, "11:50", [["사이다", 1, ""]]]]     # before the screen opened
     scr = table_ui.ManagerScreen(win, lk, role="kitchen", sound=lambda w: rang.append(1))
     pump(app.root, 0.5)
     assert scr.alert_box is None and rang == []
-    lk.order_list += [["20261220-0002", 2, 3, "12:01", [["에그마요 세트", 1, "에그마요, 망고주스"]]],
-                      ["20261220-0003", 3, 0, "12:02", [["햄치즈", 2, ""]]]]
+    lk.order_list += [["20261220-0002", 2, 3, "12:01", [["떡볶이 세트", 1, "떡볶이, 콜라"]]],
+                      ["20261220-0003", 3, 0, "12:02", [["김밥", 2, ""]]]]
     pump(app.root, 0.5)
     assert scr.alert_box is not None and rang == [1]
     texts = [w.cget("text") for w in scr.alert_box.winfo_children() if isinstance(w, tk.Label)]
     assert "새 주문이 들어왔어요!" in texts and "3번 테이블" in texts
-    assert "에그마요 세트 ×1\n · 에그마요, 망고주스" in texts and "다음 주문 1개가 더 있어요" in texts
+    assert "떡볶이 세트 ×1\n · 떡볶이, 콜라" in texts and "다음 주문 1개가 더 있어요" in texts
     # a tap closes it; the next one (no table) pops up with its own sound
     assert scr.alert_box.bind("<Button-1>")         # a tap anywhere on it closes it
     scr.close_alert()

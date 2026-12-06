@@ -80,9 +80,30 @@ class LoginFrame(tk.Frame):
                              lambda: (self.destroy(), on_device()), bg=retro.WARN_BG).pack(pady=(6, 0))
         if not self.first_run:
             retro.button(side, "프로그램 업데이트", self.open_update, font="small").pack(side="bottom", pady=(8, 0))
+        else:       # the real shop's menu, prices and ads come from the owner's locked data
+            self.owner_btn = retro.button(side, "혹시 오너이신가요?", self.owner_data, font="small",
+                                          bg=retro.INFO_BG)
+            self.owner_btn.pack(side="bottom", pady=(8, 0))
+        self.first_entry = first_entry
         if first_entry is not None:
             first_entry.focus_set()
             self.pad.target = first_entry      # the keys type the password first
+
+    def owner_data(self):
+        from . import owner_ui
+
+        def status(text, error):
+            self.msg.configure(text=text, fg=retro.ERROR_FG if error else retro.PRIMARY)
+            self.owner_btn.configure(state="normal" if error or not text else "disabled")
+
+        def done(res):
+            if res.get("shop"):
+                self.shop.set(res["shop"])
+            self.msg.configure(text=owner_ui.done_text(res) + "\n이제 관리자 비밀번호를 만들어 주세요.",
+                               fg=retro.PRIMARY)
+            if self.first_entry is not None:
+                self.first_entry.focus_set()
+        owner_ui.ask(self.winfo_toplevel(), self.conn, status, done)
 
     def open_update(self):
         from .update_ui import open_dialog

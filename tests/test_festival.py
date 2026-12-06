@@ -1,4 +1,4 @@
-"""Festival menu (지혜's 22), the one 세트 button with number keys, and the
+"""Festival menu (우리 가게), the one 세트 button with number keys, and the
 customer screen on a second laptop (network link + screen)."""
 import os
 import shutil
@@ -21,35 +21,37 @@ def test_festival_menu_matches_the_board(conn):
     res = presets.apply_festival_menu(conn)
     assert res == {"added": 6, "skipped": []}
     p = _names(conn)
-    assert [(n, p[n]["price"]) for n in ("에그마요", "햄치즈", "망고주스", "쿨피스")] == \
-        [("에그마요", 2500), ("햄치즈", 2000), ("망고주스", 1500), ("쿨피스", 1500)]
-    assert p["에그마요 세트"]["price"] == 3500 and p["햄치즈 세트"]["price"] == 3000
-    for set_name, main in (("에그마요 세트", "에그마요"), ("햄치즈 세트", "햄치즈")):
+    assert [(n, p[n]["price"]) for n in ("떡볶이", "김밥", "콜라", "사이다")] == \
+        [("떡볶이", 3000), ("김밥", 2500), ("콜라", 1000), ("사이다", 1000)]
+    assert p["떡볶이 세트"]["price"] == 3700 and p["김밥 세트"]["price"] == 3200
+    for set_name, main in (("떡볶이 세트", "떡볶이"), ("김밥 세트", "김밥")):
         slots = m.get_set_slots(conn, p[set_name]["id"])
-        assert [[o["name"] for o in s["options"]] for s in slots] == [[main], ["망고주스", "쿨피스"]]
+        assert [[o["name"] for o in s["options"]] for s in slots] == [[main], ["콜라", "사이다"]]
     # quick-button order = number keys 1..4, then the sets (one 세트 button = 5)
     assert [r["name"] for r in m.quick_products(conn)] == \
-        ["에그마요", "햄치즈", "망고주스", "쿨피스", "에그마요 세트", "햄치즈 세트"]
-    assert m.shop_name(conn) == "지혜's 22" and m.get_setting(conn, "group_sets") == "1"
+        ["떡볶이", "김밥", "콜라", "사이다", "떡볶이 세트", "김밥 세트"]
+    assert m.shop_name(conn) == "우리 가게" and m.get_setting(conn, "group_sets") == "1"
     # running it again adds nothing and keeps what is there
-    m.update_product(conn, p["쿨피스"]["id"], "쿨피스", 1700, "음료")
+    m.update_product(conn, p["사이다"]["id"], "사이다", 1700, "음료")
     res = presets.apply_festival_menu(conn)
     assert res["added"] == 0 and len(res["skipped"]) == 6
-    assert _names(conn)["쿨피스"]["price"] == 1700
+    assert _names(conn)["사이다"]["price"] == 1700
 
 
 def test_festival_set_sale_records_the_drink(conn):
     presets.apply_festival_menu(conn)
     p = _names(conn)
     k = cart_mod.Cart(conn)
-    k.add(p["에그마요 세트"]["id"], choices=(p["에그마요"]["id"], p["쿨피스"]["id"]))
-    k.add(p["햄치즈 세트"]["id"], choices=(p["햄치즈"]["id"], p["망고주스"]["id"]))
-    assert k.total == 6500
+    k.add(p["떡볶이 세트"]["id"], choices=(p["떡볶이"]["id"], p["사이다"]["id"]))
+    k.add(p["김밥 세트"]["id"], choices=(p["김밥"]["id"], p["콜라"]["id"]))
+    assert k.total == 6900
     slip_id, _, total = k.checkout("현금")
     items = m.get_slip_items(conn, slip_id)
-    assert total == 6500
-    assert [[x["product_name"] for x in it["parts"]] for it in items] == [["에그마요", "쿨피스"], ["햄치즈", "망고주스"]]
-    for it in items:   # 3,500 split 2,500 : 1,500 -> 2,188 + 1,312 (exact sum)
+    assert total == 6900
+    assert [[x["product_name"] for x in it["parts"]] for it in items] == [["떡볶이", "사이다"], ["김밥", "콜라"]]
+    # 3,700 split 3,000 : 1,000 -> 2,775 + 925; 3,200 split 2,500 : 1,000 -> 2,286 + 914
+    assert [[x["alloc_amount"] for x in it["parts"]] for it in items] == [[2775, 925], [2286, 914]]
+    for it in items:   # exact sum
         assert sum(x["alloc_amount"] for x in it["parts"]) == it["amount"]
 
 
@@ -100,10 +102,10 @@ def _until(cond, secs=5):
 def test_link_sends_cart_to_customer_screen():
     c, d = _pair(base=47710)
     try:
-        c.update({"total": 3500, "lines": [["[세트] 에그마요 세트", 1, 3500, ["에그마요", "망고주스"]]]})
+        c.update({"total": 3500, "lines": [["[세트] 떡볶이 세트", 1, 3500, ["떡볶이", "콜라"]]]})
         assert _until(d.connected)
         seq, state = d.latest()
-        assert state["total"] == 3500 and state["lines"][0][3] == ["에그마요", "망고주스"]
+        assert state["total"] == 3500 and state["lines"][0][3] == ["떡볶이", "콜라"]
         assert _until(lambda: c.displays() == [("127.0.0.1", "손님PC")])
         c.update({"total": 0, "lines": []})
         assert _until(lambda: d.latest()[0] > seq and d.latest()[1]["total"] == 0)
@@ -196,18 +198,18 @@ def test_one_set_button_is_key_5(fest):
     app, ids, calls, answers = fest
     sell = app.tabs["sell"]
     texts = [b.cget("text") for _, _, b, _ in sell._shown]
-    assert texts == ["1. 에그마요\n2,500원", "2. 햄치즈\n2,000원", "3. 망고주스\n1,500원",
-                     "4. 쿨피스\n1,500원", "5. 세트 메뉴\n3,000~3,500원"]
-    answers["group"] = (ids["햄치즈 세트"], (ids["햄치즈"], ids["쿨피스"]))
+    assert texts == ["1. 떡볶이\n3,000원", "2. 김밥\n2,500원", "3. 콜라\n1,000원",
+                     "4. 사이다\n1,000원", "5. 세트 메뉴\n3,200~3,700원"]
+    answers["group"] = (ids["김밥 세트"], (ids["김밥"], ids["사이다"]))
     sell._digit(type("E", (), {"widget": app.root})(), 5)      # the 5 key on the Sell screen
     sets, keys, below = calls["group"][-1]
     assert below is sell._shown[4][2]
     assert [(s["name"], s["price"], s["main"]) for s in sets] == \
-        [("에그마요 세트", 3500, ids["에그마요"]), ("햄치즈 세트", 3000, ids["햄치즈"])]
-    assert keys == {ids["에그마요"]: 1, ids["햄치즈"]: 2, ids["망고주스"]: 3, ids["쿨피스"]: 4}
+        [("떡볶이 세트", 3700, ids["떡볶이"]), ("김밥 세트", 3200, ids["김밥"])]
+    assert keys == {ids["떡볶이"]: 1, ids["김밥"]: 2, ids["콜라"]: 3, ids["사이다"]: 4}
     assert sets[0]["labels"] == {1: "음료 고르기"}
     ln = sell.cart.lines[0]
-    assert (ln.name, ln.unit_price, ln.parts) == ("햄치즈 세트", 3000, [("햄치즈", 1), ("쿨피스", 1)])
+    assert (ln.name, ln.unit_price, ln.parts) == ("김밥 세트", 3200, [("김밥", 1), ("사이다", 1)])
     answers["group"] = None                                   # Esc adds nothing
     sell._digit(type("E", (), {"widget": app.root})(), 5)
     assert len(sell.cart.lines) == 1
@@ -215,12 +217,12 @@ def test_one_set_button_is_key_5(fest):
     m.set_setting(app.conn, "group_sets", "0")
     app.mark_changed("products")
     assert [t.split("\n")[0] for t in (b.cget("text") for _, _, b, _ in sell._shown)][4:] == \
-        ["5. [세트] 에그마요 세트", "6. [세트] 햄치즈 세트"]
+        ["5. [세트] 떡볶이 세트", "6. [세트] 김밥 세트"]
 
 
 def test_real_set_group_window_keys(fest):
-    """5 -> 1 (에그마요) shows the final price; Enter waits for the drink;
-    3 (망고주스) + Enter puts it in the cart. Keys go straight to the window's
+    """5 -> 1 (떡볶이) shows the final price; Enter waits for the drink;
+    3 (콜라) + Enter puts it in the cart. Keys go straight to the window's
     key handler (no keyboard focus needed, so a CI desktop cannot hang it)."""
     app, ids, calls, answers = fest
     sell = app.tabs["sell"]
@@ -256,13 +258,13 @@ def test_real_set_group_window_keys(fest):
                 top.destroy()
     app.root.after(300, drive)
     sell.add(-1, sell._shown[4][2])
-    assert "3,500원" in seen["after_1"]
+    assert "3,700원" in seen["after_1"]
     assert any("음료를 골라 주세요" in t for t in seen["after_1"])
     assert seen["open"]
-    assert any(t.startswith("에그마요 세트 = 에그마요 + 망고주스") for t in seen["after_3"])
+    assert any(t.startswith("떡볶이 세트 = 떡볶이 + 콜라") for t in seen["after_3"])
     ln = sell.cart.lines[0]
-    assert (ln.name, ln.unit_price, ln.choices) == ("에그마요 세트", 3500, (ids["에그마요"], ids["망고주스"]))
-    assert app.tabs["sell"].total_lbl.cget("text") == "3,500원"
+    assert (ln.name, ln.unit_price, ln.choices) == ("떡볶이 세트", 3700, (ids["떡볶이"], ids["콜라"]))
+    assert app.tabs["sell"].total_lbl.cget("text") == "3,700원"
 
 
 def test_customer_screen_follows_the_cashier(fest, tmp_path):
@@ -291,31 +293,31 @@ def test_customer_screen_follows_the_cashier(fest, tmp_path):
             pump(app.root, 0.05)
         assert d.connected() and app.link_displays() == [("127.0.0.1", "손님")]
         pump(app.root, 0.3)
-        assert screen._mode == "idle" and "지혜's 22" in screen.welcome.cget("text")
+        assert screen._mode == "idle" and "우리 가게" in screen.welcome.cget("text")
         app.update_link_label()
         assert "연결됨" in app.link_label.cget("text")
         sell = app.tabs["sell"]
         app.show_tab("sell")
-        sell.cart.add(ids["에그마요 세트"], choices=(ids["에그마요"], ids["쿨피스"]))
-        sell.cart.add(ids["망고주스"])
+        sell.cart.add(ids["떡볶이 세트"], choices=(ids["떡볶이"], ids["사이다"]))
+        sell.cart.add(ids["콜라"])
         sell.render_cart()
         sell.received.set("100")       # 00 is added: 10,000원
         end = time.time() + 5
-        while screen.money["change"].cget("text") != "5,000원" and time.time() < end:
+        while screen.money["change"].cget("text") != "5,300원" and time.time() < end:
             pump(app.root, 0.05)
-        assert screen._mode == "cart" and screen.total_lbl.cget("text") == "5,000원"
-        assert screen.money["change"].cget("text") == "5,000원"
+        assert screen._mode == "cart" and screen.total_lbl.cget("text") == "4,700원"
+        assert screen.money["change"].cget("text") == "5,300원"
         assert screen.money["received"].cget("text") == "10,000원"
         rows = [w.cget("text") for f in screen.rows.winfo_children()
                 for w in ([f] if isinstance(f, tk.Label) else f.winfo_children())]
-        assert "[세트] 에그마요 세트" in rows and "    └ 에그마요 + 쿨피스" in rows
+        assert "[세트] 떡볶이 세트" in rows and "    └ 떡볶이 + 사이다" in rows
         sell.checkout()
         end = time.time() + 5
         while screen._mode != "done" and time.time() < end:
             pump(app.root, 0.05)
-        assert screen._mode == "done" and screen.done_change.cget("text") == "거스름돈 5,000원"
+        assert screen._mode == "done" and screen.done_change.cget("text") == "거스름돈 5,300원"
         assert screen.done_order.cget("text") == "01번"
-        assert screen.done_money.cget("text") == "합계 5,000원   ·   받은 금액 10,000원"
+        assert screen.done_money.cget("text") == "합계 4,700원   ·   받은 금액 10,000원"
         # the ad photo loads in the background; the broken file is skipped
         end = time.time() + 8
         while screen._ad_img is None and time.time() < end:
@@ -379,15 +381,15 @@ def test_order_number():
 
 
 def test_enter_twice_sells_with_hundreds(fest):
-    """Pick 에그마요 세트 (3,500원) + 쿨피스 (1,500원) → Enter shows 받을 금액,
-    typing 6 (= 600원) is not enough, 60 = 6,000원 → Enter → 거스름돈 1,000원."""
+    """Pick 떡볶이 세트 (3,700원) + 사이다 (1,000원) → Enter shows 받을 금액,
+    typing 6 (= 600원) is not enough, 60 = 6,000원 → Enter → 거스름돈 1,300원."""
     app, ids, calls, answers = fest
     sell = app.tabs["sell"]
     app.show_tab("sell")
     root = app.root
-    sell.cart.add(ids["에그마요 세트"], choices=(ids["에그마요"], ids["망고주스"]))
-    sell._digit(Ev(root), 4)                              # 4 = 쿨피스
-    assert sell.cart.total == 5000 and sell.stage == "pick"
+    sell.cart.add(ids["떡볶이 세트"], choices=(ids["떡볶이"], ids["콜라"]))
+    sell._digit(Ev(root), 4)                              # 4 = 사이다
+    assert sell.cart.total == 4700 and sell.stage == "pick"
     sell._enter(Ev(root))                                  # 1st Enter
     assert sell.stage == "pay" and sell.total_title.cget("text") == "받을 금액"
     assert sell.checkout_btn.cget("text").startswith("판매 완료")
@@ -396,20 +398,20 @@ def test_enter_twice_sells_with_hundreds(fest):
     sell._digit(Ev(root), 6)
     assert sell.received.get() == "6" and len(sell.cart.lines) == 2
     assert sell.received_amount() == 600
-    assert sell.change_lbl.cget("text") == "4,400원 모자람"
+    assert sell.change_lbl.cget("text") == "4,100원 모자람"
     sell._enter(Ev(root))                                  # not enough: nothing saved
-    assert "4,400원 모자라요" in calls["warn"][-1] and sell.stage == "pay"
+    assert "4,100원 모자라요" in calls["warn"][-1] and sell.stage == "pay"
     assert not app.conn.execute("SELECT COUNT(*) FROM slips").fetchone()[0]
     sell._digit(Ev(root), 0)                               # 60 → 6,000원
-    assert sell.received_amount() == 6000 and sell.change_lbl.cget("text") == "1,000원"
+    assert sell.received_amount() == 6000 and sell.change_lbl.cget("text") == "1,300원"
     st = sell.display_state()
-    assert (st["stage"], st["total"], st["received"], st["change"]) == ("pay", 5000, 6000, 1000)
+    assert (st["stage"], st["total"], st["received"], st["change"]) == ("pay", 4700, 6000, 1300)
     sell._enter(Ev(root))                                  # 2nd Enter = sold
     slip = app.conn.execute("SELECT * FROM slips").fetchone()
-    assert slip["total"] == 5000 and slip["slip_no"].endswith("-0001")
+    assert slip["total"] == 4700 and slip["slip_no"].endswith("-0001")
     msg = calls["info"][-1]
     assert msg.startswith("01번 주문서 번호가 맞는지 확인해주세요!")
-    assert "받을" not in msg and "받은 돈 6,000원" in msg and "거스름돈 1,000원" in msg
+    assert "받을" not in msg and "받은 돈 6,000원" in msg and "거스름돈 1,300원" in msg
     assert sell.stage == "pick" and sell.cart.is_empty() and sell.received.get() == ""
     assert sell.total_title.cget("text") == "합계"
 
@@ -421,13 +423,13 @@ def test_pay_step_esc_and_cart_change(fest):
     root = app.root
     sell._enter(Ev(root))                                  # empty cart: nothing happens
     assert sell.stage == "pick"
-    sell._digit(Ev(root), 2)                               # 햄치즈
+    sell._digit(Ev(root), 2)                               # 김밥
     sell._enter(Ev(root))
     assert sell.stage == "pay"
     sell._escape(Ev(root))                                 # Esc = back, cart kept
     assert sell.stage == "pick" and len(sell.cart.lines) == 1
     sell._enter(Ev(root))
-    sell.add(ids["망고주스"])                               # cart changed → show new amount first
+    sell.add(ids["콜라"])                               # cart changed → show new amount first
     assert sell.stage == "pick" and sell.cart.total == 3500
     sell._enter(Ev(root))
     assert sell.change_lbl.cget("text") == "비우면 딱 맞게"
@@ -435,7 +437,7 @@ def test_pay_step_esc_and_cart_change(fest):
     msg = calls["info"][-1]
     assert msg.startswith("01번") and "받은 돈 3,500원" in msg and "거스름돈 0원" in msg
     # F12 / the yellow button do the same two steps
-    sell.add(ids["쿨피스"])
+    sell.add(ids["사이다"])
     app.key_checkout()
     assert sell.stage == "pay"
     sell.pay.set("카드")
@@ -447,8 +449,8 @@ def test_pay_step_esc_and_cart_change(fest):
 def test_quick_cash_buttons_and_full_amount_mode(fest):
     app, ids, calls, answers = fest
     sell = app.tabs["sell"]
-    sell.add(ids["에그마요"])
-    sell.add(ids["쿨피스"])                                 # 4,000원
+    sell.add(ids["떡볶이"])
+    sell.add(ids["사이다"])                                 # 4,000원
     sell.add_received(5000)
     assert sell.received.get() == "50" and sell.change_lbl.cget("text") == "1,000원"
     sell.exact_received()
@@ -500,15 +502,15 @@ def test_customer_screen_pay_step_and_order(fest, tmp_path):
         walk(win)
         assert texts == []                     # touch locked: nothing to tap, keys only
         sell = app.tabs["sell"]
-        sell.add(ids["햄치즈"])
+        sell.add(ids["김밥"])
         screen.apply(sell.display_state())
         assert screen._mode == "cart" and screen.total_title.cget("text") == "합계"
         sell.next_step()
-        sell.received.set("25")
+        sell.received.set("30")
         screen.apply(sell.display_state())
         assert screen.total_title.cget("text") == "받을 금액"
-        assert screen.total_lbl.cget("text") == "2,000원"
-        assert screen.money["received"].cget("text") == "2,500원"
+        assert screen.total_lbl.cget("text") == "2,500원"
+        assert screen.money["received"].cget("text") == "3,000원"
         assert screen.money["change"].cget("text") == "500원"
         sent = []
         app.push_display = sent.append
@@ -518,12 +520,12 @@ def test_customer_screen_pay_step_and_order(fest, tmp_path):
         finally:
             app.link = None
         done = sent[-1]["done"]
-        assert done["order"] == 1 and done["received"] == 2500 and done["change"] == 500
+        assert done["order"] == 1 and done["received"] == 3000 and done["change"] == 500
         screen.apply(sent[-1])
         pump(app.root, 0.1)
         assert screen._mode == "done"
         assert screen.done_order.cget("text") == "01번"
-        assert screen.done_money.cget("text") == "합계 2,000원   ·   받은 금액 2,500원"
+        assert screen.done_money.cget("text") == "합계 2,500원   ·   받은 금액 3,000원"
         assert screen.done_change.cget("text") == "거스름돈 500원"
     finally:
         screen.close()
@@ -543,15 +545,29 @@ def test_old_basic_ads_are_swapped_once_and_own_photos_stay(data_dir):
     assert not set(customer.OLD_BASIC_ADS) & set(names)
     assert "우리가게.jpg" in names
     assert os.path.exists(os.path.join(paths.data_dir(), customer.BASIC_MARK))
-    assert [n for n in names if n.startswith("광고_")] == [f"광고_{i:02d}.jpg" for i in range(1, 10)]
-    os.remove(os.path.join(folder, "광고_05.jpg"))
+    assert [n for n in names if n.startswith("기본광고_")] == [f"기본광고_{i:02d}.jpg" for i in range(1, 6)]
+    os.remove(os.path.join(folder, "기본광고_05.jpg"))
     customer.ads_dir()
-    assert "광고_05.jpg" not in os.listdir(folder)
+    assert "기본광고_05.jpg" not in os.listdir(folder)
     # the installer copies the mark with the ads: deleting before the first start also sticks
     assert os.path.exists(paths.resource_path("assets", customer.BASIC_MARK))
     for n in os.listdir(folder):                           # "select all, delete" in the folder
         os.remove(os.path.join(folder, n))
     assert customer.list_ads(customer.ads_dir()) == []     # nothing comes back
+
+
+def test_shop_ads_from_the_previous_version_stay(data_dir):
+    """A laptop that already got the previous version's ads (the shop's own banners,
+    mark ads_basic_v2.txt) keeps them as they are: no example ads are added."""
+    from app.ui import customer
+    folder = os.path.join(paths.data_dir(), "ads")
+    os.makedirs(folder)
+    for i in range(1, 10):
+        open(os.path.join(folder, f"광고_{i:02d}.jpg"), "wb").close()
+    open(os.path.join(paths.data_dir(), "ads_basic_v2.txt"), "w").close()
+    customer.ads_dir()
+    assert sorted(os.listdir(folder)) == [f"광고_{i:02d}.jpg" for i in range(1, 10)]
+    assert os.path.exists(os.path.join(paths.data_dir(), customer.BASIC_MARK))
 
 
 def test_customer_setup_has_ad_button(fest, monkeypatch, tmp_path):
@@ -564,10 +580,10 @@ def test_customer_setup_has_ad_button(fest, monkeypatch, tmp_path):
     win = tk.Toplevel(app.root)
     f = customer.CustomerSetup(win, lambda code, peers: None)
     try:
-        assert f.ads_lbl.cget("text") == "광고 사진 9장"          # the basic ads are already in
+        assert f.ads_lbl.cget("text") == "광고 사진 5장"          # the basic ads are already in
         f.pick_ads()
         assert os.path.exists(os.path.join(customer.ads_dir(), "광고.png"))
-        assert f.ads_lbl.cget("text") == "광고 사진 10장"
+        assert f.ads_lbl.cget("text") == "광고 사진 6장"
         assert f.msg.cget("text") == "사진 1장을 넣었어요!"
         opened = []
         monkeypatch.setattr(customer, "open_ads_folder", lambda: opened.append(1) or True)
@@ -584,10 +600,10 @@ def test_seller_sees_order_number(fest):
     app.show_tab("sell")
     root = app.root
     assert (sell.order_title.cget("text"), sell.order_lbl.cget("text")) == ("주문 번호", "01번")
-    sell._digit(Ev(root), 1)                               # 에그마요 2,500원
+    sell._digit(Ev(root), 1)                               # 떡볶이 3,000원
     sell._enter(Ev(root))
-    sell._digit(Ev(root), 3)                               # 받은 돈 30 → 3,000원
-    sell._digit(Ev(root), 0)
+    sell._digit(Ev(root), 3)                               # 받은 돈 35 → 3,500원
+    sell._digit(Ev(root), 5)
     sell._enter(Ev(root))
     assert "01번 주문서 번호가 맞는지 확인해주세요!" in calls["info"][-1]
     # after the sale: the number just sold and its change stay on screen
@@ -605,11 +621,11 @@ def test_empty_received_means_exact_on_customer_screen(fest, tmp_path):
     app.show_tab("sell")
     pushed = []
     sell.push_display = lambda done=None: pushed.append(done)
-    sell.add(ids["햄치즈"])
+    sell.add(ids["김밥"])
     sell.next_step()
     sell.next_step()                                       # nothing typed
     done = [d for d in pushed if d][-1]
-    assert (done["order"], done["total"], done["received"], done["change"]) == (1, 2000, 2000, 0)
+    assert (done["order"], done["total"], done["received"], done["change"]) == (1, 2500, 2500, 0)
     win = tk.Toplevel(app.root)
     screen = CustomerScreen(win, link.DisplayLink("", (), listen_port=0, send_port=0,
                                                   use_broadcast=False), ads_folder=str(tmp_path))
@@ -628,11 +644,11 @@ def test_basic_ads_are_copied_once_and_can_be_deleted(fest, tmp_path):
     from app.ui.customer import CustomerScreen, TEXT_AD
     app, ids, calls, answers = fest
     basic = customer.basic_ads()
-    assert [os.path.basename(p) for p in basic] == [f"광고_{i:02d}.jpg" for i in range(1, 10)]
+    assert [os.path.basename(p) for p in basic] == [f"기본광고_{i:02d}.jpg" for i in range(1, 6)]
     from PIL import Image
     for p in basic:
         with Image.open(p) as im:
-            assert im.width == 1340 and im.height < 250
+            assert (im.width, im.height) == (1340, 210)
     folder = os.path.join(paths.data_dir(), "ads")
     if os.path.isdir(folder):
         shutil.rmtree(folder)
@@ -641,15 +657,15 @@ def test_basic_ads_are_copied_once_and_can_be_deleted(fest, tmp_path):
         os.remove(mark)
     assert customer.ads_dir() == folder
     assert sorted(customer.list_ads(folder)) == sorted(os.path.join(folder, os.path.basename(p)) for p in basic)
-    os.remove(os.path.join(folder, "광고_01.jpg"))      # the user deletes one
-    assert "광고_01.jpg" not in os.listdir(customer.ads_dir())       # it stays deleted
+    os.remove(os.path.join(folder, "기본광고_01.jpg"))      # the user deletes one
+    assert "기본광고_01.jpg" not in os.listdir(customer.ads_dir())       # it stays deleted
     win = tk.Toplevel(app.root)
     win.geometry("1024x768+0+0")
     dl = link.DisplayLink("", (), listen_port=0, send_port=0, use_broadcast=False)
     screen = CustomerScreen(win, dl, ads_folder=folder)
     try:
         assert screen._ads == [TEXT_AD] + customer.list_ads(folder)     # only what is in the folder
-        assert len(screen._ads) == 9                      # text ad + 8 pictures
+        assert len(screen._ads) == 5                      # text ad + 4 pictures
         end = time.time() + 15                             # an ad picture really shows
         while screen._ad_img is None and time.time() < end:
             pump(app.root, 0.1)
@@ -707,7 +723,7 @@ def test_customer_touch_is_locked(fest, tmp_path):
         assert screen.touch_lock is True                   # on by default
         pump(app.root, 0.2)
         sell = app.tabs["sell"]
-        sell.add(ids["햄치즈"])
+        sell.add(ids["김밥"])
         screen.apply(sell.display_state())                 # redrawn rows are locked too
 
         def all_widgets(w):
@@ -779,7 +795,7 @@ def test_pay_window_opens_on_enter(fest):
     sell = app.tabs["sell"]
     app.show_tab("sell")
     root = app.root
-    sell._digit(Ev(root), 1)                               # 에그마요 2,500원
+    sell._digit(Ev(root), 1)                               # 떡볶이 3,000원
     sell._enter(Ev(root))
     d = sell.pay_dialog
     assert isinstance(d, PayDialog) and d.winfo_exists() and sell.stage == "pay"
@@ -792,17 +808,17 @@ def test_pay_window_opens_on_enter(fest):
             walk(ch)
     walk(d)
     assert "받은 금액을 입력하세요" in texts and "판매 완료 (Enter)" in texts
-    assert d.total_lbl.cget("text") == "2,500원"
+    assert d.total_lbl.cget("text") == "3,000원"
     assert d.change_lbl.cget("text") == "0원 (딱 맞게)"
     d.press("2")                                           # touch pad: 2 → 200원, not enough
-    assert sell.received.get() == "2" and d.change_lbl.cget("text") == "2,300원 모자람"
+    assert sell.received.get() == "2" and d.change_lbl.cget("text") == "2,800원 모자람"
     d.done()
-    assert calls["warn"][-1] == "받은 돈이 2,300원 모자라요." and d.winfo_exists()
+    assert calls["warn"][-1] == "받은 돈이 2,800원 모자라요." and d.winfo_exists()
     d.press("←")
     d.press("3")
-    d.press("0")                                           # 30 → 3,000원
+    d.press("5")                                           # 35 → 3,500원
     assert d.change_lbl.cget("text") == "500원"
-    assert sell.display_state()["received"] == 3000        # customer screen sees it too
+    assert sell.display_state()["received"] == 3500        # customer screen sees it too
     d.entry.focus_force()
     pump(root, 0.2)
     assert d.focus_get() is d.entry                        # typing goes into the money box
@@ -811,7 +827,7 @@ def test_pay_window_opens_on_enter(fest):
     assert sell.stage == "pick" and sell.pay_dialog is None and not d.winfo_exists()
     sell._enter(Ev(root))                                  # open again: typed money kept
     d = sell.pay_dialog
-    assert sell.received.get() == "30"
+    assert sell.received.get() == "35"
     d.done()                                               # sold
     assert not d.winfo_exists() and sell.pay_dialog is None and sell.cart.is_empty()
     assert "01번 주문서 번호가 맞는지 확인해주세요!" in calls["info"][-1]
@@ -866,7 +882,7 @@ def test_order_strip_goes_back_after_sale(fest, monkeypatch):
     app, ids, calls, answers = fest
     monkeypatch.setattr(dialogs, "NOTICE_MS", 200)
     sell = app.tabs["sell"]
-    sell.add(ids["망고주스"])
+    sell.add(ids["콜라"])
     sell.enter_pay()
     pump(app.root, 0.1)
     sell.checkout()
@@ -880,27 +896,27 @@ def test_discount_on_sell_screen_and_pay_window(fest, monkeypatch):
     from app.ui import discount_dialog
     app, ids, calls, answers = fest
     sell = app.tabs["sell"]
-    sell.add(ids["에그마요"])
-    sell.add(ids["에그마요"])                                     # 5,000
+    sell.add(ids["떡볶이"])
+    sell.add(ids["떡볶이"])                                     # 6,000
     answer = {"v": ("pct", 10)}
     monkeypatch.setattr(discount_dialog, "ask_discount", lambda parent, sub, cur=None: answer["v"])
     sell.ask_discount()
-    assert sell.cart.total == 4500 and sell.total_lbl.cget("text") == "4,500원"
-    assert sell.tv.item("D", "values")[0] == "10% 할인" and sell.tv.item("D", "values")[3] == "−500"
+    assert sell.cart.total == 5400 and sell.total_lbl.cget("text") == "5,400원"
+    assert sell.tv.item("D", "values")[0] == "10% 할인" and sell.tv.item("D", "values")[3] == "−600"
     st = sell.display_state()
-    assert st["total"] == 4500 and st["discount"] == 500 and st["discount_text"] == "10% 할인"
+    assert st["total"] == 5400 and st["discount"] == 600 and st["discount_text"] == "10% 할인"
     sell.enter_pay()
     pump(app.root, 0.1)
     assert "10% 할인" in sell.pay_dialog.disc_lbl.cget("text")
     answer["v"] = ("won", 1000)                                   # change it from the pay window
     sell.ask_discount()
     pump(app.root, 0.1)
-    assert sell.stage == "pay" and sell.pay_dialog is not None and sell.cart.total == 4000
-    assert sell.pay_dialog.total_lbl.cget("text") == "4,000원"
+    assert sell.stage == "pay" and sell.pay_dialog is not None and sell.cart.total == 5000
+    assert sell.pay_dialog.total_lbl.cget("text") == "5,000원"
     sell.checkout()
     slip = m.get_slip(app.conn, 1)
-    assert slip["discount"] == 1000 and slip["total"] == 4000
-    assert "합계 4,000원" in calls["info"][-1]
+    assert slip["discount"] == 1000 and slip["total"] == 5000
+    assert "합계 5,000원" in calls["info"][-1]
     answer["v"] = discount_dialog.REMOVE                           # empty cart: nothing happens
     sell.ask_discount()
     assert sell.cart.discount_spec is None
@@ -935,9 +951,9 @@ def test_refund_from_slips_tab(fest, monkeypatch):
     from app.ui import dialogs, refund_dialog
     app, ids, calls, answers = fest
     sell = app.tabs["sell"]
-    sell.add(ids["망고주스"])
-    sell.add(ids["망고주스"])
-    sell.add(ids["쿨피스"])                                       # 1,500×2 + 1,500
+    sell.add(ids["콜라"])
+    sell.add(ids["콜라"])
+    sell.add(ids["사이다"])                                       # 1,000×2 + 1,000
     sell.enter_pay()
     sell.checkout()
     app.show_tab("slips")
@@ -947,15 +963,15 @@ def test_refund_from_slips_tab(fest, monkeypatch):
     slips.show_items()
     monkeypatch.setattr(dialogs, "ask_text", lambda parent, prompt, **kw: "pass1234")
     items = m.get_slip_items(app.conn, 1)
-    mango = [it for it in items if it["product_name"] == "망고주스"][0]
+    mango = [it for it in items if it["product_name"] == "콜라"][0]
     monkeypatch.setattr(refund_dialog, "ask_refund", lambda parent, slip, its: {mango["id"]: 1})
     slips.refund_slip()
-    assert "1,500원을 돌려 주세요" in calls["info"][-1]
-    assert slips.tv.item("0", "values")[4] == "일부 환불 (−1,500)"
+    assert "1,000원을 돌려 주세요" in calls["info"][-1]
+    assert slips.tv.item("0", "values")[4] == "일부 환불 (−1,000)"
     assert slips.tv.selection() == ("0",)                          # still the same slip
     texts = [slips.itv.item(i, "values")[0] for i in slips.itv.get_children()]
     assert any("환불 1개" in t for t in texts) and any(t.startswith("↩ 환불") for t in texts)
-    assert "3,000원" in slips.count_lbl.cget("text")               # 4,500 - 1,500
+    assert "2,000원" in slips.count_lbl.cget("text")               # 3,000 - 1,000
     monkeypatch.setattr(dialogs, "ask_text", lambda parent, prompt, **kw: "wrong")
     slips.refund_slip()
     assert calls["warn"][-1] == "비밀번호가 맞지 않아요."
@@ -964,7 +980,7 @@ def test_refund_from_slips_tab(fest, monkeypatch):
 def test_refund_window_itself(fest):
     from app.ui.refund_dialog import RefundDialog
     app, ids, calls, answers = fest
-    sid, _, _ = m.save_slip(app.conn, [(ids["망고주스"], 3), (ids["에그마요"], 1)])
+    sid, _, _ = m.save_slip(app.conn, [(ids["콜라"], 3), (ids["떡볶이"], 1)])
     slip = m.get_slip(app.conn, sid)
     items = m.get_slip_items(app.conn, sid)
     d = RefundDialog(app.root, slip, items)
@@ -975,10 +991,10 @@ def test_refund_window_itself(fest):
     d.step(a, 1)
     d.step(a, 1)
     d.step(b, -1)                                                  # never below 0
-    assert d.qty[b["id"]].get() == 0 and d.total() == 3000
-    assert d.total_lbl.cget("text") == "3,000원"
+    assert d.qty[b["id"]].get() == 0 and d.total() == 2000
+    assert d.total_lbl.cget("text") == "2,000원"
     d.all()
-    assert d.total() == 4500 + 2500
+    assert d.total() == 3000 + 3000
     for _ in range(5):
         d.step(a, 1)                                               # never above what is left
     assert d.qty[a["id"]].get() == 3

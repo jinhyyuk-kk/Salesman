@@ -252,7 +252,7 @@ def show_builtin_ad(screen):
 
 
 def run_festival(out_dir: str, wanted) -> list[str]:
-    """The festival menu (지혜's 22) on the cashier laptop and the customer
+    """The festival menu (우리 가게) on the cashier laptop and the customer
     screen of the second laptop, linked over the network (here: loopback)."""
     from . import retro
     from .customer import CustomerScreen
@@ -326,11 +326,11 @@ def run_festival(out_dir: str, wanted) -> list[str]:
 
         def shoot():
             top = [w for w in root.winfo_children() if isinstance(w, tk.Toplevel) and w is not cwin][-1]
-            # same as pressing 1 (에그마요) then 3 (망고주스); called directly so a
+            # same as pressing 1 (떡볶이) then 3 (콜라); called directly so a
             # window without keyboard focus (CI desktop) can never hang here
-            top.pick_set(ids["에그마요 세트"])
+            top.pick_set(ids["떡볶이 세트"])
             _settle(root, 0.2)
-            top.pick_option(1, ids["망고주스"])
+            top.pick_option(1, ids["콜라"])
             _settle(root, 0.6)
             grab_union((root, top), out("15_set_group"))
             done.append("15_set_group")
@@ -340,9 +340,9 @@ def run_festival(out_dir: str, wanted) -> list[str]:
         _settle(root, 0.3)
 
     if not sell.cart.lines:     # (the set picked above is already in the cart)
-        sell.cart.add(ids["에그마요 세트"], choices=(ids["에그마요"], ids["망고주스"]))
-    sell.cart.add(ids["햄치즈 세트"], choices=(ids["햄치즈"], ids["쿨피스"]))
-    sell.cart.add(ids["망고주스"])
+        sell.cart.add(ids["떡볶이 세트"], choices=(ids["떡볶이"], ids["콜라"]))
+    sell.cart.add(ids["김밥 세트"], choices=(ids["김밥"], ids["사이다"]))
+    sell.cart.add(ids["콜라"])
     sell.render_cart(select=2)
     sell.enter_pay()                # 1st Enter: 받을 금액
     sell.received.set("100")        # typed "100" + 00 = 10,000원
@@ -419,11 +419,11 @@ def run_festival(out_dir: str, wanted) -> list[str]:
         from . import filepick
         pics = os.path.join(data, "보고서 저장")
         os.makedirs(os.path.join(pics, "지난 행사"), exist_ok=True)
-        for n in ("지혜's 22_매출보고서_20261203.xlsx", "지혜's 22_매출보고서_20261204.xlsx"):
+        for n in ("우리 가게_매출보고서_20261203.xlsx", "우리 가게_매출보고서_20261204.xlsx"):
             with open(os.path.join(pics, n), "wb") as f:
                 f.write(b"x" * 20000)
         shoot_modal("22_file_picker",
-                    lambda: filepick.ask_save(root, "매출 보고서 저장", "지혜's 22_매출보고서_20261205.xlsx",
+                    lambda: filepick.ask_save(root, "매출 보고서 저장", "우리 가게_매출보고서_20261205.xlsx",
                                               ".xlsx", "엑셀 파일", initialdir=pics),
                     lambda d: d.cancel())
     if "23_schedule" in wanted:
@@ -436,8 +436,8 @@ def run_festival(out_dir: str, wanted) -> list[str]:
         sell.back_to_pick(push=False)          # no pay window left open from the shots above
         app.show_tab("sell")
         sell.cart.clear()
-        sell.cart.add(ids["에그마요"], 2)
-        sell.cart.add(ids["망고주스"])
+        sell.cart.add(ids["떡볶이"], 2)
+        sell.cart.add(ids["콜라"])
         sell.cart.set_discount(("pct", 10))
         sell.render_cart()
         _settle(root, 0.3)
@@ -448,7 +448,7 @@ def run_festival(out_dir: str, wanted) -> list[str]:
     if "26_refund" in wanted:
         from .refund_dialog import RefundDialog
         sell.back_to_pick(push=False)
-        sid, _, _ = models.save_slip(conn, [(ids["망고주스"], 2), (ids["에그마요"], 1)])
+        sid, _, _ = models.save_slip(conn, [(ids["콜라"], 2), (ids["떡볶이"], 1)])
         app.mark_changed("slips")
         app.show_tab("slips")
         slips = app.tabs["slips"]
@@ -475,10 +475,10 @@ def run_festival(out_dir: str, wanted) -> list[str]:
             table_chars.rename(conn, name, label)
             for no in (i + 1, i + 4):
                 table_chars.assign(conn, no, name)
-        egg, ham = ids["에그마요 세트"], ids["햄치즈 세트"]
-        orders = ([(egg, 1, (ids["에그마요"], ids["망고주스"]))], [(ids["햄치즈"], 2), (ids["쿨피스"], 2)],
-                  [(ham, 1, (ids["햄치즈"], ids["쿨피스"])), (ids["망고주스"], 1)], [(ids["쿨피스"], 1)],
-                  [(ids["에그마요"], 1), (ids["망고주스"], 1)])
+        egg, ham = ids["떡볶이 세트"], ids["김밥 세트"]
+        orders = ([(egg, 1, (ids["떡볶이"], ids["콜라"]))], [(ids["김밥"], 2), (ids["사이다"], 2)],
+                  [(ham, 1, (ids["김밥"], ids["사이다"])), (ids["콜라"], 1)], [(ids["사이다"], 1)],
+                  [(ids["떡볶이"], 1), (ids["콜라"], 1)])
         for lines in orders:
             models.save_slip(conn, lines, table_no=tables.next_free(conn))
         tables.free(conn, 2)                    # guests at table 2 have left
@@ -519,8 +519,8 @@ def run_festival(out_dir: str, wanted) -> list[str]:
         _settle(root, 0.8)
         tables.free(conn, 2)
         sell.cart.clear()
-        sell.cart.add(ids["햄치즈 세트"], 1, (ids["햄치즈"], ids["망고주스"]))
-        sell.cart.add(ids["쿨피스"], 2)
+        sell.cart.add(ids["김밥 세트"], 1, (ids["김밥"], ids["콜라"]))
+        sell.cart.add(ids["사이다"], 2)
         sell.render_cart()
         sell.stage = "pay"
         sell.checkout()                    # a real sale: the kitchen pops it up

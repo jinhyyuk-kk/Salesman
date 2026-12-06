@@ -1,32 +1,34 @@
-"""Ready-made menus. ``FESTIVAL`` is the school-festival menu board
-(지혜's 22): 4 single items and 2 sets where the customer picks one drink.
+"""The example menu put in on the first start (so the program can be tried at
+once): 4 single items and 2 sets where the customer picks one drink. It is an
+ordinary example, not a real shop's menu — the real shop's data comes from the
+owner's locked file (app/owner.py, "혹시 오너이신가요?").
 
 Number keys on the Sell screen follow this order:
-1 에그마요 · 2 햄치즈 · 3 망고주스 · 4 쿨피스 · 5 세트 (one button for both sets).
+1 떡볶이 · 2 김밥 · 3 콜라 · 4 사이다 · 5 세트 (one button for both sets).
 """
 from __future__ import annotations
 
 from . import models
 from .db import transaction
 
-FESTIVAL_SHOP = "지혜's 22"
+FESTIVAL_SHOP = "우리 가게"
 
 FESTIVAL_PRODUCTS = [
-    ("에그마요", 2500, "음식"),
-    ("햄치즈", 2000, "음식"),
-    ("망고주스", 1500, "음료"),
-    ("쿨피스", 1500, "음료"),
+    ("떡볶이", 3000, "음식"),
+    ("김밥", 2500, "음식"),
+    ("콜라", 1000, "음료"),
+    ("사이다", 1000, "음료"),
 ]
 
-# (set name, set price, [(names, qty)]) — "망고주스/쿨피스" = pick one drink
+# (set name, set price, [(names, qty)]) — "콜라/사이다" = pick one drink
 FESTIVAL_SETS = [
-    ("에그마요 세트", 3500, [("에그마요", 1), ("망고주스/쿨피스", 1)]),
-    ("햄치즈 세트", 3000, [("햄치즈", 1), ("망고주스/쿨피스", 1)]),
+    ("떡볶이 세트", 3700, [("떡볶이", 1), ("콜라/사이다", 1)]),
+    ("김밥 세트", 3200, [("김밥", 1), ("콜라/사이다", 1)]),
 ]
 
 
 def apply_festival_menu(conn, set_shop_name: bool = True) -> dict:
-    """Add the festival menu. Products/sets whose name already exists are left
+    """Add the example menu. Products/sets whose name already exists are left
     as they are. All or nothing. Returns {"added": n, "skipped": [names]}."""
     added, skipped = 0, []
     with transaction(conn):

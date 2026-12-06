@@ -28,6 +28,11 @@ jobs:
       - name: Run tests (Windows)
         run: python -m pytest -v -rs -o faulthandler_timeout=90
 
+      # POS mode: the taskbar can be hidden, and explorer.exe asked to quit stays gone
+      - name: Check taskbar handling (POS mode)
+        timeout-minutes: 5
+        run: python tools/check_taskbar.py
+
       # "This version" for the in-app updater (app/updater.py): the source commit
       # and branch, bundled with assets/ (not committed, see .gitignore).
       - name: Write build info
@@ -163,7 +168,7 @@ jobs:
           $n = @(Get-ChildItem $ads -Filter *.jpg).Count
           Write-Host "basic ads installed: $n"
           if ($n -ne @(Get-ChildItem assets\ads -Filter *.jpg).Count) { throw "basic ads not installed" }
-          if (-not (Test-Path (Join-Path $dir "data\ads_basic_v2.txt"))) { throw "basic ads mark not installed" }
+          if (-not (Test-Path (Join-Path $dir "data\ads_basic_v3.txt"))) { throw "basic ads mark not installed" }
           $first = Get-ChildItem $ads -Filter *.jpg | Select-Object -First 1
           Remove-Item $first.FullName
           $p = Start-Process dist\SalesSlip_Setup.exe -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$dir`"") -PassThru

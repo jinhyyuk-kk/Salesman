@@ -50,7 +50,7 @@ Source: "dist\SalesSlip\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdir
 ; and a later update never puts them back. Kept on uninstall like the sales data.
 Source: "assets\ads\*"; DestDir: "{app}\data\ads"; Flags: onlyifdoesntexist uninsneveruninstall; Check: FirstAds
 ; "the basic ads were put in" mark (app/ui/customer.py BASIC_MARK): ads deleted before the first start stay deleted
-Source: "assets\ads_basic_v2.txt"; DestDir: "{app}\data"; Flags: onlyifdoesntexist uninsneveruninstall; Check: FirstAds
+Source: "assets\ads_basic_v3.txt"; DestDir: "{app}\data"; Flags: onlyifdoesntexist uninsneveruninstall; Check: FirstAds
 
 [Icons]
 Name: "{autoprograms}\매출 전표기"; Filename: "{app}\SalesSlip.exe"

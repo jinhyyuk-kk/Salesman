@@ -76,7 +76,7 @@ def from_wire(rows) -> list[dict]:
 
 
 def items_text(items, lines: int = 4, parts: bool = True) -> str:
-    """'에그마요 세트 ×1\\n · 에그마요, 망고주스\\n쿨피스 ×2' (at most ``lines`` lines)."""
+    """'떡볶이 세트 ×1\\n · 떡볶이, 콜라\\n사이다 ×2' (at most ``lines`` lines)."""
     out = []
     for name, qty, sub in items:
         out.append(f"{name} ×{qty}" if qty else name)
