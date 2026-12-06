@@ -1,19 +1,17 @@
-"""Plugins: everything but the basic POS is locked until a code from the admin
-(or the owner data) unlocks it on this computer (app/plugins.py)."""
+"""Plugins: everything but the basic POS is a plugin. [다운로드] installs it on
+this computer at once after the warning (app/plugins.py); old signed licenses
+still count."""
 import base64
 import hashlib
-import io
 import json
 import random
 import time
-import urllib.error
 
 import pytest
 
 from app import models as m
-from app import owner, plugins, tables
+from app import plugins, tables
 
-BASE = "https://owner.example.workers.dev"
 CODE = "ABCD-EFGH-JKLM"
 
 
@@ -82,7 +80,6 @@ def locked(monkeypatch, data_dir, rsa_key):
     plugins.unlock_all_for_demo(False)
     plugins.forget_cache()
     monkeypatch.setattr(plugins, "PUBLIC_KEY", {"n": "%x" % rsa_key["n"], "e": rsa_key["e"]})
-    monkeypatch.setattr(owner, "WORKER_URL", BASE)
     yield rsa_key
     plugins.forget_cache()
 
@@ -90,34 +87,6 @@ def locked(monkeypatch, data_dir, rsa_key):
 def lic(key, plugs, device=None, code=CODE):
     return sign(key, {"v": 1, "code": code, "device": device or plugins.device_id(),
                       "plugins": plugs, "issued": "2026-12-06"})
-
-
-class Resp(io.BytesIO):
-    def __init__(self, data, headers=None):
-        super().__init__(data)
-        self.headers = headers or {}
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        self.close()
-
-
-def http_error(code):
-    return urllib.error.HTTPError("u", code, "x", {}, None)
-
-
-def server(answer=None, err=None):
-    seen = []
-
-    def op(req, timeout=None):
-        seen.append((req.full_url, json.loads(req.data.decode())))
-        if err is not None:
-            raise err
-        return Resp(json.dumps(answer).encode())
-    op.seen = seen
-    return op
 
 
 # ------------------------------------------------------------- checking
@@ -191,71 +160,47 @@ def test_tables_need_the_plugin_even_if_switched_on(locked, conn):
     assert tables.is_on(conn)
 
 
-# ----------------------------------------------------------------- codes
-def test_code_is_cleaned():
-    assert plugins.clean_code(" abcd efgh-jkLm ") == CODE
-    for bad in ("", "ABCD-EFGH", "ABCD-EFGH-JKL0", "ABCD-EFGH-JKLI", "ABCD-EFGH-JKLMN"):
-        assert plugins.clean_code(bad) == ""                 # 0 O 1 I are never in a code
-
-
-def test_activate_sends_code_and_device(locked):
-    op = server({"license": lic(locked, ["kitchen"]), "plugins": ["kitchen"]})
-    assert plugins.activate("abcd-efgh-jklm", opener=op) == ["kitchen"]
-    assert op.seen == [(BASE + "/api/plugin", {"code": CODE, "device": plugins.device_id()})]
+# -------------------------------------------------------------- download
+def test_download_works_at_once_and_after_a_restart(locked, data_dir):
+    assert plugins.installed() == frozenset()
+    plugins.install("kitchen")
+    assert plugins.enabled("kitchen") and not plugins.enabled("customer")
+    plugins.forget_cache()                             # a restart: read from data/plugins.json
     assert plugins.enabled("kitchen")
+    saved = json.loads((data_dir / "plugins.json").read_text(encoding="utf-8"))
+    assert saved == {"licenses": [], "installed": ["kitchen"]}
+    plugins.install("kitchen")                         # twice: still once
+    assert plugins.installed() == {"kitchen"}
 
 
-def test_activate_messages(locked):
-    for err, msg in ((http_error(404), plugins.BAD_CODE), (http_error(409), plugins.FULL),
-                     (http_error(429), plugins.TOO_MANY), (http_error(500), plugins.FAILED),
-                     (urllib.error.URLError("down"), plugins.NO_NET)):
-        with pytest.raises(plugins.PluginError) as e:
-            plugins.activate(CODE, opener=server(err=err))
-        assert str(e.value) == msg
-    # a license not signed by the owner server: refused, nothing unlocked
-    fake = {"license": lic({**locked, "d": locked["d"] + 2}, ["*"])}
-    with pytest.raises(plugins.PluginError) as e:
-        plugins.activate(CODE, opener=server(fake))
-    assert str(e.value) == plugins.BROKEN and plugins.unlocked() == frozenset()
-    # a typo: nothing is sent
-    op = server({})
-    with pytest.raises(plugins.PluginError) as e:
-        plugins.activate("ABCD", opener=op)
-    assert str(e.value) == plugins.BAD_CODE and op.seen == []
+def test_download_keeps_old_licenses_and_removal_only_takes_the_download(locked, data_dir):
+    plugins.add_license(lic(locked, ["customer"]))
+    plugins.install("counting")
+    assert plugins.enabled("customer") and plugins.enabled("counting")
+    plugins.uninstall("counting")
+    assert not plugins.enabled("counting") and plugins.enabled("customer")
+    saved = json.loads((data_dir / "plugins.json").read_text(encoding="utf-8"))
+    assert len(saved["licenses"]) == 1 and saved["installed"] == []
+    plugins.uninstall("customer")                      # not downloaded: the license stays
+    assert plugins.enabled("customer")
+    with pytest.raises(ValueError):
+        plugins.install("nope")
 
 
-def test_not_ready_without_server_or_key(locked, monkeypatch):
-    op = server({})
-    monkeypatch.setattr(owner, "WORKER_URL", "")
-    with pytest.raises(plugins.PluginError) as e:
-        plugins.activate(CODE, opener=op)
-    assert str(e.value) == plugins.NOT_READY
-    monkeypatch.setattr(owner, "WORKER_URL", BASE)
-    monkeypatch.setattr(plugins, "PUBLIC_KEY", {"n": "", "e": 65537})
-    with pytest.raises(plugins.PluginError):
-        plugins.activate(CODE, opener=op)
-    assert op.seen == []
+def test_owner_license_plus_downloaded_custom(locked):
+    plugins.add_license(lic(locked, ["*"], code="owner"))
+    assert not plugins.enabled("counting")
+    plugins.install("counting")
+    assert plugins.enabled("counting") and plugins.is_owner()
 
 
-def test_owner_data_unlocks_every_plugin(locked):
-    menu = {"version": 1, "shop_name": "지혜's 22", "products": [], "sets": [], "settings": {}}
-    pack = owner.build_zip(menu, {})
-    seen = []
-
-    def op(req, timeout=None):
-        body = json.loads(req.data.decode())
-        seen.append(body)
-        return Resp(pack, {"X-Plugin-License": lic(locked, ["*"], device=body["device"], code="owner")})
-    owner.fetch("owner22", "pw", base=BASE, opener=op)
-    assert seen[0]["device"] == plugins.device_id()
-    assert plugins.is_owner()
-
-
-def test_owner_data_without_license_still_works(locked):
-    menu = {"version": 1, "shop_name": "가게", "products": [], "sets": [], "settings": {}}
-    pack = owner.build_zip(menu, {})
-    got, _ = owner.fetch("o", "p", base=BASE, opener=lambda req, timeout=None: Resp(pack))
-    assert got["shop_name"] == "가게" and not plugins.is_owner()
+def test_broken_file_means_nothing_downloaded(locked, data_dir):
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "plugins.json").write_text("{not json", encoding="utf-8")
+    plugins.forget_cache()
+    assert plugins.unlocked() == frozenset()
+    plugins.install("tables")                          # a broken file is written fresh
+    assert plugins.enabled("tables")
 
 
 # -------------------------------------------------------------- windows
@@ -266,45 +211,50 @@ def _pump(root, cond, secs=5):
         time.sleep(0.02)
 
 
-def test_locked_feature_says_ask_the_admin(locked, monkeypatch):
+def test_locked_feature_offers_download_with_the_warning(locked, monkeypatch):
     from conftest import new_tk_root
     from app.ui import dialogs, plugin_ui, retro
     root = new_tk_root()
     try:
         retro.init(root)
-        shown = []
+        shown, answers = [], []
         monkeypatch.setattr(dialogs, "message", lambda kind, msg, parent=None, buttons=(), **kw:
-                            shown.append((msg, [b[0] for b in buttons])) or None)
+                            shown.append((msg, [b[0] for b in buttons])) or answers.pop(0))
+        answers[:] = ["dl", None]                       # [다운로드], then the warning: [취소]
         assert plugin_ui.require(root, "kitchen") is False
-        assert "플러그인" in shown[0][0] and "관리자에게 문의" in shown[0][0]
-        assert shown[0][1] == ["코드 넣기", "닫기"]
-        plugins.add_license(lic(locked, ["kitchen"]))
+        assert "플러그인" in shown[0][0] and shown[0][1] == ["다운로드", "닫기"]
+        assert plugins.WARNING in shown[1][0] and shown[1][1] == ["다운로드", "취소"]
+        assert not plugins.enabled("kitchen")
+        shown.clear()
+        answers[:] = ["dl", "ok"]                       # this time: agree
+        assert plugin_ui.require(root, "kitchen") is True and plugins.enabled("kitchen")
         shown.clear()
         assert plugin_ui.require(root, "kitchen") is True and shown == []
     finally:
         root.destroy()
 
 
-def test_plugin_window_registers_a_code(locked, monkeypatch):
+def test_plugin_window_download_and_remove(locked, monkeypatch):
     from conftest import new_tk_root
-    from app.ui import plugin_ui, retro
+    from app.ui import dialogs, plugin_ui, retro
     root = new_tk_root()
     try:
         retro.init(root)
-        op = server({"license": lic(locked, ["customer", "devices"])})
-        real = plugins.activate
-        monkeypatch.setattr(plugins, "activate", lambda code: real(code, opener=op))
+        warned = []
+        monkeypatch.setattr(dialogs, "message", lambda kind, msg, parent=None, **kw:
+                            warned.append(msg) or "ok")
+        monkeypatch.setattr(dialogs, "yesno", lambda msg, parent=None: True)
         d = plugin_ui.PluginDialog(root)
-        assert d.rows["customer"].cget("text") == "잠김"
-        d.code.set("ABCD")                                     # too short: says so, sends nothing
-        d.register()
-        assert "다시 확인" in d.msg.cget("text") and op.seen == []
-        d.code.set("abcd efgh jklm")
-        d.register()
-        _pump(root, lambda: "풀렸어요" in d.msg.cget("text"))
-        assert d.msg.cget("text") == "플러그인이 풀렸어요! (손님 화면, 연결 기기)"
-        assert "쓸 수 있어요" in d.rows["customer"].cget("text")
-        assert d.rows["kitchen"].cget("text") == "잠김"
+        assert d.warn_lbl.cget("text") == plugins.WARNING          # the warning box is always there
+        assert d.rows["counting"].cget("text") == "안 깔림"
+        assert d.buttons["counting"].cget("text") == "다운로드"
+        d.toggle("counting")
+        assert plugins.WARNING in warned[0] and plugins.enabled("counting")
+        assert d.rows["counting"].cget("text") == "✔ 깔려 있어요"
+        assert d.buttons["counting"].cget("text") == "지우기" and "바로 쓸 수 있어요" in d.msg.cget("text")
+        assert d.changed == {"counting"}
+        d.toggle("counting")                                       # [지우기] (asks first)
+        assert not plugins.enabled("counting") and d.buttons["counting"].cget("text") == "다운로드"
         d.destroy()
     finally:
         root.destroy()

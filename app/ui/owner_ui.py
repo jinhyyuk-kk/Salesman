@@ -1,25 +1,50 @@
-""""혹시 오너이신가요?" on the first-run screen: the owner ID and password →
-the owner's server checks them and sends the owner data, which is put in
-(app/owner.py).
+"""[데이터 불러오기]: pick an owner data zip (e.g. 지혜's 22) and put everything
+in at once — menu, prices, sets, settings, ad pictures, and the plugins and
+skin the file asks for (app/owner.py). No internet.
 
-Downloading runs in a background thread (update_ui.run_bg);
+Reading the file runs in a background thread (update_ui.run_bg);
 the database and the widgets are touched only here, on the main thread."""
 from __future__ import annotations
 
 import logging
 import os
 
-from .. import owner
+from .. import owner, plugins
 from . import dialogs
 from .update_ui import run_bg
 
 log = logging.getLogger("salesslip")
 
 
+def wanted_plugins(menu: dict) -> list[str]:
+    got = menu.get("plugins") or []
+    return [p for p in plugins.PLUGINS if isinstance(got, list) and p in got]
+
+
+def wanted_skin(menu: dict) -> str:
+    from . import retro
+    skin = menu.get("skin")
+    return skin if isinstance(skin, str) and skin in retro.SKIN_NAMES else ""
+
+
+def confirm_text(menu: dict, ads: dict) -> str:
+    shop = " ".join(str(menu.get("shop_name") or "").split())[:40]
+    parts = [f"메뉴 {len(menu.get('products') or [])}개", f"세트 {len(menu.get('sets') or [])}개"]
+    if ads:
+        parts.append(f"광고 사진 {len(ads)}장")
+    text = (f"{('[' + shop + '] ') if shop else ''}데이터를 넣을까요?\n({', '.join(parts)})\n\n"
+            "지금 메뉴는 이 데이터로 바뀌어요.\n(지난 판매 기록은 그대로 남고, 넣기 전에 자동으로 백업해요)")
+    want = wanted_plugins(menu)
+    if want:
+        text += (f"\n\n플러그인도 다운로드해요: {plugins.names(want)}\n"
+                 f"[주의] {plugins.WARNING}")
+    return text
+
+
 def apply_found(conn, menu: dict, ads: dict) -> dict:
-    """Put the owner data in: the menu and settings, and the owner's ads in place
-    of the example ads (the user's own photos stay)."""
-    from . import customer
+    """Put the owner data in: the menu and settings, the owner's ads in place
+    of the example ads (the user's own photos stay), its plugins and skin."""
+    from . import customer, retro
     from .. import db
     folder = customer.ads_dir()
     try:
@@ -27,78 +52,36 @@ def apply_found(conn, menu: dict, ads: dict) -> dict:
     except Exception:
         log.exception("backup before owner data failed")
     basic = [os.path.basename(p) for p in customer.basic_ads()]
-    return owner.apply(conn, menu, ads, folder, remove_ads=basic)
+    res = owner.apply(conn, menu, ads, folder, remove_ads=basic)
+    res["plugins"] = []
+    for pid in wanted_plugins(menu):
+        if not plugins.enabled(pid):
+            plugins.install(pid)
+            res["plugins"].append(pid)
+    res["skin"] = ""
+    skin = wanted_skin(menu)
+    if skin and skin != retro.SKIN:
+        retro.save_skin(skin)
+        res["skin"] = skin
+    return res
 
 
-def ask(parent, conn, status, done) -> None:
-    """Ask for the owner ID and password, then download and put the data in.
-    status(text, is_error): show progress on the calling screen.
-    done(result): called after it was put in (result from owner.apply)."""
-    got = dialogs.ask_login(parent, "오너 아이디와 비밀번호를 넣어 주세요.\n(오너 데이터를 인터넷에서 받아 와요)")
-    if not got:
+def ask_file(parent, conn, status, done) -> None:
+    """Pick the zip, check it, ask once, put it all in.
+    status(text, is_error): progress on the calling screen.
+    done(result): called after it was put in (owner.apply result + plugins, skin)."""
+    from . import filepick
+    path = filepick.ask_open(parent, "데이터 파일 고르기 (zip)", (".zip",), "데이터 파일")
+    if not path:
         return
-    user_id, pw = got
-    _get(parent, conn, status, done, lambda: owner.fetch(user_id, pw))
-
-
-def ask_code(parent, conn, status, done) -> None:
-    """The 6-digit code from the 코드 받기 site (touch keys) → download and put in.
-    Same status/done as ask()."""
-    code = code_dialog(parent)
-    if not code:
-        return
-    _get(parent, conn, status, done, lambda: owner.fetch_code(code))
-
-
-def code_dialog(parent):
-    """A window with 6 big digit boxes and number keys. Returns the code or None."""
-    import tkinter as tk
-    from . import retro
-    from .touchpad import TouchPad
-    d = dialogs._Modal(parent, "코드로 받기")
-    retro.label(d, "코드 받기 사이트에 나온 6자리 코드를 넣어 주세요.", font="bold", bg=retro.PANEL,
-                justify="left").pack(padx=16, pady=(14, 2), anchor="w")
-    retro.label(d, "넣으면 그 가게의 메뉴·가격·광고를 이어받아요. (받을 때만 인터넷을 써요)", font="small",
-                fg=retro.GREY_TEXT, bg=retro.PANEL, justify="left").pack(padx=16, anchor="w")
-    var = tk.StringVar()
-    e = retro.entry(d, width=8, var=var, font="total", justify="center")
-    e.pack(padx=16, pady=(10, 2))
-    d.entry = e
-
-    def only_digits(*_):
-        v = "".join(ch for ch in var.get() if ch.isdigit())[:6]
-        if v != var.get():
-            var.set(v)
-            e.icursor("end")
-    var.trace_add("write", only_digits)
-    msg = retro.label(d, "", font="bold", fg=retro.ERROR_FG, bg=retro.PANEL)
-    msg.pack()
-
-    def ok(_=None):
-        code = owner.clean_code(var.get())
-        if not code:
-            msg.configure(text="숫자 6자리를 넣어 주세요.")
-            e.focus_set()
-            return
-        d.result = code
-        d.destroy()
-    pad = TouchPad(d, on_enter=ok, enter_text="받기", letters=False)
-    pad.pack(padx=16, pady=(4, 0))
-    pad.attach(e)
-    d.pad = pad
-    row = tk.Frame(d, bg=retro.PANEL)
-    row.pack(pady=(8, 12))
-    retro.button(row, "취소", d.cancel, width=8).pack(side="left", padx=6)
-    e.bind("<Return>", ok)
-    d.first_focus = e
-    return d.run()
-
-
-def _get(parent, conn, status, done, job) -> None:
-    status("오너 데이터를 받는 중… (조금 걸려요)", False)
+    status("데이터 파일을 읽는 중…", False)
 
     def ok(found):
         menu, ads = found
+        status("", False)
+        if dialogs.message("ask", confirm_text(menu, ads), parent,
+                           buttons=(("넣기", "ok"), ("취소", None)), default="ok") != "ok":
+            return
         try:
             res = apply_found(conn, menu, ads)
         except owner.OwnerError as e:
@@ -106,23 +89,28 @@ def _get(parent, conn, status, done, job) -> None:
             return
         except Exception:
             log.exception("owner data not applied")
-            status("오너 데이터를 넣지 못했어요. 다시 해 주세요.", True)
+            status("데이터를 넣지 못했어요. 다시 해 주세요.", True)
             return
-        status("", False)
         done(res)
 
     def failed(e):
         if isinstance(e, owner.OwnerError):
             status(str(e), True)
         else:
-            log.error("owner data failed: %r", e)
-            status(owner.FAILED, True)
-    run_bg(parent, job, ok, failed)
+            log.error("owner data file failed: %r", e)
+            status(owner.CANT_READ, True)
+    run_bg(parent, lambda: owner.load_file(path), ok, failed)
 
 
 def done_text(res: dict) -> str:
+    from . import retro
     parts = [f"메뉴 {res['products']}개", f"세트 {res['sets']}개"]
     if res["ads"]:
         parts.append(f"광고 사진 {res['ads']}장")
     head = f"'{res['shop']}' " if res.get("shop") else ""
-    return f"{head}오너 데이터를 넣었어요! ({', '.join(parts)})"
+    text = f"{head}데이터를 넣었어요! ({', '.join(parts)})"
+    if res.get("plugins"):
+        text += f"\n플러그인: {plugins.names(res['plugins'])}"
+    if res.get("skin"):
+        text += f"\n'{retro.SKIN_NAMES[res['skin']]}' 스킨은 프로그램을 다시 켜면 보여요."
+    return text

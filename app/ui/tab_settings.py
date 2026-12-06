@@ -11,12 +11,24 @@ from .main_window import Tab
 
 class SettingsTab(Tab):
     def build(self):
-        outer = tk.Frame(self.frame, bg=retro.BG)
-        outer.pack(fill="both", expand=True, padx=8, pady=6)
-        wrap = tk.Frame(outer, bg=retro.BG)
-        wrap.pack(side="left", fill="both", expand=True, padx=(0, 4))
-        side = tk.Frame(outer, bg=retro.BG)
-        side.pack(side="left", fill="both", expand=True, padx=(4, 0))
+        # Two columns of equal width (never wider than half: nothing gets cut off).
+        # A narrow window puts them under each other; too tall -> a scroll bar.
+        self.canvas = tk.Canvas(self.frame, bg=retro.BG, highlightthickness=0, bd=0)
+        self.vbar = tk.Scrollbar(self.frame, orient="vertical", command=self.canvas.yview, width=18)
+        self.canvas.configure(yscrollcommand=self.vbar.set)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        outer = self.body = tk.Frame(self.canvas, bg=retro.BG)
+        self._body_id = self.canvas.create_window(0, 0, window=outer, anchor="nw")
+        outer.columnconfigure(0, weight=1, uniform="col")
+        outer.columnconfigure(1, weight=1, uniform="col")
+        wrap = self.col_left = tk.Frame(outer, bg=retro.BG)
+        side = self.col_right = tk.Frame(outer, bg=retro.BG)
+        self.two_cols = None
+        self._layout(True)
+        outer.bind("<Configure>", lambda e: self._fit_scroll())
+        self.canvas.bind("<Configure>", self._on_resize)
+        self.canvas.bind("<Enter>", lambda e: self._wheel(True))
+        self.canvas.bind("<Leave>", lambda e: self._wheel(False))
         self._build_look(side)
         self._build_link(side)
         self._build_menu(side)
@@ -24,33 +36,33 @@ class SettingsTab(Tab):
         # shop name
         box = retro.panel(wrap)
         box.pack(fill="x", pady=4)
-        retro.label(box, "가게 / 행사 이름", font="title").grid(row=0, column=0, columnspan=3, sticky="w", padx=8, pady=(6, 2))
-        retro.label(box, "보고서 맨 위에 들어가는 이름이에요.", font="small", fg=retro.GREY_TEXT).grid(
-            row=1, column=0, columnspan=3, sticky="w", padx=8)
+        head = tk.Frame(box, bg=retro.PANEL)
+        head.grid(row=0, column=0, columnspan=3, sticky="w", padx=8, pady=(6, 0))
+        retro.label(head, "가게 / 행사 이름", font="title").pack(side="left")
+        retro.label(head, "보고서 맨 위에 들어가요", font="small", fg=retro.GREY_TEXT).pack(side="left", padx=8)
         self.shop = tk.StringVar()
         retro.entry(box, width=30, var=self.shop).grid(row=2, column=0, sticky="w", padx=8, pady=6)
         retro.button(box, "이름 저장", self.save_shop).grid(row=2, column=1, padx=4)
         pay = tk.Frame(box, bg=retro.PANEL)
-        pay.grid(row=3, column=0, columnspan=3, sticky="w", padx=8, pady=(0, 6))
+        pay.grid(row=3, column=0, columnspan=3, sticky="w", padx=8, pady=(0, 2))
         retro.label(pay, "받는 계산 방법", font="bold").pack(side="left", padx=(0, 6))
         self.pay_on = {m: tk.IntVar(value=1) for m in models.PAY_METHODS}
         for m, var in self.pay_on.items():
             tk.Checkbutton(pay, text=m, variable=var, command=self.save_pay, bg=retro.PANEL,
                            activebackground=retro.PANEL, font=retro.F["bold"], padx=4).pack(side="left")
         self.ticket_on = tk.IntVar()      # 카운팅 스타 밤하늘에 펄: the POS sells 입장권
-        tk.Checkbutton(pay, text="입장권 포스기", variable=self.ticket_on, command=self.toggle_ticket,
-                       bg=retro.PANEL, activebackground=retro.PANEL, font=retro.F["bold"]).pack(side="left", padx=(16, 0))
+        tk.Checkbutton(box, text="입장권 포스기 (플러그인: 카운팅 스타 밤하늘에 펄)", variable=self.ticket_on,
+                       command=self.toggle_ticket, bg=retro.PANEL, activebackground=retro.PANEL,
+                       font=retro.F["bold"]).grid(row=4, column=0, columnspan=3, sticky="w", padx=4, pady=(0, 6))
 
         # password
         box = retro.panel(wrap)
         box.pack(fill="x", pady=4)
-        retro.label(box, "관리자 비밀번호 바꾸기", font="title").grid(row=0, column=0, columnspan=2, sticky="w", padx=8, pady=(6, 2))
+        row = tk.Frame(box, bg=retro.PANEL)            # the boxes are in a window: saves room here
+        row.pack(fill="x", padx=8, pady=6)
+        retro.label(row, "관리자 비밀번호", font="title").pack(side="left")
+        retro.button(row, "비밀번호 바꾸기", self.open_password).pack(side="left", padx=8)
         self.pw_old, self.pw_new, self.pw_new2 = tk.StringVar(), tk.StringVar(), tk.StringVar()
-        for r, (text, var) in enumerate((("지금 비밀번호", self.pw_old), ("새 비밀번호", self.pw_new),
-                                        ("새 비밀번호 한 번 더", self.pw_new2)), start=1):
-            retro.label(box, text, font="bold").grid(row=r, column=0, sticky="w", padx=8, pady=2)
-            retro.entry(box, width=20, var=var, show="*").grid(row=r, column=1, sticky="w", pady=2)
-        retro.button(box, "비밀번호 바꾸기", self.change_password).grid(row=4, column=1, sticky="w", pady=6)
 
         # backup
         box = retro.panel(wrap)
@@ -62,10 +74,10 @@ class SettingsTab(Tab):
         self.backup_btn.pack(side="left", padx=2)
         self.restore_btn = retro.button(row, "백업 불러오기", self.restore, bg=retro.DANGER_BG)
         self.restore_btn.pack(side="left", padx=2)
-        self.backup_info = retro.label(box, "", font="small", justify="left")
+        self.backup_info = retro.label(box, "", font="small", justify="left", wraplength=440)
         self.backup_info.pack(anchor="w", padx=8, pady=(0, 2))
-        retro.label(box, "자동 저장: 켜짐  (장바구니는 누를 때마다 저장, 끌 때와 30분마다 자동 백업)",
-                    font="small", fg=retro.PRIMARY).pack(anchor="w", padx=8, pady=(0, 6))
+        retro.label(box, "자동 저장: 켜짐 (누를 때마다, 끌 때, 30분마다)",
+                    font="small", fg=retro.PRIMARY, justify="left").pack(anchor="w", padx=8, pady=(0, 6))
         # festival-day start
         box = retro.panel(wrap)
         box.pack(fill="x", pady=4)
@@ -73,23 +85,25 @@ class SettingsTab(Tab):
         row.pack(fill="x", padx=8, pady=6)
         retro.label(row, "행사 날 자동 켜기", font="title").pack(side="left")
         retro.button(row, "날짜 정하기", self.edit_schedule, bg=retro.SOFT_PRIMARY).pack(side="left", padx=8)
-        # program update from GitHub (same row: the column has no room for another box at 1366×768)
+        self.sched_lbl = retro.label(row, "", font="small", justify="left", wraplength=180)
+        self.sched_lbl.pack(side="left")
+        # plugins + program update (own row: one row was too wide for half the screen)
+        row = tk.Frame(box, bg=retro.PANEL)
+        row.pack(fill="x", padx=8, pady=(0, 6))
         from .. import updater
         sha = updater.build_info().get("sha", "")
         self.version_lbl = retro.label(row, f"버전 {sha[:7]}" if sha else "직접 만든 버전", font="small",
                                        fg=retro.GREY_TEXT)
-        self.version_lbl.pack(side="right")
+        self.plugin_btn = retro.button(row, "플러그인", self.open_plugins, bg=retro.WARM_BG)
+        self.plugin_btn.pack(side="left")
         self.update_btn = retro.button(row, "프로그램 업데이트", lambda: self.app.open_update(self.app.update_found),
                                        bg=retro.INFO_BG)
-        self.update_btn.pack(side="right", padx=6)
-        self.plugin_btn = retro.button(row, "플러그인", self.open_plugins, bg=retro.WARM_BG)
-        self.plugin_btn.pack(side="right")
-        self.sched_lbl = retro.label(row, "", font="small", justify="left")
-        self.sched_lbl.pack(side="left")
+        self.update_btn.pack(side="left", padx=6)
+        self.version_lbl.pack(side="left")
         self.show_schedule()
 
-        # the user's own character pictures (instead of 전표콩) — right column, it has room
-        box = retro.panel(side)
+        # the user's own character pictures (instead of 전표콩)
+        box = retro.panel(wrap)
         box.pack(fill="x", pady=4)
         head = tk.Frame(box, bg=retro.PANEL)
         head.pack(fill="x", padx=8, pady=(6, 2))
@@ -106,6 +120,54 @@ class SettingsTab(Tab):
         self.show_character()
         self._snapshot = ""
 
+    # ------------------------------------------------------------ layout
+    TWO_COLS_MIN = 960          # narrower than this: one column (800x600 screens)
+
+    def _layout(self, two: bool):
+        if two == self.two_cols:
+            return
+        self.two_cols = two
+        if two:
+            self.col_left.grid(row=0, column=0, columnspan=1, sticky="new", padx=(8, 4), pady=6)
+            self.col_right.grid(row=0, column=1, columnspan=1, sticky="new", padx=(4, 8), pady=6)
+        else:
+            self.col_left.grid(row=0, column=0, columnspan=2, sticky="new", padx=8, pady=(6, 0))
+            self.col_right.grid(row=1, column=0, columnspan=2, sticky="new", padx=8, pady=(0, 6))
+
+    def _on_resize(self, e):
+        self._layout(e.width >= self.TWO_COLS_MIN)
+        self.canvas.itemconfigure(self._body_id, width=e.width)
+        self._fit_scroll()
+
+    def _fit_scroll(self):
+        """Scroll bar only when the boxes are taller than the screen."""
+        try:
+            self.canvas.configure(scrollregion=(0, 0, self.body.winfo_reqwidth(), self.body.winfo_reqheight()))
+            need = self.body.winfo_reqheight() > self.canvas.winfo_height() > 1
+            if need and not self.vbar.winfo_ismapped():
+                self.vbar.pack(side="right", fill="y", before=self.canvas)
+            elif not need and self.vbar.winfo_ismapped():
+                self.vbar.pack_forget()
+                self.canvas.yview_moveto(0)
+        except tk.TclError:
+            pass
+
+    def _wheel(self, on: bool):
+        if on:
+            self.canvas.bind_all("<MouseWheel>", self._on_wheel)
+            self.canvas.bind_all("<Button-4>", lambda e: self._scroll(-1))
+            self.canvas.bind_all("<Button-5>", lambda e: self._scroll(1))
+        else:
+            for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                self.canvas.unbind_all(seq)
+
+    def _on_wheel(self, e):
+        self._scroll(-1 if e.delta > 0 else 1)
+
+    def _scroll(self, step):
+        if self.vbar.winfo_ismapped():
+            self.canvas.yview_scroll(step * 3, "units")
+
     # ---------------------------------------------------------------- skin
     def _build_look(self, parent):
         box = retro.panel(parent)
@@ -119,26 +181,27 @@ class SettingsTab(Tab):
         self.skin_btn.pack(side="left")
         from . import touchkb
         self.touch_on = tk.IntVar(value=1 if touchkb.enabled() else 0)
-        tk.Checkbutton(row, text="터치 자판 (글자 칸을 누르면 화면 자판이 떠요)", variable=self.touch_on,
+        tk.Checkbutton(row, text="터치 자판", variable=self.touch_on,
                        command=lambda: touchkb.set_enabled(bool(self.touch_on.get())), bg=retro.PANEL,
-                       activebackground=retro.PANEL, font=retro.F["bold"]).pack(side="left", padx=10)
+                       activebackground=retro.PANEL, font=retro.F["bold"]).pack(side="left", padx=(10, 0))
         # 포스기 모드: only this program runs (other programs and the taskbar are closed)
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=(0, 2))
         from .. import kiosk
         self.kiosk_on = tk.IntVar(value=1 if kiosk.is_on() else 0)
-        tk.Checkbutton(row, text="포스기 모드 (켤 때 다른 프로그램 모두 끄기)", variable=self.kiosk_on,
+        tk.Checkbutton(row, text="포스기 모드 (다른 프로그램 모두 끄기)", variable=self.kiosk_on,
                        command=self.toggle_kiosk, bg=retro.PANEL, activebackground=retro.PANEL,
                        font=retro.F["bold"]).pack(side="left")
         self.shell_btn = retro.button(row, "바탕화면 다시 켜기", self.leave_kiosk, font="small")
         self.shell_btn.pack(side="left", padx=6)
         row = tk.Frame(box, bg=retro.PANEL)
-        row.pack(fill="x", padx=8, pady=(0, 6))
+        row.pack(fill="x", padx=8, pady=(0, 2))
         retro.button(row, "연결된 기기 관리", self.open_devices, bg=retro.INFO_BG, font="small").pack(side="left")
         retro.button(row, "두 번째 화면", self.choose_second, bg=retro.OK_BG, font="small").pack(
             side="left", padx=4)
-        self.power_lbl = retro.label(row, "", font="small", fg=retro.GREY_TEXT)
-        self.power_lbl.pack(side="left", padx=8)
+        self.power_lbl = retro.label(box, "", font="small", fg=retro.GREY_TEXT, justify="left",
+                                     wraplength=440)
+        self.power_lbl.pack(anchor="w", padx=8, pady=(0, 6))
         self.update_kiosk_info()
 
     def update_kiosk_info(self):
@@ -230,8 +293,11 @@ class SettingsTab(Tab):
     def _build_link(self, parent):
         box = retro.panel(parent)
         box.pack(fill="x", pady=4)
-        retro.label(box, "다른 노트북 연결 (같은 와이파이, 인터넷 필요 없음)", font="title").pack(
-            anchor="w", padx=8, pady=(6, 2))
+        head = tk.Frame(box, bg=retro.PANEL)
+        head.pack(fill="x", padx=8, pady=(6, 2))
+        retro.label(head, "다른 노트북 연결", font="title").pack(side="left")
+        retro.label(head, "같은 와이파이, 인터넷 필요 없음", font="small", fg=retro.GREY_TEXT).pack(
+            side="left", padx=8)
         checks = tk.Frame(box, bg=retro.PANEL)
         checks.pack(fill="x", padx=6)
         self.link_on = tk.IntVar()
@@ -249,15 +315,14 @@ class SettingsTab(Tab):
         retro.button(row, "번호 바꾸기", self.new_code, font="small").pack(side="left", padx=2)
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=2)
-        retro.label(row, "다른 노트북 주소 (보통 비워 두기)", font="small").pack(side="left")
+        retro.label(row, "다른 노트북 주소\n(보통 비워 두기)", font="small", justify="left").pack(side="left")
         self.peer = tk.StringVar()
-        retro.entry(row, width=16, var=self.peer, keys="123").pack(side="left", padx=4)
+        retro.entry(row, width=14, var=self.peer, keys="123").pack(side="left", padx=4)
         retro.button(row, "저장", self.save_peer, font="small").pack(side="left")
-        self.link_info = retro.label(box, "", font="bold", justify="left")
+        self.link_info = retro.label(box, "", font="bold", justify="left", wraplength=440)
         self.link_info.pack(anchor="w", padx=8, pady=(2, 2))
-        retro.label(box, "다른 노트북: [손님 화면으로 쓰기] 또는 [테이블 관리로 쓰기]를 누르고\n"
-                         "위 연결 번호를 넣어요. '방화벽' 창이 뜨면 [허용]을 눌러요.",
-                    font="small", justify="left", fg=retro.GREY_TEXT).pack(anchor="w", padx=8, pady=(0, 4))
+        retro.label(box, "다른 노트북에서 위 연결 번호를 넣어요. '방화벽' 창이 뜨면 [허용].",
+                    font="small", justify="left", fg=retro.GREY_TEXT, wraplength=440).pack(anchor="w", padx=8, pady=(0, 4))
 
     def toggle_link(self):
         if self.link_on.get() and not plugin_ui.require(self.app.root, "customer"):
@@ -289,7 +354,9 @@ class SettingsTab(Tab):
         counting.set_mode(self.conn, on)
         self.app.mark_changed("products")
         if on:
-            self.app.flash_status("이제 입장권을 팔면 번호와 이름이 생겨요. [F10 입장관리]")
+            from . import counting_ui
+            if counting_ui.setup_tickets(self.app):
+                self.app.flash_status("이제 입장권을 팔면 번호와 이름이 생겨요. [F10 입장관리]")
 
     def new_code(self):
         from .. import link
@@ -350,14 +417,14 @@ class SettingsTab(Tab):
         head = tk.Frame(box, bg=retro.PANEL)           # title and button on one row: fits a 1366x768
         head.pack(fill="x", padx=8, pady=(6, 2))       # laptop screen even with the taskbar showing
         retro.label(head, "메뉴와 계산 방법", font="title").pack(side="left")
-        retro.button(head, "예시 메뉴 넣기", self.add_festival, bg=retro.OK_BG).pack(side="left", padx=10)
-        self.code_btn = retro.button(head, "코드로 받기", self.owner_code, bg=retro.INFO_BG)
+        retro.button(head, "예시 메뉴 넣기", self.add_festival, bg=retro.OK_BG).pack(side="left", padx=8)
+        self.code_btn = retro.button(head, "데이터 불러오기", self.owner_file, bg=retro.INFO_BG)
         self.code_btn.pack(side="left")
-        retro.label(box, "예시 메뉴: 떡볶이 3,000 · 김밥 2,500 · 콜라 1,000 · 사이다 1,000\n"
+        retro.label(box, "예시 메뉴: 떡볶이 3,000 · 김밥 2,500 · 콜라 1,000 · 사이다 1,000 / "
                          "세트: 떡볶이+음료 3,700 · 김밥+음료 3,200 (음료는 콜라/사이다 중 고르기)",
-                    font="small", justify="left").pack(anchor="w", padx=8)
+                    font="small", justify="left", wraplength=440).pack(anchor="w", padx=8)
         self.group_sets = tk.IntVar()
-        tk.Checkbutton(box, text="세트를 버튼 하나로 묶기 (세트 → 메뉴 → 음료 순서로 고르기)",
+        tk.Checkbutton(box, text="세트를 버튼 하나로 묶기 (세트 → 메뉴 → 음료)",
                        variable=self.group_sets, command=self.toggle_group, bg=retro.PANEL,
                        activebackground=retro.PANEL, font=retro.F["normal"]).pack(anchor="w", padx=6)
         self.hundreds = tk.IntVar()
@@ -378,12 +445,9 @@ class SettingsTab(Tab):
             msg += "\n이미 있어서 그대로 둔 것: " + ", ".join(res["skipped"])
         dialogs.info(msg, self.app.root)
 
-    def owner_code(self):
-        """The 6-digit code from the 코드 받기 site → the owner's menu, prices and ads."""
+    def owner_file(self):
+        """[데이터 불러오기]: a shop's data zip (e.g. 지혜's 22) → menu, prices, ads… all at once."""
         from . import owner_ui
-        if not dialogs.yesno("코드로 오너 데이터를 받을까요?\n지금 메뉴는 그 가게 메뉴로 바뀌어요.\n"
-                             "(지난 판매 기록은 그대로 남아요. 받기 전에 자동으로 백업해요)", self.app.root):
-            return
 
         def status(text, error):
             if text:
@@ -396,10 +460,16 @@ class SettingsTab(Tab):
             self.code_btn.configure(state="normal")
             if res.get("shop"):
                 self.shop.set(res["shop"])
+                self._snapshot = res["shop"]
             self.group_sets.set(1 if models.get_setting(self.conn, "group_sets", "0") == "1" else 0)
             self.app.mark_changed("products", "settings")
+            self.refresh_plugins()
+            if res.get("skin"):
+                if dialogs.yesno(owner_ui.done_text(res) + "\n\n지금 다시 켤까요?", self.app.root):
+                    self.app.restart()
+                return
             dialogs.info(owner_ui.done_text(res), self.app.root)
-        owner_ui.ask_code(self.app.root, self.conn, status, done)
+        owner_ui.ask_file(self.app.root, self.conn, status, done)
 
     def toggle_group(self):
         models.set_setting(self.conn, "group_sets", "1" if self.group_sets.get() else "0")
@@ -459,21 +529,52 @@ class SettingsTab(Tab):
         self.app.mark_changed("settings")
         self.app.flash_status("계산 방법: " + " · ".join(on))
 
-    def change_password(self):
+    def open_password(self):
+        """[비밀번호 바꾸기]: a window with the three boxes."""
+        d = dialogs._Modal(self.app.root, "비밀번호 바꾸기")
+        grid = tk.Frame(d, bg=retro.PANEL)
+        grid.pack(padx=16, pady=(14, 6))
+        first = None
+        for r, (text, var) in enumerate((("지금 비밀번호", self.pw_old), ("새 비밀번호", self.pw_new),
+                                        ("새 비밀번호 한 번 더", self.pw_new2))):
+            retro.label(grid, text, font="bold", bg=retro.PANEL).grid(row=r, column=0, sticky="w", padx=(0, 8), pady=3)
+            e = retro.entry(grid, width=20, var=var, show="*")
+            e.grid(row=r, column=1, sticky="w", pady=3)
+            first = first or e
+        row = tk.Frame(d, bg=retro.PANEL)
+        row.pack(pady=(8, 12))
+
+        def ok():
+            if self.change_password(parent=d):
+                d.destroy()
+
+        def cancel():
+            for v in (self.pw_old, self.pw_new, self.pw_new2):
+                v.set("")
+            d.destroy()
+        retro.button(row, "바꾸기", ok, width=8, bg=retro.PRIMARY).pack(side="left", padx=6)
+        retro.button(row, "취소", cancel, width=8).pack(side="left", padx=6)
+        d.protocol("WM_DELETE_WINDOW", cancel)
+        d.first_focus = first
+        d.run()
+
+    def change_password(self, parent=None) -> bool:
+        parent = parent or self.app.root
         if not models.check_password(self.conn, self.pw_old.get()):
-            dialogs.warn("지금 비밀번호가 맞지 않아요.", self.app.root)
-            return
+            dialogs.warn("지금 비밀번호가 맞지 않아요.", parent)
+            return False
         if self.pw_new.get() != self.pw_new2.get():
-            dialogs.warn("새 비밀번호 두 개가 서로 달라요.", self.app.root)
-            return
+            dialogs.warn("새 비밀번호 두 개가 서로 달라요.", parent)
+            return False
         try:
             models.set_password(self.conn, self.pw_new.get())
         except models.UserError as e:
-            dialogs.warn(str(e), self.app.root)
-            return
+            dialogs.warn(str(e), parent)
+            return False
         for v in (self.pw_old, self.pw_new, self.pw_new2):
             v.set("")
-        dialogs.info("비밀번호를 바꿨어요.", self.app.root)
+        dialogs.info("비밀번호를 바꿨어요.", parent)
+        return True
 
     def backup(self):
         def done(path):
@@ -500,8 +601,13 @@ class SettingsTab(Tab):
         self.show_character()
 
     def open_plugins(self):
-        plugin_ui.PluginDialog(self.app.root).run()
+        from .. import counting
+        d = plugin_ui.PluginDialog(self.app.root)
+        d.run()
         self.refresh_plugins()
+        if "counting" in d.changed and counting.needs_price(self.conn):
+            from . import counting_ui          # just downloaded: the 입장권 price first
+            counting_ui.setup_tickets(self.app)
 
     def refresh_plugins(self):
         """After a code: the switches show what may be used now."""

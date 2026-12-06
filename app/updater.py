@@ -20,12 +20,7 @@ has those files can be updated from.
 
 Without internet nothing happens: selling never needs this.
 
-Where it asks (sources(), first that answers wins):
-1. The owner server (owner.WORKER_URL): ``/api/gh/...`` and ``/api/raw/...``
-   are the same GitHub answers, fetched by the server with its own read-only
-   key, so updates keep working after the repository is made private.
-   The app itself has no key.
-2. Public GitHub (works only while the repository is public).
+Where it asks: public GitHub (the repository must be public).
 """
 from __future__ import annotations
 
@@ -147,14 +142,8 @@ def _q(s: str) -> str:
 
 
 def sources() -> list[tuple[str, str]]:
-    """(api, raw) base addresses to try, in order: the owner server, then public GitHub."""
-    from . import owner
-    out = []
-    base = (owner.WORKER_URL or "").strip().rstrip("/")
-    if base.startswith("https://"):
-        out.append((base + "/api/gh", base + "/api/raw"))
-    out.append((API, RAW))
-    return out
+    """(api, raw) base addresses to try: public GitHub."""
+    return [(API, RAW)]
 
 
 def _source(opener=None) -> tuple[str, str, dict]:

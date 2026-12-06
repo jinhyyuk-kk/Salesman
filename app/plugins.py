@@ -1,19 +1,13 @@
 """Plugins: the basic POS (selling, products, slips, sales summary, settings,
-POS mode) is for everyone. The other features are plugins. They unlock with
-a code the admin makes on the owner server (salesman-admin worker).
+POS mode) is for everyone. The other features are plugins.
 
-How a code unlocks (the only time the internet is used, on a button press):
-  1. [설정] → [플러그인] → type the code → [등록].
-  2. POST {WORKER_URL}/api/plugin {code, device} → the server answers with a
-     *license*: which plugins, for which device, signed with the server's
-     private key (RSA PKCS#1 v1.5, SHA-256).
-  3. The license is checked here with the public key built into the program
-     (PUBLIC_KEY) and kept in data/plugins.json. After that no internet is
-     needed. A license is for one computer only (``device`` = hash of the
-     Windows machine ID): copying the file to another PC unlocks nothing,
-     and editing the file breaks the signature.
-Getting the owner data (app/owner.py) sends the device too; the server then
-adds a license for every plugin ("*") except the custom ones (CUSTOM).
+Download (no internet, no code): [설정] → [플러그인] → [다운로드] next to a
+plugin → the warning (WARNING) → it is installed on this computer at once
+(saved as "installed" in data/plugins.json). [지우기] takes it off again.
+An owner data zip (app/owner.py) can list plugins to download too.
+
+Older signed licenses in data/plugins.json (from the closed owner server) are
+still read: verify() checks them with PUBLIC_KEY, for this computer only.
 
 No tkinter here (the windows are in app/ui/plugin_ui.py).
 """
@@ -26,8 +20,6 @@ import logging
 import os
 import sys
 import threading
-import urllib.error
-import urllib.request
 import uuid
 
 from . import paths
@@ -50,24 +42,16 @@ ALL = "*"
 ROLE_PLUGIN = {"pos": "devices", "board": "devices", "customer": "customer",
                "table": "tables", "second": "tables", "kitchen": "kitchen"}
 
-# The owner server's public key (GET {WORKER_URL}/api/pubkey). Empty = not set
-# up yet: then nothing can be unlocked.
+# Public key for old signed licenses. Empty = none are accepted.
 PUBLIC_KEY = {"n": "", "e": 65537}
 
-API_PATH = "/api/plugin"
-TIMEOUT = 20
 FILE = "plugins.json"
 
-ASK_ADMIN = "쓰고 싶으면 관리자에게 문의해 주세요."
-NO_NET = "인터넷에 연결되어 있지 않아요. 연결한 뒤 다시 해 주세요."
-NOT_READY = "플러그인 서버가 아직 준비되지 않았어요. 관리자에게 문의해 주세요."
-BAD_CODE = "코드가 맞지 않아요. 다시 확인해 주세요."
-FULL = "이 코드는 정해진 기기 수만큼 이미 다 썼어요. 관리자에게 문의해 주세요."
-TOO_MANY = "너무 많이 시도했어요. 잠시 뒤에 다시 해 주세요. (많이 틀리면 15분 동안 막혀요)"
-BROKEN = "받은 허가증이 맞지 않아요. 관리자에게 문의해 주세요."
-FAILED = "코드를 등록하지 못했어요. 잠시 뒤에 다시 해 주세요."
+# Shown before every download (the user's own words).
+WARNING = ("능숙한 개발자 외에 이 기능을 써 코드가 꼬이는 순간\n"
+           "계약된 기술지원을 제외한 모든 기술지원이 불가합니다!")
 
-CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+BROKEN = "허가증이 맞지 않아요."
 # DER DigestInfo prefix for SHA-256 (RFC 8017, 9.2 note 1)
 _SHA256_PREFIX = bytes.fromhex("3031300d060960864801650304020105000420")
 
@@ -155,18 +139,36 @@ def _path() -> str:
     return os.path.join(paths.data_dir(), FILE)
 
 
-def _tokens() -> list[str]:
+def _read() -> dict:
     try:
         with open(_path(), encoding="utf-8") as f:
             got = json.load(f)
-        return [t for t in got.get("licenses", []) if isinstance(t, str)]
-    except (OSError, ValueError, AttributeError):
-        return []
+        return got if isinstance(got, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
-def _unlocked_from(tokens) -> frozenset:
+def _tokens() -> list[str]:
+    got = _read().get("licenses", [])
+    return [t for t in got if isinstance(t, str)] if isinstance(got, list) else []
+
+
+def _installed() -> list[str]:
+    got = _read().get("installed", [])
+    return [p for p in got if p in PLUGINS] if isinstance(got, list) else []
+
+
+def _write(tokens: list[str], installed: list[str]) -> None:
+    """Save both lists (temp file + os.replace: never half written). Call with _lock held."""
+    tmp = _path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"licenses": tokens, "installed": installed}, f, ensure_ascii=False)
+    os.replace(tmp, _path())
+
+
+def _unlocked_from(tokens, installed=()) -> frozenset:
     me = device_id()
-    out: set[str] = set()
+    out: set[str] = set(installed)
     for t in tokens:
         lic = verify(t)
         if lic and lic.get("device") == me:
@@ -194,7 +196,7 @@ def unlocked() -> frozenset:
     d = paths.data_dir()
     with _lock:
         if _cache is None or _cache[0] != d:
-            _cache = (d, _unlocked_from(_tokens()))
+            _cache = (d, _unlocked_from(_tokens(), _installed()))
         return _cache[1]
 
 
@@ -224,57 +226,39 @@ def add_license(token: str) -> list[str]:
         # one license per code: a newer one replaces the old one
         tokens = [t for t in tokens if (verify(t) or {}).get("code") != code]
         tokens.append(token)
-        tmp = _path() + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"licenses": tokens}, f)
-        os.replace(tmp, _path())
+        _write(tokens, _installed())
     forget_cache()
     return [p for p in lic["plugins"] if isinstance(p, str)]
 
 
-# ------------------------------------------------------------------ code
-def clean_code(text: str) -> str:
-    """'abcd efgh-ijkl' -> 'ABCD-EFGH-IJKL'; '' if it cannot be a code."""
-    c = "".join(ch for ch in str(text).upper() if ch.isalnum())
-    if len(c) != 12 or any(ch not in CODE_CHARS for ch in c):
-        return ""
-    return f"{c[:4]}-{c[4:8]}-{c[8:]}"
+# ------------------------------------------------------------------ download
+def installed() -> frozenset:
+    """Plugins downloaded on this computer with [다운로드]."""
+    with _lock:
+        return frozenset(_installed())
 
 
-def api_url(base: str | None = None) -> str:
-    from . import owner
-    base = (owner.WORKER_URL if base is None else base).strip().rstrip("/")
-    if not base.startswith("https://") or not PUBLIC_KEY.get("n"):
-        raise PluginError(NOT_READY)            # no server, or no key to check its answer
-    return base + API_PATH
+def install(pid: str) -> None:
+    """[다운로드]: the plugin can be used from now on (no internet).
+    Raises OSError if data/plugins.json cannot be written."""
+    if pid not in PLUGINS:
+        raise ValueError(pid)
+    with _lock:
+        now = _installed()
+        if pid not in now:
+            _write(_tokens(), now + [pid])
+    forget_cache()
+    log.info("plugin downloaded: %s", pid)
 
 
-def activate(code: str, base: str | None = None, opener=None) -> list[str]:
-    """Send the code to the owner server and keep the license it gives.
-    For a background thread (no tkinter). Returns the unlocked plugin ids."""
-    clean = clean_code(code)
-    if not clean:
-        raise PluginError(BAD_CODE)
-    body = json.dumps({"code": clean, "device": device_id()}).encode("utf-8")
-    req = urllib.request.Request(api_url(base), data=body, method="POST", headers={
-        "Content-Type": "application/json", "User-Agent": "SalesSlip-plugin"})
-    try:
-        with (opener or urllib.request.urlopen)(req, timeout=TIMEOUT) as r:
-            got = json.loads(r.read(64 * 1024).decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        msg = {404: BAD_CODE, 409: FULL, 429: TOO_MANY, 503: NOT_READY}.get(e.code)
-        if msg is None:
-            log.warning("plugin code: HTTP %s", e.code)
-            msg = FAILED
-        raise PluginError(msg) from None
-    except (urllib.error.URLError, OSError) as e:
-        log.info("plugin code: no connection (%s)", e)
-        raise PluginError(NO_NET) from None
-    except (ValueError, UnicodeDecodeError):
-        raise PluginError(BROKEN) from None
-    if not isinstance(got, dict) or not isinstance(got.get("license"), str):
-        raise PluginError(BROKEN)
-    return add_license(got["license"])
+def uninstall(pid: str) -> None:
+    """[지우기]: take a downloaded plugin off again (its saved data stays)."""
+    with _lock:
+        now = _installed()
+        if pid in now:
+            _write(_tokens(), [p for p in now if p != pid])
+    forget_cache()
+    log.info("plugin removed: %s", pid)
 
 
 def names(ids) -> str:

@@ -13,7 +13,7 @@ from __future__ import annotations
 import datetime as _dt
 import tkinter as tk
 
-from .. import counting
+from .. import counting, models
 from . import dialogs, retro
 
 TITLE = "카운팅 스타 밤하늘에 펄"
@@ -121,6 +121,55 @@ def show_tickets(parent, issued: list[dict], total_text: str):
 
 
 # ================================================================ 입장 관리
+PRICE_PROMPT = ("입장권 한 장 가격을 정해 주세요. (예: 3000)\n"
+                "나중에 [F2 상품]에서 바꿀 수 있어요.")
+
+
+def ask_ticket_price(parent):
+    """The 입장권 price (int, won) or None when canceled. Asks again on a bad value."""
+    initial = ""
+    while True:
+        text = dialogs.ask_text(parent, PRICE_PROMPT, title="입장권 가격", initial=initial,
+                                width=12, touch=True)
+        if text is None:
+            return None
+        try:
+            price = models.parse_price(text)
+        except ValueError:
+            dialogs.warn("가격에는 숫자만 넣어 주세요. (예: 3000)", parent)
+            initial = ""
+            continue
+        if price == 0 and not dialogs.yesno("입장권을 0원(무료)으로 할까요?", parent):
+            initial = ""
+            continue
+        return price
+
+
+_asking = False
+
+
+def setup_tickets(app) -> bool:
+    """First time the 입장권 POS is used: ask the price and make the 입장권 product.
+    True when it is ready (now or before)."""
+    global _asking
+    if counting.ticket_ready(app.conn):
+        return True
+    if _asking:                          # the price window is already open
+        return False
+    _asking = True
+    try:
+        price = ask_ticket_price(app.root)
+    finally:
+        _asking = False
+    if price is None:
+        app.flash_status("입장권 가격을 아직 안 정했어요. 팔기 전에 정해 주세요.", 8000)
+        return False
+    counting.ensure_ticket_product(app.conn, price)
+    app.mark_changed("products")
+    app.flash_status(f"입장권을 {models.won(price)}으로 만들었어요. [F1 판매]에서 팔 수 있어요.", 8000)
+    return True
+
+
 class EntryWindow(dialogs._Modal):
     def __init__(self, app):
         super().__init__(app.root, ENTRY_TITLE)
@@ -354,6 +403,8 @@ def open_window(app):
         return None
     if not was_on:                       # just unlocked: the POS becomes a 입장권 POS now
         app.mark_changed("products")
+    if counting.mode_on(app.conn):
+        setup_tickets(app)
     w = EntryWindow(app)
     w.run()
     return w

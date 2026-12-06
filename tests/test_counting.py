@@ -21,9 +21,13 @@ def t(h, mi, d=DAY):
 
 
 @pytest.fixture
-def ticket_on():
+def ticket_on(monkeypatch):
+    from app.ui import counting_ui
+    asked = []
+    # the 입장권 price window: answered with 3,000원 (tests below check the real window)
+    monkeypatch.setattr(counting_ui, "ask_ticket_price", lambda parent: asked.append(1) or 3000)
     plugins.unlock_all_for_demo(True, custom={"counting"})
-    yield
+    yield asked
     plugins.unlock_all_for_demo(True)
 
 
@@ -62,12 +66,37 @@ def test_mode_follows_the_plugin_and_the_switch(conn, ticket_on):
 
 
 def test_ticket_product_is_made_once(conn, ticket_on):
-    assert counting.ensure_ticket_product(conn)
+    assert counting.needs_price(conn) and not counting.ticket_ready(conn)
+    assert counting.ensure_ticket_product(conn, "4,000")       # the price the user chose
     row = conn.execute("SELECT name, price, category, is_quick FROM products").fetchall()
-    assert [tuple(r) for r in row] == [("입장권", 0, "입장권", 1)]
-    assert counting.TICKET_CATEGORY in m.categories(conn)
-    assert not counting.ensure_ticket_product(conn)     # never again (even if it is hidden later)
+    assert [tuple(r) for r in row] == [("입장권", 4000, "입장권", 1)]
+    assert counting.TICKET_CATEGORY in m.categories(conn) and counting.ticket_price(conn) == 4000
+    assert counting.ticket_ready(conn) and not counting.needs_price(conn)
+    assert not counting.ensure_ticket_product(conn, 9000)  # never again (even if it is hidden later)
     assert conn.execute("SELECT COUNT(*) FROM products").fetchone()[0] == 1
+
+
+def test_bad_ticket_price_makes_nothing(conn, ticket_on):
+    for bad in (-1, "삼천", "1500.5"):
+        with pytest.raises(ValueError):
+            counting.ensure_ticket_product(conn, bad)
+    assert not counting.ticket_ready(conn) and counting.ticket_price(conn) is None
+
+
+def test_price_window_checks_the_value(monkeypatch):
+    from app.ui import counting_ui, dialogs
+    typed = ["삼천", "0", "2,500원"]
+    warned, asked0 = [], []
+    monkeypatch.setattr(dialogs, "ask_text", lambda parent, prompt, **kw: typed.pop(0))
+    monkeypatch.setattr(dialogs, "warn", lambda msg, parent=None: warned.append(msg))
+    monkeypatch.setattr(dialogs, "yesno", lambda msg, parent=None: asked0.append(msg) and False)
+    assert counting_ui.ask_ticket_price(None) == 2500
+    assert warned == ["가격에는 숫자만 넣어 주세요. (예: 3000)"] and "0원(무료)" in asked0[0]
+    typed[:] = ["0"]
+    monkeypatch.setattr(dialogs, "yesno", lambda msg, parent=None: True)
+    assert counting_ui.ask_ticket_price(None) == 0          # free, on purpose
+    typed[:] = [None]
+    assert counting_ui.ask_ticket_price(None) is None       # 취소
 
 
 def test_only_ticket_units_need_names(conn, ticket_on):
@@ -235,9 +264,11 @@ def test_sell_screen_becomes_ticket_pos(conn, ticket_on, monkeypatch):
         assert sell.filter == "입장권"                       # opens on the 입장권 buttons
         assert [c for _, c, _, _ in sell.buttons] == ["입장권"]
         assert app.fkeys["F10"].cget("text") == "F10\n입장관리"
+        assert ticket_on == [1] and counting.ticket_price(conn) == 3000   # the price was asked first
+        app.mark_changed("products")
+        _pump(root)
+        assert ticket_on == [1]                                   # only once
         pid = sell.buttons[0][0]
-        m.update_product(conn, pid, "입장권", 3000, "입장권", True)
-        sell.cart.refresh_from_db()
         sell.add(pid)
         sell.add(pid)
         shown, seen = [], {}
@@ -352,7 +383,7 @@ def test_entry_window_reenter_by_number(conn, ticket_on):
         root.destroy()
 
 
-def test_entry_window_needs_its_own_code(conn, monkeypatch):
+def test_entry_window_needs_the_plugin(conn, monkeypatch):
     from conftest import new_tk_root
     from app.ui import counting_ui, dialogs, retro
     plugins.unlock_all_for_demo(False)
@@ -369,7 +400,7 @@ def test_entry_window_needs_its_own_code(conn, monkeypatch):
         fa = FakeApp()
         fa.root, fa.conn = root, conn
         assert counting_ui.open_window(fa) is None
-        assert "카운팅 스타 밤하늘에 펄" in shown[0] and "관리자에게 문의" in shown[0]
+        assert "카운팅 스타 밤하늘에 펄" in shown[0] and "[다운로드]" in shown[0]
         assert not counting.mode_on(conn)
     finally:
         plugins.unlock_all_for_demo(True)

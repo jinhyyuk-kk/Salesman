@@ -272,8 +272,9 @@ class TouchKeyboard(tk.Toplevel):
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
         w, h = self.winfo_reqwidth(), self.winfo_reqheight()
         x = max(0, (sw - w) // 2)
+        limit = _bottom_limit(entry, sh)                     # above the F-key bar
         bottom = entry.winfo_rooty() + entry.winfo_height()
-        y = sh - h - 4 if bottom < sh - h - 8 else 4         # never over the box
+        y = limit - h - 4 if bottom < limit - h - 8 else 4   # never over the box
         self.geometry(f"+{x}+{y}")
         self.deiconify()
         self.lift()
@@ -444,6 +445,29 @@ class KeyPanel(tk.Frame):
 for _name in ("_alive", "_in_sync", "finish", "_show", "type", "backspace", "_key", "toggle",
               "toggle_shift", "_build"):
     setattr(KeyPanel, _name, TouchKeyboard.__dict__[_name])
+
+
+_avoid: tk.Misc | None = None      # the main window's F-key bar
+
+
+def avoid(widget: tk.Misc) -> None:
+    """The keyboard is placed above ``widget`` (the F-key bar), so it never covers it."""
+    global _avoid
+    _avoid = widget
+
+
+def _bottom_limit(entry: tk.Entry, screen_h: int) -> int:
+    """Lowest y the keyboard may reach: the top of the F-key bar when the box is
+    in the main window and the bar is on screen, else the screen bottom."""
+    try:
+        if (_avoid is not None and _avoid.winfo_exists() and _avoid.winfo_viewable()
+                and entry.winfo_toplevel() is _avoid.winfo_toplevel()):
+            top = _avoid.winfo_rooty()
+            if 0 < top < screen_h:
+                return top
+    except tk.TclError:
+        pass
+    return screen_h
 
 
 def keyboard_for(entry: tk.Entry) -> TouchKeyboard:

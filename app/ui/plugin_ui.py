@@ -1,13 +1,13 @@
-"""Plugin windows (app/plugins.py does the checking):
+"""Plugin windows (app/plugins.py keeps the list):
 
   require(parent, id)  — before a plugin feature: True if it may be used,
-                         else "이 기능은 플러그인이에요… 관리자에게 문의해 주세요."
-                         with [코드 넣기].
-  PluginDialog         — [설정] → [플러그인]: which plugins are unlocked, and the
-                         box to type a code from the admin ([등록]).
+                         else "이 기능은 플러그인이에요…" with [다운로드].
+  download(parent, id) — the warning (plugins.WARNING) → install on this PC.
+  PluginDialog         — [설정] → [플러그인]: every plugin with [다운로드] /
+                         [지우기] and the warning box.
 
-Registering a code is the only time this uses the internet (background
-thread via update_ui.run_bg; widgets only on the main thread)."""
+Downloading needs no internet and no code: it is saved in data/plugins.json
+and works at once."""
 from __future__ import annotations
 
 import logging
@@ -15,124 +15,128 @@ import tkinter as tk
 
 from .. import plugins
 from . import dialogs, retro
-from .update_ui import run_bg
 
 log = logging.getLogger("salesslip")
 
 
 def locked_text(pid: str) -> str:
     name = plugins.PLUGINS[pid][0]
-    return (f"'{name}' 기능은 플러그인이에요.\n{plugins.ASK_ADMIN}\n\n"
-            "관리자에게 받은 코드가 있으면 [코드 넣기]를 눌러 주세요.")
+    return (f"'{name}' 기능은 플러그인이에요.\n"
+            "[다운로드]를 누르면 이 컴퓨터에 바로 깔려서 쓸 수 있어요.")
+
+
+def warning_text(pid: str) -> str:
+    name = plugins.PLUGINS[pid][0]
+    return (f"'{name}' 플러그인을 다운로드할까요?\n\n"
+            f"[주의]\n{plugins.WARNING}\n\n"
+            "[다운로드]를 누르면 위 내용에 동의한 거예요.")
+
+
+def download(parent, pid: str) -> bool:
+    """Show the warning; on [다운로드] install the plugin. True if it is installed now."""
+    if plugins.enabled(pid):
+        return True
+    got = dialogs.message("warn", warning_text(pid), parent,
+                          buttons=(("다운로드", "ok"), ("취소", None)), default=None)
+    if got != "ok":
+        return False
+    try:
+        plugins.install(pid)
+    except OSError:
+        log.exception("plugin download failed")
+        dialogs.error("플러그인을 저장하지 못했어요.\n프로그램 폴더에 쓸 수 있는지 확인해 주세요.", parent)
+        return False
+    return plugins.enabled(pid)
 
 
 def require(parent, pid: str) -> bool:
-    """True if plugin ``pid`` is unlocked (after typing a code here, too)."""
+    """True if plugin ``pid`` may be used (after downloading it here, too)."""
     if plugins.enabled(pid):
         return True
     got = dialogs.message("info", locked_text(pid), parent,
-                          buttons=(("코드 넣기", "code"), ("닫기", None)), default="code")
-    if got == "code":
-        PluginDialog(parent, want=pid).run()
+                          buttons=(("다운로드", "dl"), ("닫기", None)), default="dl")
+    if got == "dl":
+        download(parent, pid)
     return plugins.enabled(pid)
 
 
 class PluginDialog(dialogs._Modal):
-    """The plugin list + the code box."""
+    """Every plugin with its own [다운로드] / [지우기] button, and the warning box."""
 
-    def __init__(self, parent, want: str | None = None):
+    def __init__(self, parent, want: str | None = None, on_change=None):
         super().__init__(parent, "플러그인")
         self.want = want
+        self.on_change = on_change          # called after a download / removal
+        self.changed: set[str] = set()
         retro.label(self, "기본 판매 기능은 누구나 쓸 수 있어요.\n"
-                          "아래 기능은 플러그인이에요. 쓰고 싶으면 관리자에게 문의해 주세요.",
-                    font="bold", bg=retro.PANEL, justify="left").pack(padx=16, pady=(14, 8), anchor="w")
-        cols = tk.Frame(self, bg=retro.PANEL)          # list on the left, code + keys on the right
-        cols.pack(fill="x", padx=16)
-        left = tk.Frame(cols, bg=retro.PANEL)
-        left.pack(side="left", fill="y", anchor="n")
-        right = tk.Frame(cols, bg=retro.PANEL)
-        right.pack(side="left", fill="y", anchor="n", padx=(14, 0))
-        self.list = tk.Frame(left, bg=retro.PANEL)
-        self.list.pack(fill="x")
+                          "아래 기능은 [다운로드]를 누르면 이 컴퓨터에 바로 깔려요. (인터넷 필요 없음)",
+                    font="bold", bg=retro.PANEL, justify="left").pack(padx=16, pady=(14, 6), anchor="w")
+        warn = tk.Frame(self, bg=retro.DANGER_BG, bd=1, relief="solid")
+        warn.pack(fill="x", padx=16, pady=(0, 8))
+        retro.label(warn, "[주의]", font="bold", fg=retro.ERROR_FG, bg=warn.cget("bg")).pack(
+            anchor="w", padx=10, pady=(6, 0))
+        self.warn_lbl = retro.label(warn, plugins.WARNING, font="bold", fg=retro.ERROR_FG,
+                                    bg=warn.cget("bg"), justify="left")
+        self.warn_lbl.pack(anchor="w", padx=10, pady=(0, 6))
+        self.list = tk.Frame(self, bg=retro.PANEL)
+        self.list.pack(fill="x", padx=16)
         self.rows: dict[str, tk.Label] = {}
+        self.buttons: dict[str, tk.Button] = {}
         for pid, (name, what) in plugins.PLUGINS.items():
             row = tk.Frame(self.list, bg=retro.WHITE, bd=1, relief="solid")
             row.pack(fill="x", pady=2)
-            state = tk.Label(row, width=10, font=retro.F["bold"], bg=retro.WHITE)
-            state.pack(side="right", padx=8)
+            btn = retro.button(row, "다운로드", lambda p=pid: self.toggle(p), width=8, font="bold")
+            btn.pack(side="right", padx=(4, 8), pady=4)
+            state = tk.Label(row, width=9, font=retro.F["bold"], bg=retro.WHITE)
+            state.pack(side="right")
             retro.label(row, ("[커스텀] " if pid in plugins.CUSTOM else "") + name, font="bold",
                         fg=retro.PRIMARY if pid in plugins.CUSTOM else retro.BLACK,
                         bg=retro.WHITE).pack(anchor="w", padx=8, pady=(4, 0))
-            retro.label(row, what, font="small", fg=retro.GREY_TEXT, bg=retro.WHITE).pack(
-                anchor="w", padx=8, pady=(0, 4))
+            retro.label(row, what, font="small", fg=retro.GREY_TEXT, bg=retro.WHITE, justify="left",
+                        wraplength=420).pack(anchor="w", padx=8, pady=(0, 4))
             self.rows[pid] = state
-        self.owner_lbl = retro.label(left, "", font="small", fg=retro.GREY_TEXT, bg=retro.PANEL,
-                                     wraplength=380, justify="left")
-        self.owner_lbl.pack(anchor="w", pady=(4, 0))
-
-        retro.label(right, "관리자에게 받은 플러그인 코드", font="bold", bg=retro.PANEL).pack(
-            anchor="w", pady=(0, 2))
-        box = tk.Frame(right, bg=retro.PANEL)
-        box.pack(fill="x")
-        self.code = tk.StringVar()
-        self.entry = retro.entry(box, width=18, var=self.code, font="num")
-        self.entry.pack(side="left")
-        self.add_btn = retro.button(box, "등록", self.register, width=6, bg=retro.PRIMARY)
-        self.add_btn.pack(side="left", padx=6)
-        self.entry.bind("<Return>", lambda e: self.register())
-        retro.label(right, "예: ABCD-EFGH-JKLM  (등록할 때만 인터넷을 써요)", font="small",
-                    fg=retro.GREY_TEXT, bg=retro.PANEL).pack(anchor="w", pady=(2, 0))
-        from .touchpad import TouchPad
-        self.pad = TouchPad(right, on_enter=self.register, page="abc", upper=True, enter_text="등록")
-        self.pad.pack(pady=(6, 0))
-        self.pad.attach(self.entry)
-        self.msg = retro.label(right, "", font="normal", bg=retro.PANEL, justify="left", wraplength=400)
-        self.msg.pack(anchor="w", pady=(6, 0))
+            self.buttons[pid] = btn
+        self.msg = retro.label(self, "", font="normal", bg=retro.PANEL, justify="left", wraplength=560)
+        self.msg.pack(anchor="w", padx=16, pady=(6, 0))
         retro.button(self, "닫기", self.cancel, width=8).pack(pady=(8, 12))
-        self.first_focus = self.entry
-        self.busy = False
         self.refresh()
 
     def refresh(self):
         on = plugins.unlocked()
+        mine = plugins.installed()
         for pid, lbl in self.rows.items():
-            if pid in on:
+            btn = self.buttons[pid]
+            if pid in mine:
+                lbl.configure(text="✔ 깔려 있어요", fg=retro.GREEN)
+                btn.configure(text="지우기", bg=retro.DANGER_BG, state="normal")
+            elif pid in on:                        # unlocked some other way (owner data, code)
                 lbl.configure(text="✔ 쓸 수 있어요", fg=retro.GREEN)
+                btn.configure(text="다운로드", bg=retro.PANEL, state="disabled")
             else:
-                lbl.configure(text="잠김", fg=retro.GREY_TEXT)
-        self.owner_lbl.configure(text="오너 데이터를 받은 기기라서 기본 플러그인이 모두 풀려 있어요.\n"
-                                      "([커스텀] 기능은 따로 코드를 넣어야 해요)"
-                                 if plugins.is_owner() else "")
+                lbl.configure(text="안 깔림", fg=retro.GREY_TEXT)
+                btn.configure(text="다운로드", bg=retro.PRIMARY, state="normal")
 
     def say(self, text, error=False):
         self.msg.configure(text=text, fg=retro.ERROR_FG if error else retro.GREEN)
 
-    def register(self):
-        if self.busy:
-            return
-        code = plugins.clean_code(self.code.get())
-        if not code:
-            self.say("코드를 다시 확인해 주세요. (영어와 숫자 12자리, 예: ABCD-EFGH-JKLM)", True)
-            self.entry.focus_set()
-            return
-        self.code.set(code)
-        self.busy = True
-        self.add_btn.configure(state="disabled")
-        self.say("코드를 확인하는 중… (인터넷 사용)")
-
-        def ok(ids):
-            self.busy = False
-            self.add_btn.configure(state="normal")
-            self.refresh()
-            self.code.set("")
-            self.say(f"플러그인이 풀렸어요! ({plugins.names(ids)})")
-
-        def failed(e):
-            self.busy = False
-            self.add_btn.configure(state="normal")
-            if isinstance(e, plugins.PluginError):
-                self.say(str(e), True)
-            else:
-                log.error("plugin code failed: %r", e)
-                self.say(plugins.FAILED, True)
-        run_bg(self, lambda: plugins.activate(code), ok, failed)
+    def toggle(self, pid: str):
+        name = plugins.PLUGINS[pid][0]
+        if pid in plugins.installed():
+            if not dialogs.yesno(f"'{name}' 플러그인을 지울까요?\n"
+                                 "(지금까지 저장된 기록은 그대로 남아요. 다시 다운로드하면 또 쓸 수 있어요)", self):
+                return
+            try:
+                plugins.uninstall(pid)
+            except OSError:
+                log.exception("plugin remove failed")
+                self.say("지우지 못했어요. 프로그램 폴더에 쓸 수 있는지 확인해 주세요.", True)
+                return
+            self.say(f"'{name}' 플러그인을 지웠어요.")
+        else:
+            if not download(self, pid):
+                return
+            self.say(f"'{name}' 플러그인을 다운로드했어요! 바로 쓸 수 있어요.")
+        self.changed.add(pid)
+        self.refresh()
+        if self.on_change:
+            self.on_change(pid)

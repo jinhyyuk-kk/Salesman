@@ -39,12 +39,24 @@ def set_mode(conn, on: bool) -> None:
         ensure_ticket_product(conn)
 
 
-def ensure_ticket_product(conn) -> bool:
-    """The first time the ticket mode is used: a 입장권 product (0원, change the
-    price in F2 상품). Never again after that (a hidden one stays hidden).
-    Returns True when it was made now."""
-    if models.get_setting(conn, "ticket_seeded", "") == "1":
+def ticket_ready(conn) -> bool:
+    """True once the 입장권 product was set up (its price chosen)."""
+    return models.get_setting(conn, "ticket_seeded", "") == "1"
+
+
+def needs_price(conn) -> bool:
+    """입장권 POS is on but its price was never chosen (ask before selling)."""
+    return mode_on(conn) and not ticket_ready(conn)
+
+
+def ensure_ticket_product(conn, price: int = 0) -> bool:
+    """The first time the ticket mode is used: a 입장권 product at ``price``
+    (the price the user chose; it can be changed later in F2 상품). Never again
+    after that (a hidden one stays hidden). A 입장권 product that already
+    exists is left as it is. Returns True when it was made now."""
+    if ticket_ready(conn):
         return False
+    price = models.parse_price(price)
     with transaction(conn):
         models.ensure_category(conn, TICKET_CATEGORY)
         have = conn.execute("SELECT 1 FROM products WHERE category = ? AND active = 1 AND is_set = 0",
@@ -55,10 +67,17 @@ def ensure_ticket_product(conn) -> bool:
             n = 2
             while conn.execute("SELECT 1 FROM products WHERE name = ?", (name,)).fetchone():
                 name, n = f"입장권 {n}", n + 1
-            models.add_product(conn, name, 0, TICKET_CATEGORY, True)
+            models.add_product(conn, name, price, TICKET_CATEGORY, True)
             made = True
         models.set_setting(conn, "ticket_seeded", "1")
     return made
+
+
+def ticket_price(conn) -> int | None:
+    """Price of the (first) 입장권 product, None if there is none."""
+    row = conn.execute("SELECT price FROM products WHERE category = ? AND active = 1 AND is_set = 0 "
+                       "ORDER BY id LIMIT 1", (TICKET_CATEGORY,)).fetchone()
+    return None if row is None else int(row[0])
 
 
 def ticket_units(conn, lines) -> list[dict]:

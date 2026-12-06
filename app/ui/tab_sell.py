@@ -132,11 +132,12 @@ class SellTab(Tab):
         from .. import counting
         ticket = counting.mode_on(self.conn)
         if ticket:                                 # 입장권 POS: there is a 입장권 to sell
-            if counting.ensure_ticket_product(self.conn):
-                self.app.flash_status("입장권 상품을 만들었어요. 가격은 [F2 상품]에서 바꿔 주세요.", 8000)
+            if not counting.ticket_ready(self.conn) and not getattr(self, "_price_asked", False):
+                self._price_asked = True           # once per run: the price comes first
+                self.frame.after_idle(self._ask_ticket_price)
             if not getattr(self, "_ticket_mode", False):
                 self.filter = counting.TICKET_CATEGORY   # opens on the 입장권 buttons
-        self._ticket_mode = ticket
+        self._ticket_mode = ticket and counting.ticket_ready(self.conn)   # filter set again once made
         removed = self.cart.refresh_from_db()
         for _, _, b, _ in self.buttons:
             b.destroy()
@@ -613,6 +614,16 @@ class SellTab(Tab):
         if push:
             self.update_totals()
 
+    def _ask_ticket_price(self):
+        """입장권 POS without a price yet: ask it (the 입장권 product is made then)."""
+        from .. import counting
+        from . import counting_ui
+        try:
+            if self.frame.winfo_exists() and counting.needs_price(self.conn):
+                counting_ui.setup_tickets(self.app)
+        except tk.TclError:
+            pass
+
     def checkout(self, parent=None):
         parent = parent or self.pay_dialog or self.app.root
         if self.cart.is_empty():
@@ -653,6 +664,10 @@ class SellTab(Tab):
             units = counting.ticket_units(self.conn, self.cart.lines)
             if units:
                 from . import counting_ui
+                if any(u["price"] == 0 for u in units) and not dialogs.yesno(
+                        "입장권 가격이 0원이에요. 그래도 0원으로 팔까요?\n"
+                        "(가격은 [F2 상품]에서 바꿀 수 있어요)", parent):
+                    return
                 names = counting_ui.ask_names(parent, units)
                 if names is None:              # 판매 취소: nothing is saved, the cart stays
                     return

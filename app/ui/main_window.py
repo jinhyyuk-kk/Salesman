@@ -180,6 +180,9 @@ class App:
         # F-key bar (bottom) is packed before the body so it always stays visible
         fbar = tk.Frame(root, bg=retro.BG, relief="flat", bd=2)
         fbar.pack(side="bottom", fill="x")
+        self.fbar = fbar
+        from . import touchkb
+        touchkb.avoid(fbar)              # the screen keyboard stays above the F-keys
         self.fkeys = {}
         keys = [("F1", "판매", lambda: self.show_tab("sell")),
                 ("F2", "상품", lambda: self.show_tab("products")),

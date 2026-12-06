@@ -1,16 +1,11 @@
-"""오너 데이터 (owner data): the real shop's menu, prices, settings and ad
-pictures are not inside this program. They are kept on the owner's own server
-(a Cloudflare Worker, repository Salesman-admin). On the first-run screen
-"혹시 오너이신가요?" → the owner ID and password → the server checks them and
-sends the data (a zip), which is put into this program.
+"""오너 데이터 (owner data): a shop's menu, prices, sets, settings and ad
+pictures in one zip file (e.g. 지혜's 22). [설정] → [데이터 불러오기] (or the
+first-run screen) → pick the zip → everything is put in at once. No internet.
 
-The ID and password are made by the owner on the server itself the first time
-it starts; they are not in this program. The server stores only a hash of the
-password and blocks a place that guesses too often.
-
-Inside (a zip): ``menu.json`` and ``ads/<pictures>``. See ``build_zip``.
-Without internet nothing happens; it runs only when the owner asks for it.
-No tkinter here.
+Inside the zip: ``menu.json`` and ``ads/<pictures>`` (``source/`` is kept
+for the owner and not used). See ``build_zip`` and tools/make_owner_pack.py.
+menu.json may also have "plugins": [ids] (downloaded on this PC after the
+warning) and "skin": "cute" etc. No tkinter here.
 """
 from __future__ import annotations
 
@@ -18,8 +13,6 @@ import io
 import json
 import logging
 import os
-import urllib.error
-import urllib.request
 import zipfile
 
 from . import models
@@ -27,24 +20,15 @@ from .db import transaction
 
 log = logging.getLogger("salesslip")
 
-# the owner's server (Cloudflare Worker). "" = not set up yet.
-WORKER_URL = ""
-API_PATH = "/api/owner"
-CODE_PATH = "/api/code"          # the 6-digit code from a 코드 받기 link page
 MAX_SIZE = 50 * 1024 * 1024
-TIMEOUT = 20
 AD_EXTS = (".jpg", ".jpeg", ".png", ".gif")
 # settings copied from the owner file (never passwords, links, devices…)
 SETTINGS = ("group_sets", "cash_hundreds", "pay_methods", "table_on", "table_chars",
             "table_char_names")
 
-NO_NET = "인터넷에 연결되어 있지 않아요. 연결한 뒤 다시 해 주세요."
-NOT_READY = "오너 서버가 아직 준비되지 않았어요."
-WRONG = "아이디나 비밀번호가 맞지 않아요."
-TOO_MANY = "너무 많이 시도했어요. 잠시 뒤에 다시 해 주세요. (많이 틀리면 15분 동안 막혀요)"
-BROKEN = "받은 오너 데이터가 망가졌어요. 다시 해 주세요."
-FAILED = "오너 데이터를 받지 못했어요. 잠시 뒤에 다시 해 주세요."
-WRONG_CODE = "코드가 맞지 않거나 시간이 지났어요.\n코드 받기 사이트에서 새 코드를 만들어 넣어 주세요."
+BROKEN = "이 파일은 매출 전표기 데이터 파일이 아니거나 망가졌어요."
+TOO_BIG = "파일이 너무 커요. (50MB까지)"
+CANT_READ = "파일을 열 수 없어요. 다른 프로그램에서 열려 있는지 확인해 주세요."
 
 
 class OwnerError(Exception):
@@ -86,75 +70,20 @@ def read_zip(data: bytes) -> tuple[dict, dict[str, bytes]]:
     return menu, ads
 
 
-def api_url(base: str | None = None) -> str:
-    base = (WORKER_URL if base is None else base).strip().rstrip("/")
-    if not base.startswith("https://"):
-        raise OwnerError(NOT_READY)
-    return base + API_PATH
-
-
-def clean_code(text: str) -> str:
-    """'123 456' / '123-456' -> '123456'; '' when it is not 6 digits."""
-    digits = "".join(ch for ch in str(text) if ch.isdigit())
-    return digits if len(digits) == 6 else ""
-
-
-def download(user_id: str, password: str, base: str | None = None, opener=None) -> bytes:
-    """Ask the owner server: the ID and password → the owner data (zip bytes).
-    This computer's device number goes along: the server answers with a
-    license for every plugin (header X-Plugin-License), kept by app/plugins.py."""
-    return _post(api_url(base), {"id": user_id, "password": password},
-                 {401: WRONG, 429: TOO_MANY, 503: NOT_READY, 404: NOT_READY}, opener)
-
-
-def download_code(code: str, base: str | None = None, opener=None) -> bytes:
-    """The 6-digit code (made on the server's 코드 받기 page) → the owner data."""
-    code = clean_code(code)
-    if not code:
-        raise OwnerError(WRONG_CODE)
-    url = api_url(base)[:-len(API_PATH)] + CODE_PATH
-    return _post(url, {"code": code}, {404: WRONG_CODE, 400: WRONG_CODE, 429: TOO_MANY,
-                                       503: NOT_READY}, opener)
-
-
-def _post(url: str, payload: dict, errors: dict, opener=None) -> bytes:
-    from . import plugins
-    body = json.dumps({**payload, "device": plugins.device_id()}).encode("utf-8")
-    req = urllib.request.Request(url, data=body, method="POST", headers={
-        "Content-Type": "application/json", "User-Agent": "SalesSlip-owner"})
+def load_file(path: str) -> tuple[dict, dict[str, bytes]]:
+    """Read an owner data zip from the disk (for a background thread).
+    OwnerError with a simple Korean message if it cannot be used."""
     try:
-        with (opener or urllib.request.urlopen)(req, timeout=TIMEOUT) as r:
-            data = r.read(MAX_SIZE + 1)
-            lic = (getattr(r, "headers", None) or {}).get("X-Plugin-License")
-    except urllib.error.HTTPError as e:
-        msg = errors.get(e.code)
-        if msg is None:
-            log.warning("owner data: HTTP %s", e.code)
-            msg = FAILED
-        raise OwnerError(msg) from None
-    except (urllib.error.URLError, OSError) as e:
-        log.info("owner data: no connection (%s)", e)
-        raise OwnerError(NO_NET) from None
-    if len(data) > MAX_SIZE:
-        raise OwnerError(BROKEN)
-    if lic:
-        try:
-            plugins.add_license(lic)            # the owner: every plugin unlocked
-        except plugins.PluginError:
-            log.warning("owner data: plugin license not valid")
-        except OSError:
-            log.exception("owner data: plugin license not saved")
-    return data
-
-
-def fetch(user_id: str, password: str, base: str | None = None, opener=None) -> tuple[dict, dict[str, bytes]]:
-    """Download + read (for a background thread: no database, no tkinter)."""
-    return read_zip(download(user_id, password, base, opener))
-
-
-def fetch_code(code: str, base: str | None = None, opener=None) -> tuple[dict, dict[str, bytes]]:
-    """Same with the 6-digit code."""
-    return read_zip(download_code(code, base, opener))
+        size = os.path.getsize(path)
+        if size > MAX_SIZE:
+            raise OwnerError(TOO_BIG)
+        with open(path, "rb") as f:
+            data = f.read()
+    except OwnerError:
+        raise
+    except OSError:
+        raise OwnerError(CANT_READ) from None
+    return read_zip(data)
 
 
 # ------------------------------------------------------------------- apply
