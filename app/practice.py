@@ -365,3 +365,42 @@ class PracticeCoach(link._Base):
                 self._send(msg, [ip])
             self._wake.wait(CMD_RESEND if todo else 1.0)
             self._wake.clear()
+
+
+class AdminWatch(link._Base):
+    """In the 체험판 window: notices the 관리자 PC — another laptop whose program
+    sends roles to connected laptops ("assign" packets on ``link.DEVICE_PORT``).
+    Then the 체험판 locks itself (app/ui/exam_lock.py). Only listens; sends nothing.
+    Packets from this PC itself are ignored (the admin PC's own 체험판 is not locked)."""
+
+    def __init__(self, listen_port: int = link.DEVICE_PORT, ignore_own: bool = True):
+        super().__init__("", (), listen_port, 0, use_broadcast=False)
+        self.ignore_own = ignore_own
+        self._admin: str | None = None       # name of the 관리자 PC once heard
+        self._own: set[str] = set()
+        self._own_at = -1e9
+
+    def seen(self) -> str | None:
+        """None until a 관리자 PC was heard; then its name ('' if it sent none)."""
+        with self._lock:
+            return self._admin
+
+    def _own_ips(self) -> set[str]:
+        now = time.monotonic()
+        if now - self._own_at > 10:          # adapters change when Wi-Fi joins
+            self._own = set(link.local_ipv4())
+            self._own_at = now
+        return self._own
+
+    def _handle(self, msg, ip):
+        if msg.get("t") != "assign" or not isinstance(msg.get("devs"), dict):
+            return
+        if self.ignore_own and (ip.startswith("127.") or ip in self._own_ips()):
+            return
+        with self._lock:
+            if self._admin is None:
+                self._admin = str(msg.get("admin") or "")[:40]
+
+    def _send_loop(self):
+        while not self._stop.is_set():
+            self._stop.wait(1.0)

@@ -47,6 +47,7 @@ SHOP = "지혜's 22"
 NOT_HERE = ("체험판은 지혜's 22 데이터가 들어 있는 반에서만 할 수 있어요.\n"
             "[설정] → [데이터 불러오기]로 지혜's 22 파일을 먼저 넣어 주세요.")
 QUICK_CASH = (1000, 5000, 10000, 50000)
+UNLOCKED = False      # set once the admin opened the 수험용 lock (passed on to a restarted window)
 
 
 def josa(word: str, pair: str) -> str:
@@ -142,7 +143,10 @@ def command(role: str = "", menu_path: str = "", then: str = "") -> list[str]:
         main = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                             "main.py")
         cmd = [sys.executable, main]
-    cmd.append("--tutorial")
+    from .. import paths
+    cmd += ["--data-dir", paths.data_dir(create=False), "--tutorial"]
+    if UNLOCKED:                      # the admin already opened the 수험용 lock in this 체험판
+        cmd.append("--tutorial-unlocked")
     if role:
         cmd += ["--tutorial-role", role]
     if menu_path:
@@ -224,9 +228,32 @@ def parse_then(text: str):
         return None
 
 
-def run(role: str = "", menu_path: str = "", then: str = "") -> int:
+def admin_hash(data_dir: str) -> str:
+    """The admin password (hash only) of the real sales file in ``data_dir``,
+    read without changing anything. '' if there is none."""
+    import sqlite3
+    from urllib.request import pathname2url
+    path = os.path.join(data_dir, "sales.db")
+    if not os.path.exists(path):
+        return ""
+    try:
+        c = sqlite3.connect(f"file:{pathname2url(os.path.abspath(path))}?mode=ro", uri=True, timeout=3)
+        try:
+            row = c.execute("SELECT value FROM settings WHERE key = 'admin_password'").fetchone()
+        finally:
+            c.close()
+    except sqlite3.Error:
+        log.exception("practice: admin password not read")
+        return ""
+    return str(row[0]) if row and row[0] else ""
+
+
+def run(role: str = "", menu_path: str = "", then: str = "", unlocked: bool = False) -> int:
     """``--tutorial``: the whole 체험판 program."""
+    global UNLOCKED
     from .. import db, guard, paths
+    UNLOCKED = bool(unlocked)
+    pw_hash = admin_hash(paths.data_dir(create=False))     # before the throwaway folder takes over
     tmp = tempfile.mkdtemp(prefix="salesslip_practice_")
     paths.set_data_dir(tmp)
     guard.setup_logging()
@@ -245,7 +272,7 @@ def run(role: str = "", menu_path: str = "", then: str = "") -> int:
             root.withdraw()
             dialogs.info(NOT_HERE, root)
             return 1
-        tut = Tutorial(root, conn, menu_path)
+        tut = Tutorial(root, conn, menu_path, pw_hash=pw_hash)
         tut.start(role)
         cmd = parse_then(then)
         if cmd:
@@ -317,8 +344,12 @@ class Bubble(tk.Frame):
 
 
 class Tutorial:
-    def __init__(self, root, conn, menu_path: str = ""):
+    def __init__(self, root, conn, menu_path: str = "", pw_hash: str = ""):
         self.root = root
+        self.pw_hash = pw_hash           # this PC's admin password: opens the 수험용 lock
+        self.watch = practice.AdminWatch()
+        self.lock = None                 # the 수험용 lock screen while it is shown
+        self._watch_tries = 0
         self.conn = conn
         self.menu_path = menu_path
         self.handed_on = False           # True: a restarted 체험판 window took the menu file over
@@ -341,6 +372,7 @@ class Tutorial:
     # ----------------------------------------------------------- program
     def start(self, role: str = ""):
         self._listen()
+        self._watch()
         self._poll()
         {"door": self.show_door, "kitchen": self.show_kitchen,
          "cashier": self.show_cashier}.get(role, self.show_menu)()
@@ -357,12 +389,47 @@ class Tutorial:
         else:
             log.warning("practice: no coach link (%s)", self.trainee.error)
 
-    def stop(self):
-        self._closed = True
+    def _watch(self):
+        """Listen for the 관리자 PC. (The port may be busy for a moment after a restart,
+        or for good when this PC also runs as a connected laptop: then try now and then.)"""
+        if self._closed or UNLOCKED:
+            return
+        if self.watch.start():
+            return
+        self._watch_tries += 1
+        if self._watch_tries == 12:
+            log.warning("practice: cannot listen for the admin PC (%s)", self.watch.error)
+        self.root.after(500 if self._watch_tries < 12 else 10000, self._watch)
+
+    def lock_screen(self):
+        """The 관리자 PC is here: 수험용 lock until the admin types the password."""
+        from . import exam_lock
+        if self.lock is not None or UNLOCKED:
+            return
+        log.info("practice: admin PC found (%s), exam lock on", self.watch.seen())
+        self.lock = exam_lock.ExamLock(self.root, self.pw_hash, on_open=self._opened)
+
+    def _opened(self):
+        global UNLOCKED
+        UNLOCKED = True
+        self.lock = None
         try:
-            self.trainee.stop()
+            self.watch.stop()
         except Exception:
             pass
+        try:
+            self.root.deiconify()
+        except tk.TclError:
+            pass
+        _to_front(self.root)
+
+    def stop(self):
+        self._closed = True
+        for part in (self.trainee, self.watch):
+            try:
+                part.stop()
+            except Exception:
+                pass
 
     def quit(self):
         self.stop()
@@ -597,6 +664,8 @@ class Tutorial:
         if self._closed:
             return
         try:
+            if self.lock is None and not UNLOCKED and self.watch.seen() is not None:
+                self.lock_screen()
             for cmd in self.trainee.pop_commands():
                 self.do(cmd["op"], cmd.get("no"))
             if self.coach_lbl is not None and self.coach_lbl.winfo_exists():

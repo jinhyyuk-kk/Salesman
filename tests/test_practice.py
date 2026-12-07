@@ -245,6 +245,7 @@ def tut(data_dir, monkeypatch):
     owner.apply(conn, MENU)
     t = tutorial.Tutorial(root, conn, "menu.json")
     t.trainee = practice.PracticeTrainee("test", listen_port=0, send_port=47998, use_broadcast=False)
+    t.watch = practice.AdminWatch(listen_port=0)
     t.start("")
     root.update()
     yield t, calls, answers
@@ -358,6 +359,7 @@ def test_cashier_guide_follows_a_real_sale(data_dir, monkeypatch):
                             ids["식혜"] if len(opts) > 1 else opts[0][0] for _, opts in slots))
     t = tutorial.Tutorial(root, conn, "menu.json")
     t.trainee = practice.PracticeTrainee("test", listen_port=0, send_port=47998, use_broadcast=False)
+    t.watch = practice.AdminWatch(listen_port=0)
     try:
         t.start("cashier")
         g = t.guide
@@ -548,3 +550,124 @@ def test_coach_switch_while_stock_window_is_open(tut, monkeypatch):
     assert t.screen == "door" and kitchen.closed
     t.root.update()
     assert errors == []
+
+
+# ------------------------------------------------- 수험용 lock (관리자 PC)
+def _assign(admin="선생님 PC"):
+    return {"m": practice.link.MAGIC, "t": "assign", "code": "1234", "devs": {}, "kiosk": False,
+            "admin": admin}
+
+
+def test_admin_watch_hears_only_another_admin_pc(monkeypatch):
+    w = practice.AdminWatch(listen_port=0)
+    monkeypatch.setattr(practice.link, "local_ipv4", lambda: ["192.168.0.10"])
+    w._handle({"m": practice.link.MAGIC, "t": "state", "code": "", "s": {}}, "192.168.0.50")
+    w._handle(_assign(), "127.0.0.1")              # this PC itself
+    w._handle(_assign(), "192.168.0.10")
+    w._handle(dict(_assign(), devs="x"), "192.168.0.50")
+    assert w.seen() is None
+    w._handle(_assign(), "192.168.0.50")
+    assert w.seen() == "선생님 PC"
+    w._handle(_assign("다른 PC"), "192.168.0.51")   # the first one is kept
+    assert w.seen() == "선생님 PC"
+
+
+def test_admin_watch_over_the_network():
+    import socket
+    w = practice.AdminWatch(listen_port=0, ignore_own=False)
+    assert w.start()
+    try:
+        port = w._sock.getsockname()[1]
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.sendto(practice.link.encode("assign", "1234", devs={"a" * 12: "pos"}, kiosk=False, admin="관리자"),
+                 ("127.0.0.1", port))
+        s.close()
+        for _ in range(40):
+            if w.seen() is not None:
+                break
+            time.sleep(0.05)
+        assert w.seen() == "관리자"
+    finally:
+        w.stop()
+
+
+def test_admin_hash_is_read_from_the_real_file(tmp_path):
+    from app.ui import tutorial
+    assert tutorial.admin_hash(str(tmp_path)) == ""
+    c = db.connect(str(tmp_path / "sales.db"))
+    m.set_password(c, "4321")
+    c.close()
+    h = tutorial.admin_hash(str(tmp_path))
+    assert h.startswith("pbkdf2_sha256$") and m.verify_password_hash("4321", h)
+
+
+def test_exam_lock_opens_only_with_the_admin_password(data_dir, monkeypatch):
+    from conftest import new_tk_root
+    pytest.importorskip("tkinter")
+    from app.ui import exam_lock, retro
+    root = new_tk_root()
+    retro.init(root)
+    opened = []
+    try:
+        lock = exam_lock.ExamLock(root, m.hash_password("4321"), on_open=lambda: opened.append(1))
+        root.update()
+        texts = _texts(lock.win)
+        for line in exam_lock.LINES:
+            assert "* " + line in texts
+        assert lock.win.cget("bg") == "#FFFFFF"
+        assert "all" not in lock.entry.bindtags()          # no 체험판 shortcut fires while typing
+        lock.win.protocol("WM_DELETE_WINDOW")                # the X does nothing
+        lock.show_form()
+        lock.pw.set("1111")
+        assert not lock.check() and lock.msg.cget("text") == exam_lock.WRONG
+        for _ in range(exam_lock.MAX_TRIES - 1):
+            lock.pw.set("1111")
+            lock.check()
+        assert "30초" in lock.msg.cget("text")
+        lock.pw.set("4321")
+        assert not lock.check()                             # still waiting
+        lock.wait_until = 0
+        lock.pw.set("4321")
+        assert lock.check() and opened == [1] and not lock.win.winfo_exists()
+        # no password on this PC: [확인] opens it
+        lock2 = exam_lock.ExamLock(root, "", on_open=lambda: opened.append(2))
+        lock2.show_form()
+        assert lock2.msg.cget("text") == exam_lock.NO_PW
+        assert lock2.check() and opened == [1, 2]
+    finally:
+        root.destroy()
+
+
+def test_tutorial_locks_when_the_admin_pc_is_heard(tut):
+    from app.ui import tutorial
+    t, calls, answers = tut
+    t.pw_hash = m.hash_password("4321")
+    try:
+        t._poll()
+        assert t.lock is None
+        t.watch._admin = "선생님 PC"
+        t._poll()
+        assert t.lock is not None and t.lock.win.winfo_exists()
+        lock = t.lock
+        t._poll()
+        assert t.lock is lock                              # only one lock screen
+        lock.show_form()
+        lock.pw.set("4321")
+        assert lock.check()
+        assert t.lock is None and tutorial.UNLOCKED
+        assert "--tutorial-unlocked" in tutorial.command("cashier", "/tmp/x.json")
+        t._poll()
+        assert t.lock is None                              # stays open in this 체험판
+    finally:
+        tutorial.UNLOCKED = False
+    assert "--tutorial-unlocked" not in tutorial.command("cashier", "/tmp/x.json")
+
+
+def test_command_line_keeps_the_real_data_folder(data_dir):
+    from app.ui import tutorial
+    import main
+    cmd = tutorial.command("", "/tmp/x.json")
+    i = cmd.index("--data-dir")
+    assert cmd[i + 1] == str(data_dir) and cmd.index("--tutorial") > i
+    a = main.parse_args(cmd[cmd.index("--data-dir"):] + ["--tutorial-unlocked"])
+    assert a.tutorial and a.tutorial_unlocked and a.data_dir == str(data_dir)
