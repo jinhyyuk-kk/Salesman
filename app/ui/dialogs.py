@@ -20,7 +20,19 @@ def _kind(kind):
 
 
 def _parent(parent):
-    return parent if parent is not None else tk._get_default_root("dialog")
+    """The window to open over. A window that is already closed (e.g. the pay
+    window, while its 판매 완료 was still running) falls back to the main window."""
+    if parent is not None:
+        try:
+            if parent.winfo_exists():
+                return parent
+        except tk.TclError:
+            pass
+        try:
+            return parent._root()
+        except (tk.TclError, AttributeError):
+            pass
+    return tk._get_default_root("dialog")
 
 
 class _Modal(tk.Toplevel):

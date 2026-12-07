@@ -329,6 +329,16 @@ def test_coach_commands_switch_screens(tut):
     assert t.screen == "menu"
     t.do("cashier")                                    # the sell screen needs a fresh window
     assert calls["launch"][-1][0] == "cashier" and t.handed_on
+    t.screen = "cashier"                               # (as in that fresh window)
+    t.do("seat", 4)                                    # comes along to the 문지기 window, not lost
+    assert calls["launch"][-1] == ("door", t.root, "menu.json", "seat:4")
+
+
+def test_parse_then():
+    from app.ui.tutorial import parse_then
+    assert parse_then("seat:4") == ("seat", 4)
+    assert parse_then("leave_random:") == ("leave_random", None)
+    assert parse_then("door:1") is None and parse_then("seat:x") is None and parse_then("") is None
 
 
 def test_cashier_guide_follows_a_real_sale(data_dir, monkeypatch):
@@ -502,3 +512,19 @@ def test_settings_buttons_only_open_with_jihye_data(data_dir, monkeypatch):
         app.stop_timers()
         root.destroy()
         conn.close()
+
+
+def test_message_over_a_closed_window_opens_over_the_main_window(data_dir):
+    from conftest import new_tk_root
+    tk = pytest.importorskip("tkinter")
+    from app.ui import dialogs, retro
+    root = new_tk_root()
+    retro.init(root)
+    try:
+        gone = tk.Toplevel(root)
+        gone.destroy()
+        assert dialogs._parent(gone) is root
+        root.after(300, lambda: [w.destroy() for w in root.winfo_children() if isinstance(w, tk.Toplevel)])
+        dialogs.warn("받은 돈이 1,000원 모자라요.", gone)          # used to raise "bad window path name"
+    finally:
+        root.destroy()

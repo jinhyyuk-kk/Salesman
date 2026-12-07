@@ -134,7 +134,7 @@ KITCHEN_DONE = ("잘했어요! 계산대에 알림이 가면 계산하는 사람
                 "주방은 이것만 하면 돼요. 테이블 그림은 안 봐도 돼요.")
 
 
-def command(role: str = "", menu_path: str = "") -> list[str]:
+def command(role: str = "", menu_path: str = "", then: str = "") -> list[str]:
     """How to start the 체험판 as its own program (exe or python main.py)."""
     if getattr(sys, "frozen", False):
         cmd = [sys.executable]
@@ -147,6 +147,8 @@ def command(role: str = "", menu_path: str = "") -> list[str]:
         cmd += ["--tutorial-role", role]
     if menu_path:
         cmd += ["--tutorial-menu", menu_path]
+    if then:                          # a coach's table command that came on the 계산 screen
+        cmd += ["--tutorial-do", then]
     return cmd
 
 
@@ -174,10 +176,10 @@ def open_from(conn, parent) -> bool:
     return launch("", parent, path)
 
 
-def launch(role: str = "", parent=None, menu_path: str = "") -> bool:
+def launch(role: str = "", parent=None, menu_path: str = "", then: str = "") -> bool:
     """Open the 체험판 window (a separate program: the real sales stay untouched)."""
     try:
-        subprocess.Popen(command(role, menu_path), close_fds=True)
+        subprocess.Popen(command(role, menu_path, then), close_fds=True)
         return True
     except OSError:
         log.exception("tutorial start failed")
@@ -211,7 +213,18 @@ def _to_front(root):
         pass
 
 
-def run(role: str = "", menu_path: str = "") -> int:
+def parse_then(text: str):
+    """'seat:3' -> ('seat', 3); anything else -> None."""
+    op, _, no = str(text or "").partition(":")
+    if op not in ("seat", "leave", "seat_random", "leave_random", "reset"):
+        return None
+    try:
+        return op, (int(no) if no else None)
+    except ValueError:
+        return None
+
+
+def run(role: str = "", menu_path: str = "", then: str = "") -> int:
     """``--tutorial``: the whole 체험판 program."""
     from .. import db, guard, paths
     tmp = tempfile.mkdtemp(prefix="salesslip_practice_")
@@ -234,6 +247,9 @@ def run(role: str = "", menu_path: str = "") -> int:
             return 1
         tut = Tutorial(root, conn, menu_path)
         tut.start(role)
+        cmd = parse_then(then)
+        if cmd:
+            tut.do(*cmd)
         root.after(300, lambda: _to_front(root))
         root.mainloop()
     finally:
@@ -355,10 +371,11 @@ class Tutorial:
         except tk.TclError:
             pass
 
-    def restart(self, role: str):
-        """For 계산 (the real sell screen fills the window): start a fresh 체험판."""
+    def restart(self, role: str, then: str = ""):
+        """For 계산 (the real sell screen fills the window): start a fresh 체험판.
+        ``then``: a coach's table command to do there ('seat:3'), so it is not lost."""
         self.stop()
-        if launch(role, self.root, self.menu_path):
+        if launch(role, self.root, self.menu_path, then):
             self.handed_on = True
             self.quit()
 
@@ -607,7 +624,7 @@ class Tutorial:
                 self.show_cashier()
         else:                                  # a table command: on the 문지기 screen
             if self.screen == "cashier":
-                self.restart("door")
+                self.restart("door", f"{op}:{'' if no is None else int(no)}")
                 return
             if self.screen != "door":
                 self.show_door(coach=True)

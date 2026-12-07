@@ -39,6 +39,7 @@ def parse_args(argv=None):
     p.add_argument("--tutorial", action="store_true", help="체험판 (practice on pretend data)")
     p.add_argument("--tutorial-role", default="", help=argparse.SUPPRESS)
     p.add_argument("--tutorial-menu", default="", help=argparse.SUPPRESS)
+    p.add_argument("--tutorial-do", default="", help=argparse.SUPPRESS)
     p.add_argument("--out", default="screenshots")
     p.add_argument("--shots", default="all", help="comma separated shot names (screenshot mode)")
     return p.parse_args(argv)
@@ -175,7 +176,7 @@ def main(argv=None) -> int:
     paths.set_data_dir(args.data_dir)
     if args.tutorial:                    # 체험판: its own throwaway data folder
         from app.ui import tutorial
-        return tutorial.run(args.tutorial_role, args.tutorial_menu)
+        return tutorial.run(args.tutorial_role, args.tutorial_menu, args.tutorial_do)
     if args.check_update:
         from app import updater
         return updater.run_cli(args.branch, args.update_log)
