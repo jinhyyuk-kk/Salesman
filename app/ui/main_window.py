@@ -691,6 +691,9 @@ class App:
         if self.link is not None:
             self.link.stop()
             self.link = None
+        if getattr(self, "live", None) is not None:
+            self.live.stop()
+            self.live = None
         if self.watchdog:
             self.watchdog.stop()
         self.stop_timers()

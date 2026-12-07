@@ -110,6 +110,16 @@ class SettingsTab(Tab):
         self._hint(retro.label(box, "지혜's 22 메뉴로 전표콩이 역할마다 알려 줘요. 진짜 판매에는 남지 않아요.",
                                font="small", fg=retro.GREY_TEXT, justify="left", wraplength=440),
                    anchor="w", padx=8, pady=(0, 6))
+        # 실시간 화면: the site shows this window (the site makes the 6-digit code)
+        box = self._box()
+        row = tk.Frame(box, bg=retro.PANEL)
+        row.pack(fill="x", padx=8, pady=(6, 2))
+        retro.label(row, "실시간 화면", font="title").pack(side="left")
+        retro.button(row, "화면 보내기", self.open_live, bg=retro.INFO_BG).pack(side="left", padx=(8, 4))
+        retro.button(row, "사이트 주소", self.edit_live_site).pack(side="left")
+        self._hint(retro.label(box, "사이트 [실시간 화면]에서 코드를 만들고 여기에 넣으면, 이 창이 사이트에 보여요.",
+                               font="small", fg=retro.GREY_TEXT, justify="left", wraplength=440),
+                   anchor="w", padx=8, pady=(0, 6))
         # the user's own character pictures (instead of 전표콩)
         box = self._box()
         head = tk.Frame(box, bg=retro.PANEL)
@@ -736,6 +746,19 @@ class SettingsTab(Tab):
     def reset_character(self):
         character_ui.reset(self.app.root)
         self.show_character()
+
+    def open_live(self):
+        from . import live_ui
+        live_ui.start(self.app)
+
+    def edit_live_site(self):
+        from . import live_ui
+        text = dialogs.ask_text(self.app.root, "실시간 화면 사이트 주소", title="사이트 주소",
+                                initial=live_ui.site(self.conn), width=34)
+        if text is None:
+            return
+        models.set_setting(self.conn, live_ui.SITE_KEY, live_ui.live.clean_site(text))
+        self.app.flash_status("사이트 주소를 바꿨어요.")
 
     def open_tutorial(self):
         from . import tutorial
