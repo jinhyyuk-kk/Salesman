@@ -105,7 +105,7 @@ class SettingsTab(Tab):
         box = self._box()
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=(6, 2))
-        retro.label(row, "체험판 (연습하기)", font="title").pack(side="left")
+        retro.label(row, "체험판" if retro.BIG else "체험판 (연습하기)", font="title").pack(side="left")
         retro.button(row, "체험판 들어가기", self.open_tutorial, bg=retro.OK_BG).pack(side="left", padx=(8, 4))
         retro.button(row, "체험판 지시하기", self.open_coach, bg=retro.WARM_BG).pack(side="left")
         self._hint(retro.label(box, "지혜's 22 메뉴로 전표콩이 역할마다 알려 줘요. 진짜 판매에는 남지 않아요.",
@@ -323,16 +323,17 @@ class SettingsTab(Tab):
         tk.Checkbutton(row, text="포스기 모드 (다른 프로그램 모두 끄기)", variable=self.kiosk_on,
                        command=self.toggle_kiosk, bg=retro.PANEL, activebackground=retro.PANEL,
                        font=retro.F["bold"]).pack(side="left")
-        self.shell_btn = retro.button(row, "바탕화면 다시 켜기", self.leave_kiosk, font="small")
-        self.shell_btn.pack(side="left", padx=6)
         row = tk.Frame(box, bg=retro.PANEL)
-        row.pack(fill="x", padx=8, pady=(0, 2))
+        row.pack(fill="x", padx=8, pady=(0, 2 if not retro.BIG else 8))
         retro.button(row, "연결된 기기 관리", self.open_devices, bg=retro.INFO_BG, font="small").pack(side="left")
         retro.button(row, "두 번째 화면", self.choose_second, bg=retro.OK_BG, font="small").pack(
             side="left", padx=4)
+        self.shell_btn = retro.button(row, "바탕화면 다시 켜기", self.leave_kiosk, font="small")
+        self.shell_btn.pack(side="left")
         self.power_lbl = retro.label(box, "", font="small", fg=retro.GREY_TEXT, justify="left",
                                      wraplength=440)
-        self.power_lbl.pack(anchor="w", padx=8, pady=(0, 6))
+        if not retro.BIG:          # 깔끔: a quiet screen (power saving still works, the line is just not shown)
+            self.power_lbl.pack(anchor="w", padx=8, pady=(0, 6))
         self.update_kiosk_info()
 
     def update_kiosk_info(self):
@@ -467,7 +468,8 @@ class SettingsTab(Tab):
         retro.button(row, "번호 바꾸기", self.new_code, font="small").pack(side="left", padx=2)
         row = tk.Frame(box, bg=retro.PANEL)
         row.pack(fill="x", padx=8, pady=2)
-        retro.label(row, "다른 노트북 주소\n(보통 비워 두기)", font="small", justify="left").pack(side="left")
+        retro.label(row, "다른 노트북 주소" if retro.BIG else "다른 노트북 주소\n(보통 비워 두기)", font="small",
+                    justify="left").pack(side="left")
         self.peer = tk.StringVar()
         retro.entry(row, width=14, var=self.peer, keys="123").pack(side="left", padx=4)
         retro.button(row, "저장", self.save_peer, font="small").pack(side="left")
@@ -568,7 +570,7 @@ class SettingsTab(Tab):
         box = self._box()
         head = tk.Frame(box, bg=retro.PANEL)           # title and button on one row: fits a 1366x768
         head.pack(fill="x", padx=8, pady=(6, 2))       # laptop screen even with the taskbar showing
-        retro.label(head, "메뉴와 계산 방법", font="title").pack(side="left")
+        retro.label(head, "메뉴" if retro.BIG else "메뉴와 계산 방법", font="title").pack(side="left")
         retro.button(head, "예시 메뉴 넣기", self.add_festival, bg=retro.OK_BG).pack(side="left", padx=8)
         self.code_btn = retro.button(head, "데이터 불러오기", self.owner_file, bg=retro.INFO_BG)
         self.code_btn.pack(side="left")

@@ -147,9 +147,14 @@ class App:
             pass
 
         def sep():
-            tk.Frame(bar, bg=retro.BAR_LINE, width=1).pack(side="left", fill="y", padx=8, pady=5)
-        tk.Label(bar, text="매출 전표기", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["status"]).pack(side="left")
-        sep()
+            line = tk.Frame(bar, bg=retro.BAR_LINE, width=1)
+            line.pack(side="left", fill="y", padx=8, pady=5)
+            return line
+        self.app_name = tk.Label(bar, text="매출 전표기", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["status"])
+        self.app_name.pack(side="left")
+        self.app_sep = sep()
+        self._name_shown = True
+        bar.bind("<Configure>", lambda e: self._fit_bar(e.width))
         self.shop_label = tk.Label(bar, text=models.shop_name(self.conn), bg=retro.NAVY, fg=retro.WHITE,
                                    font=retro.F["status"])
         self.shop_label.pack(side="left")
@@ -532,6 +537,20 @@ class App:
         if token is None or token == self._status_token:
             self._status_full = ""
             self._fit_status()
+
+    NAME_HIDE_W = 900          # a narrow window: the program name gives its room to the status text
+
+    def _fit_bar(self, width: int):
+        show = width >= self.NAME_HIDE_W
+        if show == self._name_shown:
+            return
+        self._name_shown = show
+        if show:
+            self.app_name.pack(side="left", before=self.shop_label)
+            self.app_sep.pack(side="left", fill="y", padx=8, pady=5, before=self.shop_label)
+        else:
+            self.app_sep.pack_forget()
+            self.app_name.pack_forget()
 
     def _fit_status(self):
         """Show the status text, shortened with "…" if it does not fit the free space."""
