@@ -32,6 +32,11 @@ def confirm_text(menu: dict, ads: dict) -> str:
     parts = [f"메뉴 {len(menu.get('products') or [])}개", f"세트 {len(menu.get('sets') or [])}개"]
     if ads:
         parts.append(f"광고 사진 {len(ads)}장")
+    chars, tables = owner.pictures_of(menu)
+    if chars:
+        parts.append(f"캐릭터 그림 {len(chars)}장")
+    if tables:
+        parts.append(f"테이블 캐릭터 {len(tables)}개")
     text = (f"{('[' + shop + '] ') if shop else ''}데이터를 넣을까요?\n({', '.join(parts)})\n\n"
             "지금 메뉴는 이 데이터로 바뀌어요.\n(지난 판매 기록은 그대로 남고, 넣기 전에 자동으로 백업해요)")
     want = wanted_plugins(menu)
@@ -53,6 +58,13 @@ def apply_found(conn, menu: dict, ads: dict) -> dict:
         log.exception("backup before owner data failed")
     basic = [os.path.basename(p) for p in customer.basic_ads()]
     res = owner.apply(conn, menu, ads, folder, remove_ads=basic)
+    try:
+        res.update(owner.install_pictures(conn, menu))
+        if res["characters"] or res["tables"] or menu.get("characters_default") is True:
+            retro.reset_images()
+    except OSError:
+        log.exception("owner character pictures not put in")
+        res.update(characters=0, tables=0)
     res["plugins"] = []
     for pid in wanted_plugins(menu):
         if not plugins.enabled(pid):
@@ -107,6 +119,10 @@ def done_text(res: dict) -> str:
     parts = [f"메뉴 {res['products']}개", f"세트 {res['sets']}개"]
     if res["ads"]:
         parts.append(f"광고 사진 {res['ads']}장")
+    if res.get("characters"):
+        parts.append(f"캐릭터 그림 {res['characters']}장")
+    if res.get("tables"):
+        parts.append(f"테이블 캐릭터 {res['tables']}개")
     head = f"'{res['shop']}' " if res.get("shop") else ""
     text = f"{head}데이터를 넣었어요! ({', '.join(parts)})"
     if res.get("plugins"):

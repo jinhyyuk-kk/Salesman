@@ -2,8 +2,9 @@
 pictures in one zip file (e.g. 지혜's 22). [설정] → [데이터 불러오기] (or the
 first-run screen) → pick the zip → everything is put in at once. No internet.
 
-Inside the zip: ``menu.json`` and ``ads/<pictures>`` (``source/`` is kept
-for the owner and not used). See ``build_zip`` and tools/make_owner_pack.py.
+Inside the zip: ``menu.json``, ``ads/<pictures>``, ``characters/hello.png`` and
+``characters/cheer.png`` (인사/축하), ``tables/<pictures>`` (table characters, up to 15;
+which table and names are in settings) (``source/`` is kept for the owner, not used). See ``build_zip`` and tools/make_owner_pack.py.
 menu.json may also have "plugins": [ids] (downloaded on this PC after the
 warning) and "skin": "cute" etc. No tkinter here.
 """
@@ -22,6 +23,11 @@ log = logging.getLogger("salesslip")
 
 MAX_SIZE = 50 * 1024 * 1024
 AD_EXTS = (".jpg", ".jpeg", ".png", ".gif")
+PIC_EXTS = (".png", ".gif", ".jpg", ".jpeg", ".bmp", ".webp")
+CHAR_SLOTS = ("hello", "cheer")          # characters/hello.png, characters/cheer.png
+MAX_TABLE_PICS = 15                      # tables/<file> (same as table_chars.MAX)
+MAX_PIC = 5 * 1024 * 1024
+FILES = "_files"                         # read_zip puts the character pictures here
 # settings copied from the owner file (never passwords, links, devices…)
 SETTINGS = ("group_sets", "cash_hundreds", "pay_methods", "table_on", "table_chars",
             "table_char_names")
@@ -53,21 +59,69 @@ def read_zip(data: bytes) -> tuple[dict, dict[str, bytes]]:
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             menu = json.loads(z.read("menu.json").decode("utf-8"))
-            ads = {}
+            ads, chars, tables = {}, {}, {}
             for info in z.infolist():
                 name = info.filename
-                if not name.startswith("ads/") or name.endswith("/"):
-                    continue
-                base = name[4:]
-                if "/" in base or "\\" in base or base.startswith(".") \
-                        or not base.lower().endswith(AD_EXTS):
+                top, _, base = name.partition("/")
+                if top not in ("ads", "characters", "tables") or not _plain(base):
                     continue                      # only plain picture names
-                ads[base] = z.read(info)
+                if top == "ads" and base.lower().endswith(AD_EXTS):
+                    ads[base] = z.read(info)
+                elif top == "characters" and base.lower().endswith(PIC_EXTS):
+                    slot = os.path.splitext(base)[0].lower()
+                    if slot in CHAR_SLOTS and info.file_size <= MAX_PIC:
+                        chars[slot] = (os.path.splitext(base)[1].lower(), z.read(info))
+                elif top == "tables" and base.lower().endswith(PIC_EXTS) and info.file_size <= MAX_PIC:
+                    if len(tables) < MAX_TABLE_PICS:
+                        tables[base] = z.read(info)
     except (zipfile.BadZipFile, KeyError, ValueError, OSError):
         raise OwnerError(BROKEN) from None
     if not isinstance(menu, dict) or not isinstance(menu.get("products", []), list):
         raise OwnerError(BROKEN)
+    menu.pop(FILES, None)
+    if chars or tables:
+        menu[FILES] = {"characters": chars, "tables": tables}
     return menu, ads
+
+
+def _plain(base: str) -> bool:
+    return bool(base) and "/" not in base and "\\" not in base and not base.startswith(".") \
+        and len(base) <= 80
+
+
+def pictures_of(menu: dict) -> tuple[dict, dict]:
+    """({slot: (ext, bytes)} for 인사/축하, {file: bytes} table characters) from read_zip."""
+    f = menu.get(FILES) or {}
+    return f.get("characters") or {}, f.get("tables") or {}
+
+
+def install_pictures(conn, menu: dict) -> dict:
+    """Put the owner's character pictures in: 인사/축하 (data/characters) and the
+    table characters (the whole library is replaced when the file has any).
+    "characters_default": true → back to 전표콩. Returns {"characters": n, "tables": n}."""
+    from . import characters, table_chars
+    chars, tables = pictures_of(menu)
+    if menu.get("characters_default") is True:
+        characters.reset()
+    for slot, (ext, data) in chars.items():
+        tmp = os.path.join(characters.folder(), "_owner" + ext)
+        with open(tmp, "wb") as f:
+            f.write(data)
+        try:
+            characters.set_picture(slot, tmp)
+        finally:
+            os.remove(tmp)
+    if tables:
+        lib = table_chars.folder()
+        for name in table_chars.library():
+            if name not in tables:
+                os.remove(os.path.join(lib, name))
+        for name, data in tables.items():
+            tmp = os.path.join(lib, name + ".part")
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.replace(tmp, os.path.join(lib, name))
+    return {"characters": len(chars), "tables": len(tables)}
 
 
 def load_file(path: str) -> tuple[dict, dict[str, bytes]]:

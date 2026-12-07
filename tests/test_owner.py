@@ -261,3 +261,49 @@ def test_login_dialog_asks_id_and_password(data_dir):
         assert dialogs.ask_login(root, "x") is None
     finally:
         root.destroy()
+
+
+def _png(color, size=(40, 40)):
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGBA", size, color).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_character_pictures_and_table_slots_come_with_the_file(conn, data_dir):
+    from app import characters, table_chars
+    from app.ui import owner_ui
+    old = os.path.join(table_chars.folder(), "옛날.png")
+    with open(old, "wb") as f:
+        f.write(_png("gray"))
+    menu = dict(MENU, settings=dict(MENU["settings"], table_chars={"1": "토끼.png", "3": "곰.png"},
+                                    table_char_names={"토끼.png": "깡총이"}))
+    extra = {"characters/hello.png": _png("red"), "characters/cheer.png": _png("blue"),
+             "characters/other.png": _png("green"),          # not a slot: ignored
+             "tables/토끼.png": _png("pink"), "tables/곰.png": _png("brown"),
+             "tables/../x.png": b"bad", "tables/sub/y.png": b"bad"}
+    got_menu, ads = owner.read_zip(_zip(menu, ADS, extra))
+    chars, tables = owner.pictures_of(got_menu)
+    assert set(chars) == {"hello", "cheer"} and set(tables) == {"토끼.png", "곰.png"}
+    assert "캐릭터 그림 2장" in owner_ui.confirm_text(got_menu, ads)
+    assert "테이블 캐릭터 2개" in owner_ui.confirm_text(got_menu, ads)
+    res = owner_ui.apply_found(conn, got_menu, ads)
+    assert res["characters"] == 2 and res["tables"] == 2
+    assert "테이블 캐릭터 2개" in owner_ui.done_text(res)
+    assert os.path.basename(characters.find("hello")).startswith("인사")
+    assert os.path.basename(characters.find("cheer")).startswith("축하")
+    assert table_chars.library() == ["곰.png", "토끼.png"]          # the old one is gone
+    assert table_chars.assigned(conn) == {1: "토끼.png", 3: "곰.png"}
+    assert table_chars.name_of(conn, "토끼.png") == "깡총이"
+    assert m.get_setting(conn, "_files") is None
+    # back to 전표콩
+    res = owner_ui.apply_found(conn, dict(MENU, characters_default=True), {})
+    assert characters.pictures() == [] and table_chars.library() == ["곰.png", "토끼.png"]
+
+
+def test_too_many_or_too_big_table_pictures_are_cut(conn):
+    extra = {f"tables/c{i:02}.png": _png("red", (4, 4)) for i in range(20)}
+    extra["tables/huge.png"] = b"\x89PNG" + b"0" * (owner.MAX_PIC + 1)
+    menu, _ = owner.read_zip(_zip(MENU, {}, extra))
+    _, tables = owner.pictures_of(menu)
+    assert len(tables) == 15 and "huge.png" not in tables
