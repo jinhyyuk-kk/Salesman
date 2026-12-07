@@ -89,7 +89,9 @@ class Screen:
 
 def test_clean_code_and_site():
     assert live.clean_code("123 456") == "123456"
-    assert live.clean_site("") == live.DEFAULT_SITE
+    assert live.clean_site("") == ""
+    with pytest.raises(ValueError):
+        live.LiveSender("", "123456")
     assert live.clean_site("example.com/") == "https://example.com"
     assert live.clean_site("http://localhost:8788") == "http://localhost:8788"
     with pytest.raises(ValueError):
@@ -212,6 +214,11 @@ def test_settings_button_flow(site, monkeypatch, tmp_path):
         site.stop = True
         assert wait(lambda: (app.root.update(), app.live is None)[1], 6)
         assert app.shown[-1] == "사이트에서 그만 봤어요."
+        # no site saved yet: it asks for the address first (canceled → nothing starts)
+        models.set_setting(conn, live_ui.SITE_KEY, "")
+        asked = []
+        monkeypatch.setattr(dialogs, "ask_text", lambda *a, **k: asked.append(a[1]) or None)
+        assert not live_ui.start(app) and "사이트 주소" in asked[0]
     finally:
         if getattr(app, "live", None):
             app.live.stop()

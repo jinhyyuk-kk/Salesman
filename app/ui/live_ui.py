@@ -40,7 +40,20 @@ def window_box(root, scale: float = 1.0):
 
 
 def site(conn) -> str:
-    return live.clean_site(models.get_setting(conn, SITE_KEY, "") or "")
+    """The saved site address ("" when none was put in yet)."""
+    raw = models.get_setting(conn, SITE_KEY, "") or ""
+    return live.clean_site(raw) if raw.strip() else ""
+
+
+def ask_site(parent, conn) -> str:
+    """Ask for the site address and save it. "" when canceled."""
+    text = dialogs.ask_text(parent, "사이트 주소를 넣어 주세요.\n(예: get-to-salesman.내이름.workers.dev)",
+                            title="사이트 주소", initial=site(conn), width=34)
+    if not text or not text.strip():
+        return ""
+    addr = live.clean_site(text)
+    models.set_setting(conn, SITE_KEY, addr)
+    return addr
 
 
 def start(app) -> bool:
@@ -50,6 +63,9 @@ def start(app) -> bool:
         if dialogs.yesno("지금 화면을 보내고 있어요. 그만 보낼까요?", app.root):
             stop(app)
         return False
+    addr = site(app.conn) or ask_site(app.root, app.conn)
+    if not addr:
+        return False
     text = dialogs.ask_text(app.root, "사이트 [실시간 화면]에 나온 숫자 6개를 넣어 주세요.",
                             title="실시간 화면 보내기", width=10, touch=True)
     if text is None:
@@ -58,7 +74,7 @@ def start(app) -> bool:
     if not live.CODE_RE.match(code):
         dialogs.info("숫자 6개를 넣어 주세요. (예: 123456)", app.root)
         return False
-    app.live = live.LiveSender(site(app.conn), code).start()
+    app.live = live.LiveSender(addr, code).start()
     app.live_scale = _scale()
     _tick(app)
     return True

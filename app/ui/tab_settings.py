@@ -753,12 +753,8 @@ class SettingsTab(Tab):
 
     def edit_live_site(self):
         from . import live_ui
-        text = dialogs.ask_text(self.app.root, "실시간 화면 사이트 주소", title="사이트 주소",
-                                initial=live_ui.site(self.conn), width=34)
-        if text is None:
-            return
-        models.set_setting(self.conn, live_ui.SITE_KEY, live_ui.live.clean_site(text))
-        self.app.flash_status("사이트 주소를 바꿨어요.")
+        if live_ui.ask_site(self.app.root, self.conn):
+            self.app.flash_status("사이트 주소를 저장했어요.")
 
     def open_tutorial(self):
         from . import tutorial

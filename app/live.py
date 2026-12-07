@@ -20,7 +20,7 @@ import time
 import urllib.error
 import urllib.request
 
-DEFAULT_SITE = "https://get-to-salesman.pages.dev"
+DEFAULT_SITE = ""          # the user puts in the site address ([설정] → 사이트 주소)
 CODE_RE = re.compile(r"^[0-9]{6}$")
 MAX_WIDTH = 1024
 QUALITY = 55
@@ -36,7 +36,7 @@ def clean_code(text: str) -> str:
 def clean_site(text: str) -> str:
     s = (text or "").strip().rstrip("/")
     if not s:
-        return DEFAULT_SITE
+        return ""
     if not re.match(r"^https?://", s):
         s = "https://" + s
     return s
@@ -70,7 +70,7 @@ class LiveSender:
     def __init__(self, site: str, code: str, grab=grab_box, opener=None, interval: float = INTERVAL):
         self.site = clean_site(site)
         self.code = clean_code(code)
-        if not CODE_RE.match(self.code):
+        if not self.site or not CODE_RE.match(self.code):
             raise ValueError("code")
         self.url = f"{self.site}/api/live/{self.code}/frame"
         self.sender = secrets.token_urlsafe(16)
