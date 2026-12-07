@@ -669,3 +669,43 @@ def test_second_screen_shows_tables(conn, shop):
             root.destroy()
         except Exception:
             pass
+
+
+def test_order_popups_only_with_the_kitchen_plugin(conn, shop):
+    """주방 주문 알림 is a plugin: without it the cashier sends no orders and the
+    kitchen laptop knows it (its 재고 알림 still works: that is basic)."""
+    base = 47800
+    c = link.CashierLink("", listen_port=base, send_port=base + 1, use_broadcast=False, table_port=base + 2)
+    t = link.TableLink("", ["127.0.0.1"], listen_port=base + 2, send_port=base, use_broadcast=False,
+                       name="주방PC", role="kitchen")
+    assert c.start() and t.start()
+    try:
+        _sell(conn, shop)
+        c.update_tables(tables.wire(conn, {}), tables.recent_orders(conn, now=NOW), {}, order_alerts=False)
+        assert _until(lambda: t.latest() is not None)
+        assert _until(lambda: t.order_alerts() is False)
+        assert t.orders() == []
+        c.update_tables(tables.wire(conn, {}), tables.recent_orders(conn, now=NOW), {}, order_alerts=True)
+        assert _until(lambda: t.order_alerts() is True and t.orders() != [])
+    finally:
+        c.stop()
+        t.stop()
+
+
+def test_kitchen_hint_follows_the_plugin(tapp):
+    app, ids, said, answers = tapp
+    from app.ui import table_ui
+    lk = FakeLink()
+    lk.alerts_on = False
+    lk.order_alerts = lambda: lk.alerts_on
+    win = tk.Toplevel(app.root)
+    win.geometry("1024x768+0+0")
+    scr = table_ui.ManagerScreen(win, lk, role="kitchen", sound=lambda w: None)
+    lk.rows = [[n, 0, 0, "", "", "", []] for n in range(1, 9)]
+    scr._render()
+    assert scr.hint_lbl.cget("text") == table_ui.KITCHEN_HINT_OFF
+    lk.alerts_on = True
+    scr._render()
+    assert scr.hint_lbl.cget("text") == table_ui.KITCHEN_HINT_ON
+    scr.quit()
+    win.destroy()

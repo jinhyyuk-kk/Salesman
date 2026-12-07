@@ -373,7 +373,9 @@ class App:
             rows = tables.wire(self.conn, ids, table_chars.wire_names(self.conn))
         else:
             rows, pics = [], {}
-        self.link.update_tables(rows, tables.recent_orders(self.conn), pics)
+        alerts = plugins.enabled("kitchen")         # 주방 주문 알림 (the pop-ups) is a plugin
+        self.link.update_tables(rows, tables.recent_orders(self.conn) if alerts else [], pics,
+                                order_alerts=alerts)
 
     def toggle_second_screen(self):
         """Open / close the table status window on the second monitor."""

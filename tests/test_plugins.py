@@ -104,7 +104,7 @@ def test_signature_is_checked(locked):
 
 
 def test_everything_locked_at_first(locked):
-    assert plugins.unlocked() == frozenset()
+    assert plugins.unlocked() == frozenset(plugins.BASIC)
     for pid in plugins.PLUGINS:
         assert not plugins.enabled(pid)
 
@@ -150,7 +150,7 @@ def test_newer_license_for_the_same_code_replaces_the_old_one(locked, data_dir):
     plugins.add_license(lic(locked, ["autostart"], code="WXYZ-WXYZ-WXYZ"))
     saved = json.loads((data_dir / "plugins.json").read_text())["licenses"]
     assert len(saved) == 2
-    assert plugins.unlocked() == {"customer", "kitchen", "autostart"}
+    assert plugins.unlocked() == {"customer", "kitchen", "autostart"} | set(plugins.BASIC)
 
 
 def test_tables_need_the_plugin_even_if_switched_on(locked, conn):
@@ -198,7 +198,7 @@ def test_broken_file_means_nothing_downloaded(locked, data_dir):
     data_dir.mkdir(parents=True, exist_ok=True)
     (data_dir / "plugins.json").write_text("{not json", encoding="utf-8")
     plugins.forget_cache()
-    assert plugins.unlocked() == frozenset()
+    assert plugins.unlocked() == frozenset(plugins.BASIC)
     plugins.install("tables")                          # a broken file is written fresh
     assert plugins.enabled("tables")
 
@@ -283,3 +283,13 @@ def test_settings_switch_stays_off_when_locked(locked, conn, monkeypatch):
             root.destroy()
         except Exception:
             pass
+
+
+def test_stock_is_a_basic_plugin_and_order_popups_are_a_download(locked):
+    assert plugins.enabled("stock") and "stock" in plugins.unlocked()      # nothing downloaded
+    assert not plugins.enabled("kitchen")
+    assert plugins.PLUGINS["kitchen"][0] == "주방 주문 알림"
+    assert "stock" not in plugins.PLUGINS                                  # no [다운로드] row
+    assert plugins.ROLE_PLUGIN["kitchen"] == "stock"                       # 주방 laptop needs no download
+    plugins.install("kitchen")
+    assert plugins.enabled("kitchen") and plugins.enabled("stock")

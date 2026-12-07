@@ -84,12 +84,12 @@ def test_file_plugins_and_skin_are_put_in_too(conn, data_dir, monkeypatch):
     plugins.forget_cache()
     menu = dict(MENU, plugins=["kitchen", "counting", "nope"], skin="cute")
     text = owner_ui.confirm_text(menu, ADS)
-    assert plugins.WARNING in text and "주방 알림" in text and "메뉴 4개, 세트 1개, 광고 사진 2장" in text
+    assert plugins.WARNING in text and "주방 주문 알림" in text and "메뉴 4개, 세트 1개, 광고 사진 2장" in text
     assert plugins.WARNING not in owner_ui.confirm_text(MENU, ADS)       # no plugins: no warning
     res = owner_ui.apply_found(conn, menu, ADS)
     assert res["plugins"] == ["kitchen", "counting"] and plugins.installed() == {"kitchen", "counting"}
     assert res["skin"] == "cute" and retro.saved_skin() == "cute"
-    assert "다시 켜면" in owner_ui.done_text(res) and "주방 알림" in owner_ui.done_text(res)
+    assert "다시 켜면" in owner_ui.done_text(res) and "주방 주문 알림" in owner_ui.done_text(res)
     assert m.shop_name(conn) == "테스트 가게"
 
 

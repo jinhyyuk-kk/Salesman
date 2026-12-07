@@ -460,6 +460,11 @@ def save_settings(**kw) -> None:
         log.warning("table manager settings not saved")
 
 
+KITCHEN_HINT_ON = "새 주문이 오면 소리와 함께 크게 보여요. 재료가 모자라면 [재고 알림]을 눌러 주세요."
+KITCHEN_HINT_OFF = ("재료가 모자라면 [재고 알림]을 눌러 주세요. "
+                    "(새 주문 알림은 계산대에서 '주방 주문 알림' 플러그인을 받으면 켜져요)")
+
+
 class ManagerScreen:
     """Full window on a table laptop: the floor plan, updated from the cashier.
     role 'kitchen' also pops up each new order with a chime."""
@@ -480,7 +485,7 @@ class ManagerScreen:
         self.frame.pack(fill="both", expand=True)
         bar = tk.Frame(self.frame, bg=retro.NAVY)
         bar.pack(side="top", fill="x")
-        title = "주방 (주문 알림)" if self.role == "kitchen" else "테이블 관리"
+        title = "주방" if self.role == "kitchen" else "테이블 관리"
         tk.Label(bar, text=title, bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_mid"],
                  padx=14, pady=8).pack(side="left")
         keys = [("끝내기", self.quit), ("전체 화면 F11", self.toggle_full)]
@@ -498,8 +503,8 @@ class ManagerScreen:
         head.pack(fill="x", padx=14, pady=(8, 0))
         self.count_lbl = tk.Label(head, text="", bg=retro.BG, fg=retro.PRIMARY, font=retro.F["c_big"])
         self.count_lbl.pack(side="left")
-        hint = ("새 주문이 오면 소리와 함께 크게 보여요. 손님이 가면 테이블을 눌러 비워 주세요."
-                if self.role == "kitchen" else "손님이 가면 그 테이블을 눌러 '비어 있음'으로 바꿔 주세요.")
+        hint = (KITCHEN_HINT_ON if self.role == "kitchen"
+                else "손님이 가면 그 테이블을 눌러 '비어 있음'으로 바꿔 주세요.")
         self.hint_lbl = tk.Label(head, text=hint, bg=retro.BG, fg=retro.GREY_TEXT, font=retro.F["normal"])
         self.hint_lbl.pack(side="left", padx=14)
         self.stock_lbl = tk.Label(self.frame, text="", bg=retro.BG, fg=retro.ERROR_FG, font=retro.F["bold"],
@@ -541,6 +546,10 @@ class ManagerScreen:
         else:
             self.status_lbl.configure(text="✖ 계산대와 연결이 끊겼어요", fg=retro.RED)
         if self.role == "kitchen":
+            alerts = self.link.order_alerts() if hasattr(self.link, "order_alerts") else True
+            hint = KITCHEN_HINT_ON if alerts else KITCHEN_HINT_OFF
+            if self.hint_lbl.cget("text") != hint:
+                self.hint_lbl.configure(text=hint)
             self._check_orders()
             self._show_stock()
         tables = from_wire(got[1])
@@ -713,7 +722,7 @@ class ManagerSetup(tk.Frame):
         roles = tk.Frame(inner, bg=retro.PANEL)
         roles.pack(pady=(0, 8))
         retro.radio(roles, "관리자용 (테이블 비우기)", "table", self.role).pack(side="left", padx=4)
-        retro.radio(roles, "주방용 (주문 알림 + 소리)", "kitchen", self.role).pack(side="left", padx=4)
+        retro.radio(roles, "주방용 (재고 알림 · 주문 알림)", "kitchen", self.role).pack(side="left", padx=4)
         form = tk.Frame(inner, bg=retro.PANEL)
         form.pack()
         self.code = tk.StringVar(value=cfg.get("code", ""))
@@ -749,10 +758,8 @@ class ManagerSetup(tk.Frame):
                 self.msg.configure(text="주소는 예: 192.168.137.1 처럼 넣어 주세요.", fg=retro.ERROR_FG)
                 return
         role = "kitchen" if self.role.get() == "kitchen" else "table"
-        if role == "kitchen":
-            from .plugin_ui import require
-            if not require(self, "kitchen"):
-                return
+        # 주방 laptop + 재고 전송 is basic; the order pop-ups follow the cashier's
+        # 주방 주문 알림 plugin (sent with the table list), so nothing to download here.
         save_settings(code=code, peer=peer, role=role)
         self.destroy()
         self.on_start(code, [peer] if peer else [], role)

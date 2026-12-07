@@ -30,17 +30,23 @@ log = logging.getLogger("salesslip")
 PLUGINS = {
     "customer": ("손님 화면", "손님 쪽 화면, 광고, 손님이 직접 주문"),
     "tables": ("테이블", "테이블 번호, 테이블 현황, 테이블 캐릭터, 두 번째 화면"),
-    "kitchen": ("주방 알림", "주방용 기기 (주문 알림 + 소리)"),
+    "kitchen": ("주방 주문 알림", "주방 기기에 새 주문을 크게 띄우고 '딩동' 소리 내기"),
     "devices": ("연결 기기", "다른 노트북 연결, 두 번째 계산대, 순위판"),
     "autostart": ("행사날 자동 시작", "정한 날 컴퓨터를 켜면 이 프로그램만 켜기"),
     "counting": ("카운팅 스타 밤하늘에 펄", "켜면 입장권 파는 포스기로 바뀌어요. 입장권 번호·이름·재입장 횟수 관리"),
+}
+# Basic plugins: part of every copy, always on, nothing to download.
+# 주방 재고 전송: the 주방 laptop (its table board + [재고 알림]) sends 재고 부족 /
+# 다 떨어짐 / 다시 있음 to the cashier. The new-order pop-ups are the "kitchen" plugin.
+BASIC = {
+    "stock": ("주방 재고 전송", "주방 기기에서 재고 부족·다 떨어짐·다시 있음을 계산대로 보내기"),
 }
 # Custom features: only their own code unlocks them (owner data "*" does not).
 CUSTOM = frozenset({"counting"})
 ALL = "*"
 # connected-laptop roles (app/devices.py ROLES) -> the plugin each one needs
 ROLE_PLUGIN = {"pos": "devices", "board": "devices", "customer": "customer",
-               "table": "tables", "second": "tables", "kitchen": "kitchen"}
+               "table": "tables", "second": "tables", "kitchen": "stock"}
 
 # Public key for old signed licenses. Empty = none are accepted.
 PUBLIC_KEY = {"n": "", "e": 65537}
@@ -175,7 +181,7 @@ def _unlocked_from(tokens, installed=()) -> frozenset:
             out.update(p for p in lic["plugins"] if isinstance(p, str))
     if ALL in out:
         out = (set(PLUGINS) - CUSTOM) | (out & CUSTOM) | {ALL}
-    return frozenset(out)
+    return frozenset(out | set(BASIC))
 
 
 _demo = False          # screenshots / self-test with demo data: everything shown
@@ -185,7 +191,8 @@ def unlock_all_for_demo(on: bool = True, custom=()) -> None:
     """Demo / tests: every normal plugin. A custom plugin (it changes how the
     whole POS works) only when named in ``custom``."""
     global _demo
-    _demo = frozenset(PLUGINS) - CUSTOM | (frozenset(custom) & CUSTOM) | {ALL} if on else None
+    _demo = (frozenset(PLUGINS) - CUSTOM | (frozenset(custom) & CUSTOM) | frozenset(BASIC) | {ALL}
+             if on else None)
 
 
 def unlocked() -> frozenset:
@@ -201,7 +208,7 @@ def unlocked() -> frozenset:
 
 
 def enabled(name: str) -> bool:
-    return name in unlocked()
+    return name in BASIC or name in unlocked()
 
 
 def is_owner() -> bool:

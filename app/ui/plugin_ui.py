@@ -96,6 +96,18 @@ class PluginDialog(dialogs._Modal):
                         wraplength=420).pack(anchor="w", padx=8, pady=(0, 4))
             self.rows[pid] = state
             self.buttons[pid] = btn
+        retro.label(self, "기본 플러그인 (다운로드 없이 항상 켜져 있어요)", font="bold",
+                    bg=retro.PANEL).pack(anchor="w", padx=16, pady=(8, 0))
+        basic = tk.Frame(self, bg=retro.PANEL)
+        basic.pack(fill="x", padx=16)
+        for pid, (name, what) in plugins.BASIC.items():
+            row = tk.Frame(basic, bg=retro.WHITE, bd=1, relief="solid")
+            row.pack(fill="x", pady=2)
+            tk.Label(row, text="✔ 기본", width=9, font=retro.F["bold"], fg=retro.GREEN,
+                     bg=retro.WHITE).pack(side="right", padx=(4, 8))
+            retro.label(row, "[기본] " + name, font="bold", bg=retro.WHITE).pack(anchor="w", padx=8, pady=(4, 0))
+            retro.label(row, what, font="small", fg=retro.GREY_TEXT, bg=retro.WHITE, justify="left",
+                        wraplength=420).pack(anchor="w", padx=8, pady=(0, 4))
         self.msg = retro.label(self, "", font="normal", bg=retro.PANEL, justify="left", wraplength=560)
         self.msg.pack(anchor="w", padx=16, pady=(6, 0))
         retro.button(self, "닫기", self.cancel, width=8).pack(pady=(8, 12))

@@ -139,7 +139,7 @@ class DevicesDialog(dialogs._Modal):
         from .. import plugins
         from .plugin_ui import require
         for pid in dict.fromkeys(plugins.ROLE_PLUGIN[r["role"]] for r in keep if r["role"]):
-            if not require(self, pid):         # e.g. 주방 without the kitchen plugin
+            if not require(self, pid):         # e.g. 손님 화면 without the customer plugin
                 return
         try:
             saved = devices.save_devices(self.app.conn, [r for r in keep if r["role"]])

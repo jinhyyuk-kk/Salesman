@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 OUT = ROOT / "docs" / "프로그램_구조도.png"
 FONTS = ROOT / "assets" / "fonts"
 
-from app.plugins import PLUGINS                       # noqa: E402
+from app.plugins import BASIC, PLUGINS                # noqa: E402
 from app.devices import ROLE_NAMES                    # noqa: E402
 from app.ui.tab_report import VIEWS                   # noqa: E402
 from app.ui.retro import SKIN_NAMES                   # noqa: E402
@@ -58,7 +58,9 @@ def page() -> str:
     screens = "".join(card(t, c, items, k) for k, t, c, items in SCREENS)
     plugins = "".join(
         f'<div class="pl"><b>{html.escape(name)}</b><span>{html.escape(desc)}</span></div>'
-        for name, desc in PLUGINS.values())
+        for name, desc in PLUGINS.values()) + "".join(
+        f'<div class="pl basic"><b>[기본] {html.escape(name)}</b><span>{html.escape(desc)} · 다운로드 필요 없음</span></div>'
+        for name, desc in BASIC.values())
     roles = "".join(f"<span class='chip'>{html.escape(n)}</span>"
                     for k, n in ROLE_NAMES.items() if k)
     skins = "".join(f"<span class='chip'>{html.escape(n)}</span>" for n in SKIN_NAMES.values())
@@ -96,6 +98,7 @@ h1{{font-family:Jua;font-weight:normal;font-size:50px;text-align:center}}
 .pl{{background:#FFF7E6;border:2px solid #FFC400;border-radius:10px;padding:7px 10px;font-size:16px}}
 .pl b{{display:block;font-size:18px}}
 .pl span{{color:#5E6C84}}
+.pl.basic{{background:#E3FCEF;border-color:#36B37E}}
 .note{{font-size:15px;color:#BF2600;margin-top:8px}}
 .chips{{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:6px}}
 .chip{{background:#EAE6FF;border-radius:20px;padding:4px 12px;font-size:17px}}

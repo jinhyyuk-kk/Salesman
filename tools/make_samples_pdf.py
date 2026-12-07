@@ -107,10 +107,12 @@ def _footer(c, page):
     c.drawCentredString(PAGE[0] / 2, 8 * mm, f"- {page} -   매출 전표기 화면 샘플")
 
 
-def build(out=OUT):
+def build(out=OUT, ticket=True):
+    # ticket=False: the 입장권 포스기 pages (a custom plugin for one class) are left out
+    sections = [s for s in SECTIONS if ticket or not s[0].startswith("입장권")]
     from reportlab.pdfgen import canvas
     _fonts()
-    missing = [f for _, items in SECTIONS for f, _, _ in items if not os.path.exists(os.path.join(SHOTS, f))]
+    missing = [f for _, items in sections for f, _, _ in items if not os.path.exists(os.path.join(SHOTS, f))]
     if missing:
         raise SystemExit("사진이 없어요: " + ", ".join(missing))
     tmp = out + ".tmp"
@@ -129,11 +131,11 @@ def build(out=OUT):
     c.drawCentredString(W / 2, H - 98 * mm, "매출 전표기 화면 샘플")
     c.setFont("Nanum", 12)
     c.setFillColor(GREY)
-    total = sum(len(items) for _, items in SECTIONS)
+    total = sum(len(items) for _, items in sections)
     c.drawCentredString(W / 2, H - 110 * mm, f"실제 프로그램 화면 {total}장 (1024×768 화면 기준)")
     y = H - 128 * mm
     n = 1
-    for section, items in SECTIONS:
+    for section, items in sections:
         c.setFont("NanumB", 11.5)
         c.setFillColor(ACCENT)
         c.drawString(W / 2 - 60 * mm, y, section)
@@ -148,7 +150,7 @@ def build(out=OUT):
     c.showPage()
 
     page, n = 2, 1
-    for section, items in SECTIONS:
+    for section, items in sections:
         for f, title, caption in items:
             c.setFont("Nanum", 10)
             c.setFillColor(ACCENT)
@@ -171,4 +173,5 @@ def build(out=OUT):
 
 
 if __name__ == "__main__":
-    print(build(sys.argv[1] if len(sys.argv) > 1 else OUT))
+    args = [a for a in sys.argv[1:] if a != "--no-ticket"]
+    print(build(args[0] if args else OUT, ticket="--no-ticket" not in sys.argv))

@@ -49,7 +49,7 @@ PIC_EVERY = 0.6           # seconds between two pictures (each picture goes roun
 def fit_tables(tables, orders) -> tuple[list, list]:
     """Drop the oldest orders (then item lines) until one packet fits."""
     orders = list(orders or [])
-    while len(encode("tables", "0000", seq=0, tables=tables, orders=orders)) > MAX_PACKET and orders:
+    while len(encode("tables", "0000", seq=0, tables=tables, orders=orders, ko=1)) > MAX_PACKET and orders:
         orders = orders[1:]
     if len(encode("tables", "0000", seq=0, tables=tables, orders=orders)) > MAX_PACKET:
         tables = [t[:6] + [t[6][:2]] if len(t) > 6 else t for t in tables]
@@ -234,6 +234,7 @@ class CashierLink(_Base):
         self._mgr_seen: dict[str, tuple[str, float]] = {}   # table-manager laptops
         self._tables = None                 # [[no, busy, order, 'HH:MM', slip, pic, items], ...] or None
         self._orders: list = []             # newest sales for the kitchen laptop
+        self._kord = True                   # 주방 주문 알림 plugin on (pop-ups on the kitchen laptop)
         self._tseq = 0
         self._requests: list[dict] = []
         self._pics: dict[str, bytes] = {}   # picture id -> png
@@ -298,9 +299,13 @@ class CashierLink(_Base):
             self._answers.append((ip, encode("ack", self.code, r=result)))
         self._wake.set()
 
-    def update_tables(self, tables, orders=None, pics: dict | None = None) -> None:
-        """New table list (None = not sent), the newest orders, table pictures."""
+    def update_tables(self, tables, orders=None, pics: dict | None = None, order_alerts: bool = True) -> None:
+        """New table list (None = not sent), the newest orders, table pictures.
+        ``order_alerts`` False (no 주방 주문 알림 plugin): no orders are sent."""
         with self._lock:
+            self._kord = bool(order_alerts)
+            if not order_alerts:
+                orders = []
             if tables is None:
                 self._tables = None
             else:
@@ -402,7 +407,8 @@ class CashierLink(_Base):
             with self._lock:
                 payload = encode("state", self.code, seq=self._seq, s=self._state)
                 known = [ip for ip, _ in self._alive()]
-                tpay = (encode("tables", self.code, seq=self._tseq, tables=self._tables, orders=self._orders)
+                tpay = (encode("tables", self.code, seq=self._tseq, tables=self._tables, orders=self._orders,
+                               ko=1 if self._kord else 0)
                         if self._tables is not None else None)
                 spay = self._stock
                 now = time.monotonic()
@@ -520,6 +526,7 @@ class TableLink(_Base):
         self.name = name if name is not None else socket.gethostname()
         self.role = "kitchen" if role == "kitchen" else "table"
         self._orders: list = []
+        self._kord = True                   # the cashier has 주방 주문 알림
         self._pic_parts: dict[str, dict] = {}   # id -> {"n": n, "parts": {i: text}}
         self._pics: dict[str, bytes] = {}
         self._tables = None
@@ -542,7 +549,12 @@ class TableLink(_Base):
     def orders(self) -> list:
         """Newest sales (for the kitchen): [[slip_no, order, table, 'HH:MM', items], ...]."""
         with self._lock:
-            return list(self._orders)
+            return list(self._orders) if self._kord else []
+
+    def order_alerts(self) -> bool:
+        """True if the cashier has the 주방 주문 알림 plugin (new orders pop up here)."""
+        with self._lock:
+            return self._kord
 
     def picture(self, pid: str) -> bytes | None:
         """PNG of a table picture once all its parts arrived."""
@@ -604,6 +616,7 @@ class TableLink(_Base):
             self._tables = tables
             orders = msg.get("orders")
             self._orders = orders if isinstance(orders, list) else []
+            self._kord = msg.get("ko", 1) != 0      # older cashiers do not send it: on
             self._tseq = int(msg.get("seq") or 0)
             self._got_at = time.monotonic()
             self._cashier = ip
