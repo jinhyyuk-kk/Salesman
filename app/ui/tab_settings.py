@@ -40,7 +40,8 @@ class SettingsTab(Tab):
         head = tk.Frame(box, bg=retro.PANEL)
         head.grid(row=0, column=0, columnspan=3, sticky="w", padx=8, pady=(6, 0))
         retro.label(head, "가게 / 행사 이름", font="title").pack(side="left")
-        retro.label(head, "보고서 맨 위에 들어가요", font="small", fg=retro.GREY_TEXT).pack(side="left", padx=8)
+        if not retro.BIG:
+            retro.label(head, "보고서 맨 위에 들어가요", font="small", fg=retro.GREY_TEXT).pack(side="left", padx=8)
         self.shop = tk.StringVar()
         retro.entry(box, width=30, var=self.shop).grid(row=2, column=0, sticky="w", padx=8, pady=6)
         retro.button(box, "이름 저장", self.save_shop).grid(row=2, column=1, padx=4)
@@ -174,7 +175,10 @@ class SettingsTab(Tab):
         return box
 
     def _hint(self, widget, **pack):
-        """A help line: shown when there is room, hidden on a short screen."""
+        """A help line: shown when there is room, hidden on a short screen.
+        The 깔끔 skin keeps the screen quiet: no help lines at all."""
+        if retro.BIG:
+            return
         widget.pack(**pack)
         self._hints.append([widget, None, None])
 
@@ -443,8 +447,9 @@ class SettingsTab(Tab):
         head = tk.Frame(box, bg=retro.PANEL)
         head.pack(fill="x", padx=8, pady=(6, 2))
         retro.label(head, "다른 노트북 연결", font="title").pack(side="left")
-        retro.label(head, "같은 와이파이, 인터넷 필요 없음", font="small", fg=retro.GREY_TEXT).pack(
-            side="left", padx=8)
+        if not retro.BIG:
+            retro.label(head, "같은 와이파이, 인터넷 필요 없음", font="small", fg=retro.GREY_TEXT).pack(
+                side="left", padx=8)
         checks = tk.Frame(box, bg=retro.PANEL)
         checks.pack(fill="x", padx=6)
         self.link_on = tk.IntVar()

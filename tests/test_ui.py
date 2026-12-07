@@ -719,11 +719,11 @@ def test_fit_inside_moves_windows_up_and_left(data_dir):
 
 
 def test_skins(data_dir):
-    """편의점 is the default; the saved skin is used at the next start; 귀여운 has the
+    """깔끔 is the default; the saved skin is used at the next start; 귀여운 has the
     mascot and Jua; 레트로 has raised 3D buttons; the user's own picture shows in every skin."""
     from app.ui import retro
-    assert retro.saved_skin() == "store"
-    assert list(retro.SKIN_NAMES) == ["store", "cute", "retro", "ocean", "cafe"]
+    assert retro.saved_skin() == "clean"
+    assert list(retro.SKIN_NAMES) == ["clean", "store", "cute", "retro", "ocean", "cafe"]
     for name in retro.SKIN_NAMES:
         assert set(retro._COLOR_KEYS) <= set(retro.SKINS[name])
         root = new_tk_root()

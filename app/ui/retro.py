@@ -23,8 +23,9 @@ import tkinter.font as tkfont
 from tkinter import ttk
 
 # --------------------------------------------------------------- skins ---
-SKIN_NAMES = {"store": "편의점", "cute": "귀여운", "retro": "레트로", "ocean": "바다", "cafe": "카페"}
-DEFAULT_SKIN = "store"
+SKIN_NAMES = {"clean": "깔끔", "store": "편의점", "cute": "귀여운", "retro": "레트로", "ocean": "바다",
+              "cafe": "카페"}
+DEFAULT_SKIN = "clean"
 
 _COLOR_KEYS = ("BG", "PANEL", "NAVY", "WHITE", "BLACK", "DIGITAL_BG", "GREEN", "GREEN_ON_DARK", "AMBER",
                "RED", "STRIPE", "GREY_TEXT", "CANCELED", "WARN_BG", "ERROR_FG", "BORDER", "ACCENT", "PRIMARY",
@@ -33,6 +34,21 @@ _COLOR_KEYS = ("BG", "PANEL", "NAVY", "WHITE", "BLACK", "DIGITAL_BG", "GREEN", "
                "BUSY_BG", "FREE_BG", "WAIT_BG", "PLACE_BG", "ALERT_BG")
 
 SKINS: dict[str, dict] = {
+    # 깔끔 (기본): like a real shop app. White panels on light grey, near-black text,
+    # one blue for the main action, pale category colours with dark text, bigger letters.
+    "clean": dict(
+        BG="#F2F4F6", PANEL="#FFFFFF", NAVY="#191F28", WHITE="#FFFFFF", BLACK="#191F28",
+        DIGITAL_BG="#FFFFFF", GREEN="#1B64DA", GREEN_ON_DARK="#7DB4FF", AMBER="#3182F6", RED="#E42939",
+        STRIPE="#F9FAFB", GREY_TEXT="#6B7684", CANCELED="#B0B8C1", WARN_BG="#FFF4D6", ERROR_FG="#E42939",
+        BORDER="#E5E8EB", ACCENT="#3182F6", PRIMARY="#3182F6", SOFT_PRIMARY="#E8F3FF", SELECT="#DCEBFF",
+        OK_BG="#E8F3FF", DANGER_BG="#FFEBEE", DANGER="#E42939", WARM_BG="#F9FAFB", INFO_BG="#F2F4F6",
+        BTN="#F2F4F6", FKEY_BG="#FFFFFF", BAR_LINE="#333D4B", OUTLINE="#C9CFD6", WARN_BADGE="#E8930C",
+        ERROR_BAR="#8A1C1C", BUSY_BG="#FFE4E6", FREE_BG="#E3F6EC", WAIT_BG="#FFF4D6", PLACE_BG="#EEF0F3",
+        ALERT_BG="#FFF4D6",
+        CATEGORY_COLORS={"음료": "#E5F0FF", "과자": "#FFF2D9", "세트": "#FFE8EC", "음식": "#E2F5EA",
+                         "기타": "#EEF0F3"},
+        EXTRA=["#EEE8FF", "#DFF5F3", "#FCE8F3", "#ECF5DC", "#FDEEDD", "#E6ECF6"],
+        font="plain", mascot=False, raised=False, big=True),
     "store": dict(
         BG="#EDEFF2", PANEL="#FFFFFF", NAVY="#202327", WHITE="#FFFFFF", BLACK="#1E2124",
         DIGITAL_BG="#FFF3EC", GREEN="#0A8F4E", GREEN_ON_DARK="#5BE39A", AMBER="#F05A28", RED="#E0262B",
@@ -104,6 +120,7 @@ SKINS: dict[str, dict] = {
 
 SKIN = DEFAULT_SKIN
 RAISED = False          # 3D raised buttons and sunken boxes (레트로)
+BIG = False             # one size bigger letters (깔끔)
 SHOW_MASCOT = False     # the built-in mascot 전표콩 (귀여운). The user's own pictures always show.
 FONT_STYLE = "plain"
 CATEGORY_COLORS: dict = {}
@@ -113,7 +130,7 @@ _EXTRA: list = []
 def apply_skin(name: str) -> str:
     """Make ``name`` the current skin (sets this module's colour names). Must run
     before any widget is made; returns the skin used (unknown names -> default)."""
-    global SKIN, RAISED, SHOW_MASCOT, FONT_STYLE, CATEGORY_COLORS, _EXTRA
+    global SKIN, RAISED, SHOW_MASCOT, FONT_STYLE, CATEGORY_COLORS, _EXTRA, BIG
     if name not in SKINS:
         name = DEFAULT_SKIN
     s = SKINS[name]
@@ -123,6 +140,7 @@ def apply_skin(name: str) -> str:
     CATEGORY_COLORS = dict(s["CATEGORY_COLORS"])
     _EXTRA = list(s["EXTRA"])
     RAISED = bool(s["raised"])
+    BIG = bool(s.get("big"))
     SHOW_MASCOT = bool(s["mascot"])
     FONT_STYLE = s["font"]
     SKIN = name
@@ -168,9 +186,13 @@ def is_dark(hex_color: str) -> bool:
     return (0.299 * r + 0.587 * g + 0.114 * b) < 140
 
 
-def darker(hex_color: str, factor: float = 0.85) -> str:
+def darker(hex_color: str, factor: float | None = None) -> str:
+    """A darker shade (pressed buttons, edges). Pale colours get only a little darker
+    by default, so a pressed pale button does not turn muddy."""
     h = hex_color.lstrip("#")
     r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    if factor is None:
+        factor = 0.92 if (0.299 * r + 0.587 * g + 0.114 * b) > 215 else 0.85
     return "#%02X%02X%02X" % (int(r * factor), int(g * factor), int(b * factor))
 
 
@@ -323,6 +345,8 @@ def init(root: tk.Misc, skin: str | None = None) -> None:
     cute_w = "normal" if CUTE != FAMILY else "bold"      # Jua is already thick
 
     def mk(name, family, size, weight="normal"):
+        if BIG and not name.startswith("c_"):
+            size += 1
         F[name] = tkfont.Font(root=root, name=f"retro_{name}", family=family, size=size, weight=weight)
 
     mk("normal", FAMILY, 11)

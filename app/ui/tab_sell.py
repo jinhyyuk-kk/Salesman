@@ -225,6 +225,27 @@ class SellTab(Tab):
             b.pack(side="left", padx=2)
             self.cat_buttons[c] = b
         self._mark_filter()
+        if not getattr(self, "_catbar_bound", False):
+            self._catbar_bound = True
+            self.catbar.bind("<Configure>", lambda e: self._fit_catbar(), add="+")
+        self.catbar.after_idle(self._fit_catbar)
+
+    def _fit_catbar(self):
+        """Narrow window: thinner category buttons so the last one is not cut off."""
+        try:
+            width = self.catbar.winfo_width()
+            if width < 50 or not self.cat_buttons:
+                return
+            for pad in (16, 10, 6, 3):
+                need = sum(b.winfo_reqwidth() - 2 * int(b.cget("padx")) + 2 * pad + 4
+                           for b in self.cat_buttons.values())
+                if need <= width:
+                    break
+            for b in self.cat_buttons.values():
+                if int(b.cget("padx")) != pad:
+                    b.configure(padx=pad)
+        except tk.TclError:
+            pass
 
     def _mark_filter(self):
         for c, b in self.cat_buttons.items():
