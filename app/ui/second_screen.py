@@ -19,7 +19,7 @@ import datetime as _dt
 import tkinter as tk
 
 from . import dialogs, retro
-from .table_ui import FloorBoard, PicCache, ask_tap, from_wire
+from .table_ui import FloorBoard, PicCache, apply_tap, ask_tap, from_wire
 
 REFRESH_MS = 5000
 LEVEL_COLORS = {"여유": "PRIMARY", "보통": "AMBER", "혼잡": "ERROR_FG", "꽉 참": "ERROR_FG"}
@@ -189,13 +189,9 @@ class SecondScreen(tk.Toplevel):
         self._job = self.after(REFRESH_MS, self.refresh)
 
     def tap(self, t):
-        from .. import tables
         want = ask_tap(self, t)
-        if want == "free":
-            tables.free(self.app.conn, t["no"])
-        elif want == "busy":
-            tables.mark_busy(self.app.conn, t["no"])
         if want:
+            apply_tap(self, self.app.conn, t, want)
             self.app.tables_changed()
 
     def close(self):

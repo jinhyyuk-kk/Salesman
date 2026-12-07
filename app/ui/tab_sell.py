@@ -288,6 +288,9 @@ class SellTab(Tab):
             if picked is None:
                 return
             pid, choices = picked
+            from .stock_ui import confirm_set
+            if not confirm_set(self.conn, pid, choices or None, self.app.root):
+                return
             try:
                 idx = self.cart.add(pid, choices=choices or None)
             except models.UserError as e:
@@ -296,14 +299,19 @@ class SellTab(Tab):
             self.render_cart(select=idx)
             return
         choices = None
-        from .stock_ui import confirm_add
-        if not confirm_add(self.conn, pid, self.app.root):
-            return
+        from .stock_ui import confirm_add, confirm_set
         p = models.get_product(self.conn, pid)
-        if p is not None and p["is_set"] and models.set_has_choice(self.conn, pid):
-            choices = self.pick_set_menu(p, button)
-            if choices is None:
+        if p is not None and p["is_set"]:
+            # a set: check the menus that really go in (after the pick), not the
+            # whole set (콜라 out must not stop a set sold with 사이다)
+            if models.set_has_choice(self.conn, pid):
+                choices = self.pick_set_menu(p, button)
+                if choices is None:
+                    return
+            if not confirm_set(self.conn, pid, choices, self.app.root):
                 return
+        elif not confirm_add(self.conn, pid, self.app.root):
+            return
         try:
             idx = self.cart.add(pid, choices=choices)
         except models.UserError as e:
@@ -416,7 +424,15 @@ class SellTab(Tab):
         fn(i)
 
     def inc(self):
-        self._with_selected(lambda i: (self.cart.inc(i), self.render_cart(select=i)))
+        def go(i):
+            from .stock_ui import confirm_add, confirm_set
+            line = self.cart.lines[i]
+            ok = (confirm_set(self.conn, line.product_id, line.choices or None, self.app.root) if line.is_set
+                  else confirm_add(self.conn, line.product_id, self.app.root))
+            if ok:                     # one more of a menu the kitchen said is gone: ask first
+                self.cart.inc(i)
+                self.render_cart(select=i)
+        self._with_selected(go)
 
     def dec(self):
         def go(i):

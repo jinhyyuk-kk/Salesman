@@ -183,3 +183,72 @@ def test_kitchen_button_to_cashier_popup(data_dir, monkeypatch):
         except Exception:
             pass
         conn.close()
+
+
+def test_set_levels_follow_the_menus_really_inside(conn, menu):
+    """A choice slot (콜라/사이다) is only "out" when every pick is out; the
+    menus that would really go in are checked with out_parts."""
+    sid = m.add_product(conn, "사이다", 1500, "음료")
+    combo = m.create_set(conn, "떡볶이 세트", 4000, [(menu["떡볶이"], 1), ([menu["콜라"], sid], 1)])
+    stock.set_level(conn, menu["콜라"], "out")
+    assert stock.marked(conn)[combo] == "low"                      # 사이다 can still be picked
+    assert stock.out_parts(conn, combo, (menu["떡볶이"], sid)) == []
+    assert stock.out_parts(conn, combo, (menu["떡볶이"], menu["콜라"])) == ["콜라"]
+    stock.set_level(conn, sid, "out")
+    assert stock.marked(conn)[combo] == "out"                      # no drink left
+    stock.clear_all(conn)
+    stock.set_level(conn, menu["떡볶이"], "out")
+    assert stock.marked(conn)[combo] == "out"
+    assert stock.out_parts(conn, combo, (menu["떡볶이"], sid)) == ["떡볶이"]
+
+
+def test_sold_out_menu_inside_a_set_asks_first(data_dir, monkeypatch):
+    """The bug: 떡볶이 다 떨어짐, but 떡볶이 세트 was still added with no question
+    (both the set button and the one 세트 button, and [+])."""
+    from conftest import new_tk_root
+    from app.ui import dialogs, retro, tab_sell
+    from app.ui.main_window import App
+    asked = []
+    answer = {"yes": False}
+    monkeypatch.setattr(dialogs, "yesno", lambda msg, parent=None: asked.append(msg) or answer["yes"])
+    root = new_tk_root()
+    root.geometry("1024x768+0+0")
+    retro.init(root)
+    conn = db.connect(paths.db_path())
+    tteok = m.add_product(conn, "떡볶이", 3000, "분식")
+    kimbap = m.add_product(conn, "김밥", 2500, "분식")
+    cola = m.add_product(conn, "콜라", 1500, "음료")
+    cider = m.add_product(conn, "사이다", 1500, "음료")
+    combo = m.create_set(conn, "떡볶이 세트", 4000, [(tteok, 1), ([cola, cider], 1)])
+    m.create_set(conn, "김밥 세트", 3500, [(kimbap, 1), ([cola, cider], 1)])
+    m.set_setting(conn, "group_sets", "0")
+    app = None
+    try:
+        app = App(root, conn)
+        sell = app.tabs["sell"]
+        monkeypatch.setattr(sell, "pick_set_menu", lambda p, button=None: (tteok, cider))
+        stock.set_level(conn, tteok, "out")
+        sell.add(combo)                                      # its own button
+        assert sell.cart.is_empty() and "'떡볶이'" in asked[-1] and "다 떨어졌다고" in asked[-1]
+        stock.clear_all(conn)
+        stock.set_level(conn, cola, "out")                   # 콜라 out, 사이다 picked: no question
+        n = len(asked)
+        sell.add(combo)
+        assert len(sell.cart.lines) == 1 and len(asked) == n
+        stock.set_level(conn, tteok, "out")
+        sell.inc()                                           # [+] on that line: asks (answer no)
+        assert sell.cart.lines[0].qty == 1 and "'떡볶이'" in asked[-1]
+        sell.cart.clear()
+        # the one 세트 button (set -> menu -> drink)
+        monkeypatch.setattr(sell, "pick_set_group", lambda button=None: (combo, (tteok, cider)))
+        sell.add(tab_sell.GROUP)
+        assert sell.cart.is_empty() and "'떡볶이'" in asked[-1]
+        answer["yes"] = True                                 # "그래도 담을까요?" -> yes
+        sell.add(tab_sell.GROUP)
+        assert len(sell.cart.lines) == 1
+    finally:
+        if app is not None:
+            app.on_close(force=True)
+        else:
+            root.destroy()
+        conn.close()

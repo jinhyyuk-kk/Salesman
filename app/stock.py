@@ -70,19 +70,44 @@ def clear_all(conn) -> None:
 
 
 def marked(conn) -> dict[int, str]:
-    """{product id: level} for every active menu that is marked, sets included
-    (a set takes the worst level of the menus inside it)."""
+    """{product id: level} for every active menu that is marked, sets included.
+    A set is "out" when a fixed menu in it is out, or every menu of a choice
+    slot is out (nothing left to pick); it is "low" when some menu in it is
+    marked but the set can still be made (e.g. 콜라 out, 사이다 still there)."""
     data = {pid: a["level"] for pid, a in alerts(conn).items()}
     if not data:
         return {}
     out = dict(data)
-    rows = conn.execute("SELECT si.set_id, si.product_id FROM set_items si "
-                        "JOIN products p ON p.id = si.set_id WHERE p.active = 1").fetchall()
-    for r in rows:
-        lv = data.get(r["product_id"])
-        if lv and out.get(r["set_id"]) != "out":
-            out[r["set_id"]] = lv
+    slots: dict[tuple[int, int], list[str]] = {}
+    for r in conn.execute("SELECT si.set_id, si.slot, si.product_id FROM set_items si "
+                          "JOIN products p ON p.id = si.set_id "
+                          "JOIN products c ON c.id = si.product_id "
+                          "WHERE p.active = 1 AND c.active = 1"):
+        slots.setdefault((r["set_id"], r["slot"]), []).append(data.get(r["product_id"], ""))
+    for (set_id, _), levels in slots.items():
+        if all(lv == "out" for lv in levels):
+            lv = "out"
+        elif any(levels):
+            lv = "low"
+        else:
+            continue
+        if out.get(set_id) != "out":
+            out[set_id] = lv
     return out
+
+
+def out_parts(conn, set_id: int, choices=None) -> list[str]:
+    """Names of the menus that would go into this set (fixed ones + the picks)
+    that the kitchen marked "다 떨어짐"."""
+    from . import models
+    data = {pid: a["level"] for pid, a in alerts(conn).items()}
+    if not data:
+        return []
+    try:
+        picked = models.resolve_choices(conn, set_id, choices)
+    except models.UserError:
+        return []                      # the cart says what is wrong with the picks
+    return [row["name"] for _, row in picked if data.get(row["product_id"]) == "out"]
 
 
 def suggest(conn, pid: int, limit: int = SUGGEST_MAX) -> list[dict]:

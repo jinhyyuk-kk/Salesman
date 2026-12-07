@@ -709,3 +709,48 @@ def test_kitchen_hint_follows_the_plugin(tapp):
     assert scr.hint_lbl.cget("text") == table_ui.KITCHEN_HINT_ON
     scr.quit()
     win.destroy()
+
+
+def test_stale_tap_never_frees_a_new_guest(conn, shop, monkeypatch):
+    """The cashier's F7 / second screen showed guest A at table 1. Meanwhile the
+    문지기 freed it and guest B got table 1. A tap from the old picture must not
+    free B (that let a third guest be seated on top of B)."""
+    from app.ui import dialogs, table_ui
+    said = []
+    monkeypatch.setattr(dialogs, "info", lambda msg, parent=None: said.append(msg))
+    tables.set_on(conn, True)
+    no, slip_a = _sell(conn, shop)
+    old_view = {t["no"]: t for t in table_ui.from_wire(tables.wire(conn))}[no]     # the screen: A at 1
+    assert tables.free(conn, no, slip_a)                                          # 문지기: A left
+    m.set_setting(conn, "table_last", "0")
+    no_b, slip_b = _sell(conn, shop, 1)                                           # B gets table 1
+    assert no_b == no
+    assert not table_ui.apply_tap(None, conn, old_view, "free")                   # old picture: refused
+    assert {t["no"]: t for t in tables.states(conn)}[no]["slip_no"] == slip_b     # B still sits there
+    assert said and "그 사이에 바뀌었어요" in said[-1]
+    fresh = {t["no"]: t for t in table_ui.from_wire(tables.wire(conn))}[no]
+    assert table_ui.apply_tap(None, conn, fresh, "free")                          # the real B: freed
+    assert tables.next_free(conn) is not None
+
+
+def test_manager_stops_asking_once_another_guest_sits(conn, shop):
+    base = 47810
+    c = link.CashierLink("", listen_port=base, send_port=base + 1, use_broadcast=False, table_port=base + 2)
+    t = link.TableLink("", ["127.0.0.1"], listen_port=base + 2, send_port=base, use_broadcast=False,
+                       name="출구", role="table")
+    assert c.start() and t.start()
+    try:
+        tables.set_on(conn, True)
+        no, slip_a = _sell(conn, shop)
+        tables.free(conn, no, slip_a)
+        m.set_setting(conn, "table_last", "0")
+        _sell(conn, shop, 1)                              # B now at the same table
+        t.request(no, "free", slip_a)                     # an old tap for A
+        c.update_tables(tables.wire(conn), [], {})
+        assert _until(lambda: no not in t.pending())      # dropped: the screen shows B again
+        for req in c.pop_requests():
+            assert not tables.apply_request(conn, req)     # and the cashier refuses it anyway
+        assert tables.states(conn)[no - 1]["busy"]
+    finally:
+        c.stop()
+        t.stop()

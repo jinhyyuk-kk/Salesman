@@ -143,6 +143,23 @@ def confirm_add(conn, pid: int, parent) -> bool:
     return dialogs.yesno(msg, parent)
 
 
+def confirm_set(conn, set_id: int, choices, parent) -> bool:
+    """Selling a set whose menus (fixed ones or the picks) the kitchen marked
+    "다 떨어짐": ask the same way as for a single menu."""
+    gone = stock.out_parts(conn, set_id, choices)
+    if not gone:
+        return True
+    from .. import models
+    p = models.get_product(conn, int(set_id))
+    tips = stock.suggest(conn, set_id)
+    names = ", ".join(f"'{n}'" for n in gone)
+    msg = f"'{p['name']}'에 들어가는 {names}은(는) 주방에서 다 떨어졌다고 했어요."
+    if tips:
+        msg += "\n\n손님께 추천해 주세요:\n" + "\n".join(f"· {s['name']} ({s['price']:,}원)" for s in tips)
+    msg += "\n\n그래도 담을까요?"
+    return dialogs.yesno(msg, parent)
+
+
 # ================================================================ kitchen
 class StockPicker(dialogs._Modal):
     """[재고 알림] on the kitchen laptop."""

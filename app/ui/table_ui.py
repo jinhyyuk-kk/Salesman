@@ -97,6 +97,25 @@ def ask_tap(parent, t: dict) -> str | None:
     return None
 
 
+CHANGED_MEANTIME = ("{no}번 테이블은 그 사이에 바뀌었어요. (다른 곳에서 비웠거나 새 손님이 앉았어요)\n"
+                    "화면을 다시 보고 한 번 더 해 주세요.")
+
+
+def apply_tap(parent, conn, t: dict, want: str) -> bool:
+    """Do what ask_tap chose, but only on the guest the screen showed: a screen
+    that is a moment old never frees a table a new guest just got."""
+    from .. import tables
+    if want == "free":
+        done = tables.free(conn, t["no"], t.get("slip", ""))
+    elif want == "busy":
+        done = tables.mark_busy(conn, t["no"])
+    else:
+        return False
+    if not done:
+        dialogs.info(CHANGED_MEANTIME.format(no=t["no"]), parent)
+    return done
+
+
 class PicCache:
     """Picture id -> tk.PhotoImage (PNG data read by Tk itself, no Pillow needed)."""
 
@@ -282,7 +301,7 @@ class TablesDialog(dialogs._Modal):
                             "손님이 가면 그 테이블을 눌러 '비어 있음'으로 바꿔 주세요. 다음 손님에게 다시 배정돼요.")
 
     def tap(self, t):
-        from .. import table_chars, tables
+        from .. import table_chars
         if self.char_mode:
             name = CharacterPicker(self, self.app.conn, t["no"]).run()
             if name is not None:
@@ -290,11 +309,8 @@ class TablesDialog(dialogs._Modal):
                 self.app.tables_changed()
             return
         want = ask_tap(self, t)
-        if want == "free":
-            tables.free(self.app.conn, t["no"])
-        elif want == "busy":
-            tables.mark_busy(self.app.conn, t["no"])
         if want:
+            apply_tap(self, self.app.conn, t, want)
             self.app.tables_changed()
 
     def cancel(self):

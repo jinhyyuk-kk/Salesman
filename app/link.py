@@ -620,11 +620,16 @@ class TableLink(_Base):
             self._tseq = int(msg.get("seq") or 0)
             self._got_at = time.monotonic()
             self._cashier = ip
-            busy = {int(t[0]): bool(t[1]) for t in tables
+            rows = {int(t[0]): t for t in tables
                     if isinstance(t, list) and len(t) >= 2 and str(t[0]).isdigit()}
-            for no, (want, _, _) in list(self._pending.items()):
-                if no in busy and busy[no] == (want == "busy"):
+            for no, (want, slip, _) in list(self._pending.items()):
+                row = rows.get(no)
+                if row is None:
+                    continue
+                if bool(row[1]) == (want == "busy"):
                     del self._pending[no]          # the cashier did it
+                elif want == "free" and len(row) > 4 and str(row[4] or "") != slip:
+                    del self._pending[no]          # that guest is gone, a new one sits there now
 
     def _got_pic(self, msg):
         pid, i, n, d = msg.get("id"), msg.get("i"), msg.get("n"), msg.get("d")
