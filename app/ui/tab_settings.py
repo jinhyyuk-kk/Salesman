@@ -100,6 +100,16 @@ class SettingsTab(Tab):
         self.version_lbl.pack(side="left")
         self.show_schedule()
 
+        # 체험판: practice on pretend data (its own window), and the coach's window
+        box = self._box()
+        row = tk.Frame(box, bg=retro.PANEL)
+        row.pack(fill="x", padx=8, pady=(6, 2))
+        retro.label(row, "체험판 (연습하기)", font="title").pack(side="left")
+        retro.button(row, "체험판 들어가기", self.open_tutorial, bg=retro.OK_BG).pack(side="left", padx=(8, 4))
+        retro.button(row, "체험판 지시하기", self.open_coach, bg=retro.WARM_BG).pack(side="left")
+        self._hint(retro.label(box, "지혜's 22 메뉴로 전표콩이 역할마다 알려 줘요. 진짜 판매에는 남지 않아요.",
+                               font="small", fg=retro.GREY_TEXT, justify="left", wraplength=440),
+                   anchor="w", padx=8, pady=(0, 6))
         # the user's own character pictures (instead of 전표콩)
         box = self._box()
         head = tk.Frame(box, bg=retro.PANEL)
@@ -726,6 +736,19 @@ class SettingsTab(Tab):
     def reset_character(self):
         character_ui.reset(self.app.root)
         self.show_character()
+
+    def open_tutorial(self):
+        from . import tutorial
+        if tutorial.open_from(self.conn, self.app.root):
+            self.app.flash_status("체험판 창을 여는 중이에요…")
+
+    def open_coach(self):
+        from . import tutorial
+        from .coach_ui import CoachWindow
+        if not tutorial.allowed(self.conn):
+            dialogs.info(tutorial.NOT_HERE, self.app.root)
+            return
+        CoachWindow.open(self.app.root)
 
     def open_plugins(self):
         from .. import counting

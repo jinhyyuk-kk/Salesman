@@ -254,6 +254,48 @@ def cancel_timers(root: tk.Misc) -> None:
             pass
 
 
+def _cancel_own_timers(widget) -> None:
+    """Cancel the waiting after() jobs whose callback belongs to ``widget``.
+
+    tkinter names an after() callback "<id><function name>" and deletes it when
+    its widget is destroyed, but Tcl's timer stays. Python can then give the same
+    name to a new callback (ids are reused), and the old timer calls *that* one
+    — seen as "<lambda>() missing 1 required positional argument: 'e'", and it
+    could run a wrong button's action. So the timer goes first."""
+    names = widget._tclCommands
+    if not names:
+        return
+    names = set(names)
+    try:
+        jobs = widget.tk.splitlist(widget.tk.call("after", "info"))
+    except tk.TclError:
+        return
+    for job in jobs:
+        try:
+            script = widget.tk.splitlist(widget.tk.call("after", "info", job))[0]
+            if script in names:
+                widget.tk.call("after", "cancel", job)
+        except tk.TclError:
+            pass
+
+
+_orig_destroy = tk.Misc.destroy
+
+
+def _destroy(self):
+    _cancel_own_timers(self)
+    _orig_destroy(self)
+
+
+def guard_timers() -> None:
+    """Install the fix above once (tk.Misc.destroy runs for every widget)."""
+    if tk.Misc.destroy is not _destroy:
+        tk.Misc.destroy = _destroy
+
+
+guard_timers()
+
+
 def init(root: tk.Misc, skin: str | None = None) -> None:
     """Apply the skin (the saved one when ``skin`` is None), choose fonts once,
     create cached Font objects and the ttk styles."""

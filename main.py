@@ -6,6 +6,7 @@
     SalesSlip.exe --screenshot --data-dir DIR --out OUT   demo data, one PNG per screen
     SalesSlip.exe --customer                  start as the customer screen (2nd laptop)
     SalesSlip.exe --device                    start as a connected laptop (waits for the admin laptop)
+    SalesSlip.exe --tutorial                  체험판: 전표콩 teaches each role on pretend data
     SalesSlip.exe --autostart                 run by Windows at log-in (festival-day start):
                                               quits at once unless today is a chosen day
     SalesSlip.exe --shell-guard PID           (POS mode helper) start explorer.exe when PID ends
@@ -35,6 +36,9 @@ def parse_args(argv=None):
     p.add_argument("--branch", default=None, help="branch for --check-update")
     p.add_argument("--update-log", default=None, help="write the --check-update result to this file")
     p.add_argument("--updated", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--tutorial", action="store_true", help="체험판 (practice on pretend data)")
+    p.add_argument("--tutorial-role", default="", help=argparse.SUPPRESS)
+    p.add_argument("--tutorial-menu", default="", help=argparse.SUPPRESS)
     p.add_argument("--out", default="screenshots")
     p.add_argument("--shots", default="all", help="comma separated shot names (screenshot mode)")
     return p.parse_args(argv)
@@ -169,6 +173,9 @@ def main(argv=None) -> int:
         return kiosk.run_guard(args.shell_guard)
     from app import paths
     paths.set_data_dir(args.data_dir)
+    if args.tutorial:                    # 체험판: its own throwaway data folder
+        from app.ui import tutorial
+        return tutorial.run(args.tutorial_role, args.tutorial_menu)
     if args.check_update:
         from app import updater
         return updater.run_cli(args.branch, args.update_log)
