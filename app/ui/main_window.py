@@ -67,12 +67,13 @@ class App:
         self.root = root
         self.conn = conn
         self.watchdog = watchdog
-        self.worker = worker_mod.Worker(root.after)
+        self.worker = worker_mod.Worker(root.after, root.after_cancel)
         self.cart = cart_mod.Cart(conn)
         self.current = None
         self._status_token = 0
         self._last_backup_slip = self._max_slip_id()
         self.closing = False
+        self._jobs: dict[str, str] = {}     # repeating timers, cancelled when the window closes
         self.link = None            # customer screen on another laptop (app/link.py)
         self.link_error = ""
         self.tables_dialog = None   # [F7 테이블] window while it is open
@@ -359,7 +360,7 @@ class App:
     def _tick_link(self):
         if not self.closing:
             self.update_link_label()
-            self.root.after(2000, self._tick_link)
+            self._later("link", 2000, self._tick_link)
 
     # --------------------------------------------------------------- tables
     def push_tables(self):
@@ -475,7 +476,8 @@ class App:
                     else:
                         self.push_tables()     # resend so the manager sees the real state
         finally:
-            self.root.after(300, self._tick_tables)
+            if not self.closing:
+                self._later("tables", 300, self._tick_tables)
 
     # ------------------------------------------------- connected laptops
     def push_devices(self):
@@ -516,7 +518,8 @@ class App:
         except Exception:
             log.exception("connected laptops tick failed")
         finally:
-            self.root.after(500, self._tick_devices)
+            if not self.closing:
+                self._later("devices", 500, self._tick_devices)
 
     # -------------------------------------------------------------- status
     def set_status(self, msg: str) -> int:
@@ -553,12 +556,32 @@ class App:
         t = self.set_status(msg)
         self.root.after(ms, lambda: self.clear_status(t))
 
+    def _later(self, key: str, ms: int, fn) -> None:
+        """root.after for a repeating timer, remembered so on_close can cancel it."""
+        self._jobs[key] = self.root.after(ms, fn)
+
+    def stop_timers(self) -> None:
+        """Stop every repeating timer (clock, links, worker polling) before the
+        window is destroyed."""
+        self.closing = True
+        self._cancel_jobs()
+        self.worker.stop_polling()
+        retro.cancel_timers(self.root)        # one-off jobs too (status flashes, tab timers)
+
+    def _cancel_jobs(self) -> None:
+        for job in self._jobs.values():
+            try:
+                self.root.after_cancel(job)
+            except tk.TclError:
+                pass
+        self._jobs.clear()
+
     def _tick_clock(self):
         if self.closing:
             return
         now = _dt.datetime.now()
         self.clock.configure(text=f"{now:%Y-%m-%d}({WEEKDAYS[now.weekday()]}) {now:%H:%M:%S}")
-        self.root.after(1000, self._tick_clock)
+        self._later("clock", 1000, self._tick_clock)
 
     # ---------------------------------------------------------------- jobs
     def run_job(self, fn, on_done=None, button=None, status=None, write=False, name="job",
@@ -608,7 +631,8 @@ class App:
                 self.run_job(lambda c: db.make_backup(c, "auto", keep=10), write=True, name="auto-backup",
                              on_error=lambda e: log.error("auto backup failed: %s", e))
         finally:
-            self.root.after(AUTO_BACKUP_MS, self._periodic_backup)
+            if not self.closing:
+                self._later("backup", AUTO_BACKUP_MS, self._periodic_backup)
 
     # ------------------------------------------------------------ POS mode
     def enter_kiosk(self):
@@ -669,6 +693,7 @@ class App:
             self.link = None
         if self.watchdog:
             self.watchdog.stop()
+        self.stop_timers()
         self.root.destroy()
         return True
 

@@ -238,6 +238,22 @@ _RETRO_PROP = ["굴림", "Gulim", "돋움", "Dotum"]
 _RETRO_MONO = ["굴림체", "GulimChe", "돋움체", "DotumChe"]
 
 
+def cancel_timers(root: tk.Misc) -> None:
+    """Drop every waiting after() job of this Tk (when the main window goes away),
+    so no timer runs on a destroyed window ("invalid command name ...")."""
+    try:
+        jobs = root.tk.splitlist(root.tk.call("after", "info"))
+    except tk.TclError:
+        return
+    for job in jobs:
+        try:
+            # only the waiting event: root.after_cancel would also delete the
+            # callback's Tcl command, which its own widget deletes again on destroy
+            root.tk.call("after", "cancel", job)
+        except tk.TclError:
+            pass
+
+
 def init(root: tk.Misc, skin: str | None = None) -> None:
     """Apply the skin (the saved one when ``skin`` is None), choose fonts once,
     create cached Font objects and the ttk styles."""
@@ -247,6 +263,10 @@ def init(root: tk.Misc, skin: str | None = None) -> None:
     apply_skin(saved_skin() if skin is None else skin)
     from . import touchkb
     touchkb.install(root)           # tap a text box -> on-screen keyboard
+    try:
+        root.bind("<Destroy>", lambda e, r=root: cancel_timers(r) if e.widget is r else None, add="+")
+    except tk.TclError:
+        pass
     F.clear()           # a new Tk root (fonts belong to one Tk interpreter)
     _IMAGES.clear()
     _ROOT = root

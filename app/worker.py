@@ -24,9 +24,12 @@ POLL_MS = 100
 
 
 class Worker:
-    def __init__(self, schedule):
-        """``schedule(ms, fn)`` runs ``fn`` on the main thread after ``ms``."""
+    def __init__(self, schedule, cancel=None):
+        """``schedule(ms, fn)`` runs ``fn`` on the main thread after ``ms`` (and may
+        return an id); ``cancel(id)`` drops a waiting one (e.g. Tk's after_cancel)."""
         self._schedule = schedule
+        self._cancel = cancel
+        self._job = None
         self._results: queue.Queue = queue.Queue()
         self._write_lock = threading.Lock()
         self._running = 0
@@ -87,10 +90,18 @@ class Worker:
     def start_polling(self):
         if not self._polling:
             self._polling = True
-            self._schedule(POLL_MS, self.poll)
+            self._job = self._schedule(POLL_MS, self.poll)
 
     def stop_polling(self):
+        """No more polls; the waiting one is dropped too (so nothing runs after the
+        window is gone: no "invalid command name ...poll")."""
         self._polling = False
+        if self._job is not None and self._cancel is not None:
+            try:
+                self._cancel(self._job)
+            except Exception:
+                pass
+        self._job = None
 
     def poll(self):
         """Main thread: deliver finished results, then poll again."""
@@ -101,7 +112,8 @@ class Worker:
             for fn in list(self.extra_pollers):
                 fn()
         finally:
-            self._schedule(POLL_MS, self.poll)
+            if self._polling:
+                self._job = self._schedule(POLL_MS, self.poll)
 
     def process_results(self) -> int:
         n = 0

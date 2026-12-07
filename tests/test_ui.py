@@ -755,7 +755,7 @@ def test_skins(data_dir):
 
 def test_skin_button_opens_picker(data_dir, monkeypatch):
     """설정: [편의점 스킨 ▾] → a window with a picture of each skin; a tap picks it."""
-    from app.ui import dialogs, retro, tab_settings
+    from app.ui import retro, tab_settings
     root = new_tk_root()
     try:
         retro.init(root, skin="store")

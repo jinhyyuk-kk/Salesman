@@ -230,6 +230,7 @@ def run(out_dir: str, only=None) -> int:
         grab(root, out("08_small"))
         done.append("08_small")
 
+    app.stop_timers()
     root.destroy()
     conn.close()
     if wanted & set(FESTIVAL_SHOTS):
@@ -556,6 +557,7 @@ def run_festival(out_dir: str, wanted) -> list[str]:
     screen.close()
     if app.link is not None:
         app.link.stop()
+    app.stop_timers()
     root.destroy()
     conn.close()
     return done
