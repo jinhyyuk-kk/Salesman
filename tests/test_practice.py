@@ -528,3 +528,23 @@ def test_message_over_a_closed_window_opens_over_the_main_window(data_dir):
         dialogs.warn("받은 돈이 1,000원 모자라요.", gone)          # used to raise "bad window path name"
     finally:
         root.destroy()
+
+
+def test_coach_switch_while_stock_window_is_open(tut, monkeypatch):
+    """The trainee has [재고 알림] open and the coach switches to 문지기: no error after it closes."""
+    t, calls, answers = tut
+    from app.ui import stock_ui
+    t.role_buttons["kitchen"].invoke()
+    t.root.update()
+    errors = []
+    t.root.report_callback_exception = lambda *a: errors.append(a[1])
+
+    def run(self, below=None):
+        t.do("door")                     # the coach's command comes while the window is open
+        self.destroy()
+    monkeypatch.setattr(stock_ui.StockPicker, "run", run)
+    kitchen = t.manager
+    kitchen.open_stock()                 # used to fail: "invalid command name ...label"
+    assert t.screen == "door" and kitchen.closed
+    t.root.update()
+    assert errors == []

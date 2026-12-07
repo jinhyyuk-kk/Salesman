@@ -584,9 +584,15 @@ class ManagerScreen:
             return
         from .stock_ui import StockPicker
         StockPicker(self.win, self.link).run()
-        self._show_stock()
+        if not self.closed:                    # (the screen may have closed meanwhile, e.g. 체험판 지시)
+            self._show_stock()
 
     def _show_stock(self):
+        try:
+            if not self.stock_lbl.winfo_exists():
+                return
+        except tk.TclError:
+            return
         menu = self.link.stock_menu() if hasattr(self.link, "stock_menu") else None
         marked = [f"{r[1]}({'품절' if r[3] == 'out' else '부족'})" for r in menu or [] if r[3]]
         text = ("재고 알림 보낸 메뉴: " + ", ".join(marked[:8])) if marked else ""
