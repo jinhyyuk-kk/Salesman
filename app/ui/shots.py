@@ -18,7 +18,8 @@ FESTIVAL_SHOTS = ("14_festival_sell", "15_set_group", "16_customer", "17_custome
                   "18_customer_done", "19_link_settings", "20_customer_setup",
                   "21_message_box", "22_file_picker", "23_schedule", "24_festival_notice",
                   "25_discount", "26_refund", "27_tables", "28_table_manager",
-                  "29_kitchen_alert", "30_table_character")
+                  "29_kitchen_alert", "30_table_character", "34_devices", "35_device_standby", "36_leaderboard",
+                  "44_kitchen_screen", "45_cashier_stock_alert")
 
 
 def _settle(root, secs=0.8):
@@ -531,8 +532,46 @@ def run_festival(out_dir: str, wanted) -> list[str]:
         _settle(root, 2.4)                 # the cashier's 2-second notice is gone
         grab(kwin, out("29_kitchen_alert"))
         done.append("29_kitchen_alert")
+        if "44_kitchen_screen" in wanted:          # the kitchen screen itself, one menu marked 다 떨어짐
+            from .. import stock
+            kscreen.close_alert()
+            stock.set_level(conn, ids["떡볶이"], "out", "주방노트북")
+            app.stock_changed()
+            _settle(root, 2.0)
+            kwin.lift()
+            _settle(root, 0.6)
+            grab(kwin, out("44_kitchen_screen"))
+            done.append("44_kitchen_screen")
+            stock.set_level(conn, ids["떡볶이"], "")
+            app.stock_changed()
         kscreen.close()
         kwin.destroy()
+    if "45_cashier_stock_alert" in wanted:       # what the cashier sees when the kitchen sends 다 떨어짐
+        from .. import stock
+        app.show_tab("sell")
+        alert = stock.apply_request(conn, {"pid": ids["김밥"], "level": "out", "from": "주방노트북"})
+        if alert is not None:
+            app.stock_changed()
+            app.show_stock_alert(alert)
+            _settle(root, 1.0)
+            grab(root, out("45_cashier_stock_alert"))
+            done.append("45_cashier_stock_alert")
+            if getattr(app, "_stock_alerts", None) is not None:
+                app._stock_alerts.close(next_one=False)
+            stock.set_level(conn, ids["김밥"], "")
+            app.stock_changed()
+            _settle(root, 0.4)
+    if "36_leaderboard" in wanted:
+        from .. import devices
+        from .device_ui import BoardScreen
+        bwin = tk.Toplevel(root)
+        bwin.geometry(f"{root.winfo_width()}x{root.winfo_height()}+{root.winfo_x()}+{root.winfo_y()}")
+        board = BoardScreen(bwin)
+        board.show_board(devices.board_data(conn))
+        _settle(root, 1.0)
+        grab(bwin, out("36_leaderboard"))
+        done.append("36_leaderboard")
+        bwin.destroy()
     if "30_table_character" in wanted:
         from .table_ui import CharacterPicker
         app.show_tab("sell")
@@ -541,6 +580,30 @@ def run_festival(out_dir: str, wanted) -> list[str]:
         def open_picker():
             CharacterPicker(root, conn, 3).run()
         shoot_modal("30_table_character", open_picker, lambda d: d.choose(None))
+    if "35_device_standby" in wanted:            # a connected laptop waiting for its role
+        from .device_ui import DeviceRunner
+
+        class _HeardAdmin:                       # stands in for the network: the admin laptop is heard
+            def assignment(self):
+                return {"code": "2222", "devs": {}, "kiosk": False, "admin": "우리 가게"}
+
+            def __getattr__(self, name):
+                return lambda *a, **k: None
+        dwin = tk.Toplevel(root)
+        dwin.geometry(f"{root.winfo_width()}x{root.winfo_height()}+{root.winfo_x()}+{root.winfo_y()}")
+        runner = DeviceRunner(dwin, link=_HeardAdmin())
+        runner.me["name"] = "주방노트북"
+        runner._show_state()
+        _settle(root, 1.0)
+        grab(dwin, out("35_device_standby"))
+        done.append("35_device_standby")
+        runner.closed = True
+        dwin.destroy()
+    if "34_devices" in wanted:
+        from .device_ui import DevicesDialog
+        app.show_tab("settings")
+        _settle(root, 0.3)
+        shoot_modal("34_devices", lambda: DevicesDialog(app).run(), lambda d: d.cancel())
     if "24_festival_notice" in wanted:
         from .autostart_ui import FestivalNotice
         swin = tk.Toplevel(root)

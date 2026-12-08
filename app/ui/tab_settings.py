@@ -838,7 +838,7 @@ def _skin_card(parent, key, current, on_pick):
     c = retro.SKINS[key]
     card = tk.Frame(parent, bg=c["BG"], bd=0, highlightthickness=3, cursor="hand2",
                     highlightbackground=retro.PRIMARY if key == current else retro.BORDER)
-    tk.Label(card, text="매출 전표기", bg=c["NAVY"], fg=c["WHITE"], anchor="w", padx=6,
+    tk.Label(card, text="매출 전표기", bg=c.get("HEAD_BG", c["NAVY"]), fg=c.get("HEAD_FG", c["WHITE"]), anchor="w", padx=6,
              font=retro.F["small"]).pack(fill="x")
     body = tk.Frame(card, bg=c["BG"])
     body.pack(fill="both", padx=6, pady=6)

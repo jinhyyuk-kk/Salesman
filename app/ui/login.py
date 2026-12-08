@@ -18,11 +18,11 @@ class LoginFrame(tk.Frame):
 
         box = retro.panel(self, bd=3)
         box.place(relx=0.5, rely=0.45, anchor="center")
-        title_bar = tk.Frame(box, bg=retro.NAVY)
+        title_bar = tk.Frame(box, bg=retro.HEAD_BG)
         title_bar.pack(fill="x")
         tk.Label(title_bar, text="관리자 확인" if not self.first_run else "처음 설정",
-                 bg=retro.NAVY, fg=retro.WHITE, font=retro.F["title"], anchor="w", padx=12).pack(fill="x", pady=6)
-        tk.Frame(box, bg=retro.ACCENT, height=4).pack(fill="x")
+                 bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["title"], anchor="w", padx=12).pack(fill="x", pady=6)
+        retro.head_line(box, fill="x")
         wrap = tk.Frame(box, bg=retro.PANEL)
         wrap.pack()
         inner = tk.Frame(wrap, bg=retro.PANEL)

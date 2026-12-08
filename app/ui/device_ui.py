@@ -199,11 +199,11 @@ class DeviceRunner:
         root.title("연결 기기 - 매출 전표기")
         f = self.frame = tk.Frame(root, bg=retro.BG)
         f.pack(fill="both", expand=True)
-        bar = tk.Frame(f, bg=retro.NAVY)
+        bar = tk.Frame(f, bg=retro.HEAD_BG)
         bar.pack(fill="x")
-        tk.Label(bar, text="연결 기기 · 대기", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_mid"],
+        tk.Label(bar, text="연결 기기 · 대기", bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["c_mid"],
                  padx=14, pady=8).pack(side="left")
-        tk.Frame(f, bg=retro.ACCENT, height=5).pack(fill="x")
+        retro.head_line(f)
         box = retro.panel(f)
         box.place(relx=0.5, rely=0.45, anchor="center")
         inner = tk.Frame(box, bg=retro.PANEL)
@@ -492,16 +492,16 @@ class BoardScreen:
         self._last = None
         f = self.frame = tk.Frame(win, bg=retro.BG)
         f.pack(fill="both", expand=True)
-        bar = tk.Frame(f, bg=retro.NAVY)
+        bar = tk.Frame(f, bg=retro.HEAD_BG)
         bar.pack(fill="x")
-        self.title = tk.Label(bar, text="종합 리더보드", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_mid"],
+        self.title = tk.Label(bar, text="종합 리더보드", bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["c_mid"],
                               padx=14, pady=8)
         self.title.pack(side="left")
-        tk.Button(bar, text="끝내기", command=self.quit, bg=retro.BAR_LINE, fg=retro.WHITE, relief="flat", bd=0,
+        tk.Button(bar, text="끝내기", command=self.quit, bg=retro.HEAD_BTN, fg=retro.HEAD_BTN_FG, relief="flat", bd=0,
                   font=retro.F["bold"], padx=14, pady=8).pack(side="right", padx=4, pady=6)
-        self.status = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"])
+        self.status = tk.Label(bar, text="", bg=retro.HEAD_BG, fg=retro.HEAD_STATUS, font=retro.F["bold"])
         self.status.pack(side="right", padx=10)
-        tk.Frame(f, bg=retro.ACCENT, height=5).pack(fill="x")
+        retro.head_line(f)
         cards = tk.Frame(f, bg=retro.BG)
         cards.pack(fill="x", padx=12, pady=10)
         self.cards = {}

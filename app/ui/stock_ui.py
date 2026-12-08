@@ -58,20 +58,27 @@ class StockAlerts:
         color = retro.ERROR_FG if a.get("level") == "out" else retro.AMBER
         if not a.get("level"):
             color = retro.PRIMARY
-        box = self.box = tk.Frame(self.root, bg=retro.ALERT_BG, highlightthickness=5,
-                                  highlightbackground=color, highlightcolor=color)
-        head = tk.Label(box, text="주방 알림", bg=color, fg=retro.WHITE, font=retro.F["title"], anchor="w",
-                        padx=12, pady=4)
-        head.pack(fill="x")
+        plain = not retro.is_dark(retro.HEAD_BG)      # 깔끔: a white card, coloured title words only
+        edge = retro.OUTLINE if plain else color
+        box = self.box = tk.Frame(self.root, bg=retro.ALERT_BG, highlightthickness=1 if plain else 5,
+                                  highlightbackground=edge, highlightcolor=edge)
+        if plain:
+            head = tk.Label(box, text="주방 알림", bg=retro.ALERT_BG, fg=retro.GREY_TEXT, font=retro.F["bold"],
+                            anchor="w", padx=18, pady=0)
+            head.pack(fill="x", pady=(14, 0))
+        else:
+            head = tk.Label(box, text="주방 알림", bg=color, fg=retro.WHITE, font=retro.F["title"], anchor="w",
+                            padx=12, pady=4)
+            head.pack(fill="x")
         self.title = tk.Label(box, text=title, bg=retro.ALERT_BG, fg=color, font=retro.F["c_big"])
-        self.title.pack(padx=18, pady=(10, 2))
+        self.title.pack(padx=18, pady=(4 if plain else 10, 2), anchor="w" if plain else "center")
         self.body = tk.Label(box, text=body, bg=retro.ALERT_BG, fg=retro.BLACK, font=retro.F["button"],
                              justify="left", wraplength=520)
-        self.body.pack(padx=18, pady=(0, 8))
+        self.body.pack(padx=18, pady=(0, 8), anchor="w" if plain else "center")
         self.more = tk.Label(box, text="", bg=retro.ALERT_BG, fg=retro.GREY_TEXT, font=retro.F["small"])
         self.more.pack()
         btns = tk.Frame(box, bg=retro.ALERT_BG)
-        btns.pack(pady=(4, 12))
+        btns.pack(pady=(4, 16), padx=18, anchor="e" if plain else "center")
         retro.button(btns, "확인", self.close, bg=retro.PRIMARY, font="button", width=8, takefocus=0).pack(
             side="left", padx=4)
         if self.on_back is not None and a.get("level"):

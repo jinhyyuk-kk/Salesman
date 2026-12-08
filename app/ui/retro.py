@@ -44,10 +44,13 @@ SKINS: dict[str, dict] = {
         OK_BG="#E8F3FF", DANGER_BG="#FFEBEE", DANGER="#E42939", WARM_BG="#F9FAFB", INFO_BG="#F2F4F6",
         BTN="#F2F4F6", FKEY_BG="#FFFFFF", BAR_LINE="#333D4B", OUTLINE="#C9CFD6", WARN_BADGE="#E8930C",
         ERROR_BAR="#8A1C1C", BUSY_BG="#FFE4E6", FREE_BG="#E3F6EC", WAIT_BG="#FFF4D6", PLACE_BG="#EEF0F3",
-        ALERT_BG="#FFF4D6",
+        ALERT_BG="#FFFFFF",
         CATEGORY_COLORS={"음료": "#E5F0FF", "과자": "#FFF2D9", "세트": "#FFE8EC", "음식": "#E2F5EA",
                          "기타": "#EEF0F3"},
         EXTRA=["#EEE8FF", "#DFF5F3", "#FCE8F3", "#ECF5DC", "#FDEEDD", "#E6ECF6"],
+        HEAD_BG="#FFFFFF", HEAD_FG="#191F28", HEAD_SUB="#8B95A1", HEAD_STATUS="#3182F6",
+        HEAD_LINE="#E5E8EB", HEAD_LINE_H=1, HEAD_BTN="#F2F4F6", HEAD_BTN_FG="#333D4B",
+        TABLE_HEAD="#F2F4F6", TABLE_HEAD_FG="#4E5968",
         font="plain", mascot=False, raised=False, big=True),
     "store": dict(
         BG="#EDEFF2", PANEL="#FFFFFF", NAVY="#202327", WHITE="#FFFFFF", BLACK="#1E2124",
@@ -137,6 +140,18 @@ def apply_skin(name: str) -> str:
     g = globals()
     for k in _COLOR_KEYS:
         g[k] = s[k]
+    # bars: the top bar, pop-up title bars, screen headers (dark with white letters,
+    # except 깔끔: white with dark letters and a thin line under it)
+    g["HEAD_BG"] = s.get("HEAD_BG", s["NAVY"])
+    g["HEAD_FG"] = s.get("HEAD_FG", s["WHITE"])
+    g["HEAD_SUB"] = s.get("HEAD_SUB", s["CANCELED"])
+    g["HEAD_STATUS"] = s.get("HEAD_STATUS", s["AMBER"])
+    g["HEAD_LINE"] = s.get("HEAD_LINE", s["ACCENT"])
+    g["HEAD_LINE_H"] = int(s.get("HEAD_LINE_H", 4))
+    g["HEAD_BTN"] = s.get("HEAD_BTN", s["BAR_LINE"])          # buttons on a bar
+    g["HEAD_BTN_FG"] = s.get("HEAD_BTN_FG", s["WHITE"])
+    g["TABLE_HEAD"] = s.get("TABLE_HEAD", s["BAR_LINE"])      # the customer screen's list heading
+    g["TABLE_HEAD_FG"] = s.get("TABLE_HEAD_FG", s["WHITE"])
     CATEGORY_COLORS = dict(s["CATEGORY_COLORS"])
     _EXTRA = list(s["EXTRA"])
     RAISED = bool(s["raised"])
@@ -610,22 +625,35 @@ def radio(parent, text, value, variable, command=None, font="button", **kw) -> t
                           **look, **kw)
 
 
-def titlebar(win, title, on_close, bg=None) -> tk.Frame:
+def head_line(parent, **pack) -> tk.Frame:
+    """The line under a bar (a thick accent stripe, or a thin grey line in 깔끔)."""
+    line = tk.Frame(parent, bg=HEAD_LINE, height=HEAD_LINE_H)
+    pack.setdefault("fill", "x")
+    line.pack(**pack)
+    return line
+
+
+def titlebar(win, title, on_close, bg=None, fg=None) -> tk.Frame:
     """The app's own title bar for a pop-up window (no Windows title bar at all):
     title on the left, a big ✕ for a finger on the right; drag the bar to move."""
-    bg = bg or NAVY
+    bg = bg or HEAD_BG
+    fg = fg or (WHITE if is_dark(bg) else HEAD_FG)
     try:
         win.overrideredirect(True)
     except tk.TclError:
         pass
-    win.configure(highlightthickness=2, highlightbackground=OUTLINE, highlightcolor=OUTLINE)
+    win.configure(highlightthickness=1 if not is_dark(bg) else 2, highlightbackground=OUTLINE,
+                  highlightcolor=OUTLINE)
     bar = tk.Frame(win, bg=bg)
     bar.pack(side="top", fill="x")
-    close = tk.Button(bar, text="✕", command=on_close, bg=bg, fg=WHITE, activebackground=DANGER,
-                      activeforeground=WHITE, relief="flat", bd=0, highlightthickness=0,
-                      font=F["title"], width=3, cursor="hand2")
+    if not is_dark(bg):                       # a light bar: a thin line keeps it apart from the body
+        tk.Frame(win, bg=HEAD_LINE, height=1).pack(side="top", fill="x")
+    close = tk.Button(bar, text="✕", command=on_close, bg=bg, fg=fg if is_dark(bg) else HEAD_SUB,
+                      activebackground=DANGER, activeforeground=WHITE, relief="flat", bd=0,
+                      highlightthickness=0, font=F["title"], width=3, cursor="hand2")
     close.pack(side="right", fill="y")
-    lbl = tk.Label(bar, text=title, bg=bg, fg=WHITE, font=F["title"], anchor="w", padx=12, pady=8)
+    lbl = tk.Label(bar, text=title, bg=bg, fg=fg, font=F["title"], anchor="w", padx=14 if not is_dark(bg) else 12,
+                   pady=10 if not is_dark(bg) else 8)
     lbl.pack(side="left", fill="x", expand=True)
     start = {}
 

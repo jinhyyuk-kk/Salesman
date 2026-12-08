@@ -499,22 +499,22 @@ class ManagerScreen:
         self._alert_job = None
         self.frame = tk.Frame(win, bg=retro.BG)
         self.frame.pack(fill="both", expand=True)
-        bar = tk.Frame(self.frame, bg=retro.NAVY)
+        bar = tk.Frame(self.frame, bg=retro.HEAD_BG)
         bar.pack(side="top", fill="x")
         title = "주방" if self.role == "kitchen" else "테이블 관리"
-        tk.Label(bar, text=title, bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_mid"],
+        tk.Label(bar, text=title, bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["c_mid"],
                  padx=14, pady=8).pack(side="left")
         keys = [("끝내기", self.quit), ("전체 화면 F11", self.toggle_full)]
         if self.role == "kitchen" and hasattr(link, "send_stock"):
             keys.append(("재고 알림", self.open_stock))
         for text, fn in keys:
-            tk.Button(bar, text=text, command=fn, bg=retro.BAR_LINE, fg=retro.WHITE,
-                      activebackground=retro.darker(retro.BAR_LINE, 0.8), activeforeground=retro.WHITE,
+            tk.Button(bar, text=text, command=fn, bg=retro.HEAD_BTN, fg=retro.HEAD_BTN_FG,
+                      activebackground=retro.darker(retro.HEAD_BTN, 0.8), activeforeground=retro.HEAD_BTN_FG,
                       relief="flat", bd=0, font=retro.F["bold"], padx=14, pady=8,
                       cursor="hand2").pack(side="right", padx=3, pady=6)
-        self.status_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"])
+        self.status_lbl = tk.Label(bar, text="", bg=retro.HEAD_BG, fg=retro.HEAD_STATUS, font=retro.F["bold"])
         self.status_lbl.pack(side="right", padx=10)
-        tk.Frame(self.frame, bg=retro.ACCENT, height=5).pack(side="top", fill="x")
+        retro.head_line(self.frame, side="top")
         head = tk.Frame(self.frame, bg=retro.BG)
         head.pack(fill="x", padx=14, pady=(8, 0))
         self.count_lbl = tk.Label(head, text="", bg=retro.BG, fg=retro.PRIMARY, font=retro.F["c_big"])
@@ -621,8 +621,9 @@ class ManagerScreen:
             return
         order = self.alerts.pop(0)
         _, num, table, at, items = order[:5]
-        box = tk.Frame(self.frame, bg=retro.ALERT_BG, highlightthickness=6, highlightbackground=retro.ACCENT,
-                       cursor="hand2")
+        plain = not retro.is_dark(retro.HEAD_BG)        # 깔끔: a white card with a thin edge
+        box = tk.Frame(self.frame, bg=retro.ALERT_BG, highlightthickness=1 if plain else 6,
+                       highlightbackground=retro.OUTLINE if plain else retro.ACCENT, cursor="hand2")
         box.place(relx=0.5, rely=0.5, relwidth=0.86, relheight=0.84, anchor="center")
         self.alert_box = box
         top = tk.Label(box, text="새 주문이 들어왔어요!", bg=retro.ACCENT, fg=retro.WHITE,
@@ -633,7 +634,8 @@ class ManagerScreen:
         except (TypeError, ValueError):
             table, num = 0, 0
         big = f"{table}번 테이블" if table else f"주문 {num:02d}번"
-        tk.Label(box, text=big, bg=retro.ALERT_BG, fg=retro.ERROR_FG, font=retro.F["c_huge"]).pack(pady=(14, 0))
+        tk.Label(box, text=big, bg=retro.ALERT_BG, fg=retro.BLACK if plain else retro.ERROR_FG,
+                 font=retro.F["c_huge"]).pack(pady=(14, 0))
         sub = f"주문 {num:02d}번 · {at}" if table else f"포장 · {at}"
         tk.Label(box, text=sub, bg=retro.ALERT_BG, fg=retro.GREY_TEXT, font=retro.F["c_label"]).pack()
         tk.Label(box, text=items_text(_items(items), 7), bg=retro.ALERT_BG, fg=retro.BLACK,
@@ -730,9 +732,9 @@ class ManagerSetup(tk.Frame):
         cfg = load_settings()
         box = retro.panel(self, bd=3)
         box.place(relx=0.5, rely=0.45, anchor="center")
-        tk.Label(box, text="테이블 노트북 준비", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["title"],
+        tk.Label(box, text="테이블 노트북 준비", bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["title"],
                  anchor="w", padx=12, pady=8).pack(fill="x")
-        tk.Frame(box, bg=retro.ACCENT, height=4).pack(fill="x")
+        retro.head_line(box, fill="x")
         inner = tk.Frame(box, bg=retro.PANEL)
         inner.pack(padx=30, pady=16)
         retro.label(inner, "테이블 관리 (최대 2대)", font="big").pack()

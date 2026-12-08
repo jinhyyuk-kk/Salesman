@@ -50,11 +50,11 @@ class RatioAdjust:
         self.size = None
         self._same = 0
         self._waited = 0
-        self.cover = tk.Frame(win, bg=retro.NAVY)
+        self.cover = tk.Frame(win, bg=retro.HEAD_BG)
         self.cover.place(x=0, y=0, relwidth=1, relheight=1)
-        self.label = tk.Label(self.cover, text=ADJUST_TEXT, bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_big"])
+        self.label = tk.Label(self.cover, text=ADJUST_TEXT, bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["c_big"])
         self.label.place(relx=0.5, rely=0.45, anchor="center")
-        self.sub = tk.Label(self.cover, text="잠깐만 기다려 주세요", bg=retro.NAVY, fg=retro.AMBER,
+        self.sub = tk.Label(self.cover, text="잠깐만 기다려 주세요", bg=retro.HEAD_BG, fg=retro.HEAD_STATUS,
                             font=retro.F["c_label"])
         self.sub.place(relx=0.5, rely=0.58, anchor="center")
         self.cover.lift()
@@ -131,15 +131,15 @@ class CongestionPanel(tk.Frame):
 
 
 def _title_bar(parent, title, close_text, on_close):
-    bar = tk.Frame(parent, bg=retro.NAVY)
+    bar = tk.Frame(parent, bg=retro.HEAD_BG)
     bar.pack(fill="x")
-    tk.Label(bar, text=title, bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_mid"],
+    tk.Label(bar, text=title, bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["c_mid"],
              padx=14, pady=8).pack(side="left")
-    tk.Button(bar, text=close_text, command=on_close, bg=retro.BAR_LINE, fg=retro.WHITE, relief="flat", bd=0,
+    tk.Button(bar, text=close_text, command=on_close, bg=retro.HEAD_BTN, fg=retro.HEAD_BTN_FG, relief="flat", bd=0,
               font=retro.F["bold"], padx=14, pady=8).pack(side="right", padx=4, pady=6)
-    clock = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["bold"])
+    clock = tk.Label(bar, text="", bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["bold"])
     clock.pack(side="right", padx=10)
-    tk.Frame(parent, bg=retro.ACCENT, height=5).pack(fill="x")
+    retro.head_line(parent)
     return clock
 
 
@@ -217,7 +217,7 @@ class RemoteSecondScreen:
         self.frame = tk.Frame(win, bg=retro.BG)
         self.frame.pack(fill="both", expand=True)
         self.clock = _title_bar(self.frame, "두 번째 화면 · 테이블 현황", "끝내기", self.quit)
-        self.status = tk.Label(self.clock.master, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"])
+        self.status = tk.Label(self.clock.master, text="", bg=retro.HEAD_BG, fg=retro.HEAD_STATUS, font=retro.F["bold"])
         self.status.pack(side="right", padx=10)
         self.panel = CongestionPanel(self.frame, self.tap, PicCache(link.picture))
         self.panel.pack(fill="both", expand=True)

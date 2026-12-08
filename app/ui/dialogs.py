@@ -12,11 +12,13 @@ from . import retro
 TITLE = "매출 전표기"
 
 def _kind(kind):
-    """kind -> (badge colour, badge text, title bar colour) in the current skin."""
-    return {"info": (retro.PRIMARY, "i", retro.NAVY),
-            "warn": (retro.WARN_BADGE, "!", retro.NAVY),
-            "error": (retro.DANGER, "×", retro.ERROR_BAR),
-            "ask": (retro.PRIMARY, "?", retro.NAVY)}[kind]
+    """kind -> (badge colour, badge text, title bar colour) in the current skin.
+    A light header (깔끔): every box has the same white bar; only the badge tells."""
+    head = retro.HEAD_BG
+    return {"info": (retro.PRIMARY, "i", head),
+            "warn": (retro.WARN_BADGE, "!", head),
+            "error": (retro.DANGER, "×", retro.ERROR_BAR if retro.is_dark(head) else head),
+            "ask": (retro.PRIMARY, "?", head)}[kind]
 
 
 def _parent(parent):
@@ -102,7 +104,9 @@ def message(kind, msg, parent=None, buttons=(("확인", True),), default=True, c
     d.result = cancel
     body = tk.Frame(d, bg=retro.PANEL)
     body.pack(padx=18, pady=(14, 8))
-    if kind in ("info", "ask") and retro.image("mascot_small.png") is not None:
+    if kind in ("info", "ask") and not retro.is_dark(retro.HEAD_BG):
+        pass                                   # 깔끔: just the words, no picture or badge
+    elif kind in ("info", "ask") and retro.image("mascot_small.png") is not None:
         retro.mascot(body, "mascot_small.png", bg=retro.PANEL).pack(side="left", anchor="n", padx=(0, 12))
     else:
         c = tk.Canvas(body, width=44, height=44, bg=retro.PANEL, highlightthickness=0)
@@ -144,8 +148,10 @@ def toast(msg, parent=None, ms=NOTICE_MS):
         except tk.TclError:
             pass
     first, _, rest = str(msg).partition("\n")
-    f = tk.Frame(root, bg=retro.WHITE, padx=24, pady=16, highlightthickness=3,
-                 highlightbackground=retro.ACCENT, highlightcolor=retro.ACCENT)
+    plain = not retro.is_dark(retro.HEAD_BG)          # 깔끔: a white card with a thin edge
+    edge = retro.OUTLINE if plain else retro.ACCENT
+    f = tk.Frame(root, bg=retro.WHITE, padx=28 if plain else 24, pady=20 if plain else 16,
+                 highlightthickness=1 if plain else 3, highlightbackground=edge, highlightcolor=edge)
     retro.mascot(f, "mascot_cheer.png", sub=2).pack(side="left", padx=(0, 14))      # 전표콩 cheering
     text = tk.Frame(f, bg=retro.WHITE)
     text.pack(side="left")

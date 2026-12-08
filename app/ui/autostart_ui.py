@@ -106,17 +106,17 @@ class FestivalNotice(tk.Frame):
     """Full-window countdown shown on a festival day before anything else."""
 
     def __init__(self, root, on_go, on_cancel, seconds=NOTICE_SECONDS):
-        super().__init__(root, bg=retro.NAVY)
+        super().__init__(root, bg=retro.HEAD_BG)
         self.on_go, self.on_cancel = on_go, on_cancel
         self.left = seconds
         self.place(relx=0, rely=0, relwidth=1, relheight=1)
-        box = tk.Frame(self, bg=retro.NAVY)
+        box = tk.Frame(self, bg=retro.HEAD_BG)
         box.place(relx=0.5, rely=0.45, anchor="center")
-        tk.Label(box, text="오늘은 행사 날이에요!", bg=retro.NAVY, fg=retro.AMBER,
+        tk.Label(box, text="오늘은 행사 날이에요!", bg=retro.HEAD_BG, fg=retro.HEAD_STATUS,
                  font=retro.F["c_big"]).pack(pady=(0, 16))
-        self.msg = tk.Label(box, text="", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_row"], justify="center")
+        self.msg = tk.Label(box, text="", bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["c_row"], justify="center")
         self.msg.pack(pady=4)
-        row = tk.Frame(box, bg=retro.NAVY)
+        row = tk.Frame(box, bg=retro.HEAD_BG)
         row.pack(pady=24)
         retro.button(row, "지금 시작", self.go, bg=retro.PRIMARY, font="big", padx=16).pack(side="left", padx=8)
         retro.button(row, "오늘은 안 켜기", self.cancel, font="big", padx=16).pack(side="left", padx=8)

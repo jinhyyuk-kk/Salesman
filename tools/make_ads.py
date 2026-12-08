@@ -2,10 +2,13 @@
 
 Ordinary example banners drawn in code (no real shop's pictures here — a
 shop's own ads come with the owner data, app/owner.py). Each one is 1340×210
-(the same shape as the ad strip on the customer screen), with the app's own
-mascot 전표콩 (assets/mascot.png) and the bundled Jua font (SIL OFL).
+(the same shape as the ad strip on the customer screen): a pale colour, one
+big dark line and one grey line in the bundled NanumGothic (SIL OFL), and a
+short coloured bar on the left. Plain on purpose, like a real shop's sign.
 They are copied once into the ads folder (data/ads) — by the installer, or by
-the app — and the user can delete any of them there.
+the app — and the user can delete any of them there. Copies of the previous
+look that nobody changed are swapped for these once (app/ui/customer.py
+OLD_LOOK_SHA1).
 
 Run once during development; the outputs are committed. The app never downloads anything.
     python tools/make_ads.py
@@ -16,36 +19,31 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "assets", "ads")
-FONT = os.path.join(ROOT, "assets", "fonts", "Jua-Regular.ttf")
-MASCOT = os.path.join(ROOT, "assets", "mascot.png")
+FONT_BOLD = os.path.join(ROOT, "assets", "fonts", "NanumGothicBold.ttf")
+FONT = os.path.join(ROOT, "assets", "fonts", "NanumGothic.ttf")
 WIDTH, HEIGHT = 1340, 210
 PREFIX = "기본광고_"
+INK, SUB = "#191F28", "#4E5968"
 
-# (big line, small line, background, accent)
+# (big line, small line, background, bar colour)
 BANNERS = [
-    ("어서 오세요!", "맛있는 간식이 기다리고 있어요", "#FFE9A8", "#E8590C"),
-    ("차례대로 줄을 서 주세요", "앞사람이 주문을 마치면 다음 분이 주문해요", "#D3F0FF", "#1C7ED6"),
-    ("주문 번호를 꼭 확인해 주세요", "번호를 부르면 받아 가세요", "#E3F9D8", "#2B8A3E"),
-    ("세트로 사면 더 싸요!", "메뉴 하나 + 음료 하나", "#FFDDE6", "#C2255C"),
-    ("감사합니다! 또 오세요", "맛있게 드세요", "#EDE4FF", "#6741D9"),
+    ("어서 오세요", "천천히 메뉴를 골라 주세요", "#E8F3FF", "#3182F6"),
+    ("차례대로 줄을 서 주세요", "앞사람이 주문을 마치면 다음 분이 주문해요", "#F2F4F6", "#4E5968"),
+    ("주문 번호를 꼭 확인해 주세요", "번호를 부르면 받아 가세요", "#E3F6EC", "#03A94D"),
+    ("세트로 사면 더 싸요", "메뉴 하나 + 음료 하나", "#FFF2D9", "#E8930C"),
+    ("감사합니다. 또 오세요", "맛있게 드세요", "#FFEBEE", "#E42939"),
 ]
 
 
-def banner(big, small, bg, accent):
+def banner(big, small, bg, bar):
     im = Image.new("RGB", (WIDTH, HEIGHT), bg)
     d = ImageDraw.Draw(im)
-    d.rectangle((0, 0, WIDTH - 1, HEIGHT - 1), outline=accent, width=8)
-    d.rectangle((0, HEIGHT - 26, WIDTH, HEIGHT), fill=accent)
-    with Image.open(MASCOT) as m:
-        m = m.convert("RGBA")
-        size = HEIGHT - 50
-        m.thumbnail((size, size), Image.LANCZOS)
-        im.paste(m, (40, (HEIGHT - 26 - m.height) // 2 + 2), m)
-    x = 40 + size + 40
-    f_big = ImageFont.truetype(FONT, 72)
-    f_small = ImageFont.truetype(FONT, 38)
-    d.text((x, 30), big, font=f_big, fill=accent)
-    d.text((x + 4, 116), small, font=f_small, fill="#343A40")
+    x = 72
+    d.rounded_rectangle((x, 52, x + 10, HEIGHT - 52), radius=5, fill=bar)
+    f_big = ImageFont.truetype(FONT_BOLD, 64)
+    f_small = ImageFont.truetype(FONT, 34)
+    d.text((x + 40, 44), big, font=f_big, fill=INK)
+    d.text((x + 42, 124), small, font=f_small, fill=SUB)
     return im
 
 

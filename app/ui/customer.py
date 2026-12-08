@@ -64,6 +64,16 @@ BASIC_MARK = "ads_basic_v3.txt"      # in data/ (not in ads/): the current basic
 # A folder that already got the previous version's ads (the shop's own banners)
 # keeps them as they are: only the mark is written.
 KEEP_MARKS = ("ads_basic_v2.txt",)
+# The basic ads' previous look (orange box + mascot). A copy nobody changed is swapped
+# once for the new plain look (same file name); deleted or edited ones are left alone.
+OLD_LOOK_SHA1 = {
+    "기본광고_01.jpg": "1a6c9aec29b75144a7af119fe007c6d5932b6e5b",
+    "기본광고_02.jpg": "4c64b0c655138f24610b5c2c80ae202470b62997",
+    "기본광고_03.jpg": "f874e1efcf4b710957ea169d5c25e4fcd45bf220",
+    "기본광고_04.jpg": "137206a2920356f11bf8a1094555477c6f2fc95b",
+    "기본광고_05.jpg": "2870a8a53227f84bc1e66be87ff95e73ba3b151e",
+}
+LOOK_MARK = "ads_look_v4.txt"         # in data/: the old-look copies were swapped once
 
 
 def ads_dir() -> str:
@@ -87,7 +97,36 @@ def ads_dir() -> str:
                 f.write("basic ads copied\n")
         except OSError:
             log.warning("basic ads mark not written")
+    refresh_look(d)
     return d
+
+
+def refresh_look(folder: str) -> int:
+    """Swap untouched copies of the old-look basic ads for the new ones (once). Returns how many."""
+    import hashlib
+    mark = os.path.join(paths.data_dir(), LOOK_MARK)
+    if os.path.exists(mark):
+        return 0
+    n = 0
+    for name, old in OLD_LOOK_SHA1.items():
+        dst = os.path.join(folder, name)
+        src = paths.resource_path("assets", "ads", name)
+        try:
+            with open(dst, "rb") as f:
+                if hashlib.sha1(f.read()).hexdigest() != old:
+                    continue                 # deleted, or the shop's own picture with that name
+            tmp = dst + ".tmp"
+            shutil.copyfile(src, tmp)
+            os.replace(tmp, dst)
+            n += 1
+        except OSError:
+            continue
+    try:
+        with open(mark, "w", encoding="utf-8") as f:
+            f.write("basic ads look v4\n")
+    except OSError:
+        log.warning("ads look mark not written")
+    return n
 
 
 def basic_ads() -> list[str]:
@@ -261,22 +300,22 @@ class CustomerScreen:
         w = self.win
         self.frame = tk.Frame(w, bg=retro.BG)
         self.frame.pack(fill="both", expand=True)
-        bar = tk.Frame(self.frame, bg=retro.NAVY)
+        bar = tk.Frame(self.frame, bg=retro.HEAD_BG)
         bar.pack(side="top", fill="x")
-        self.shop_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_shop"])
+        self.shop_lbl = tk.Label(bar, text="", bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["c_shop"])
         self.shop_lbl.pack(side="left", padx=16, pady=8)
         if self.touch_lock:     # nothing to tap: the screen is run from the keyboard only
-            tk.Label(bar, text="F11 전체 화면 · Ctrl+Q 끝내기", bg=retro.NAVY, fg=retro.CANCELED,
+            tk.Label(bar, text="F11 전체 화면 · Ctrl+Q 끝내기", bg=retro.HEAD_BG, fg=retro.HEAD_SUB,
                      font=retro.F["small"]).pack(side="right", padx=8)
         else:
             for text, fn in (("끝내기", self.quit), ("전체 화면 F11", self.toggle_full)):
-                tk.Button(bar, text=text, command=fn, bg=retro.BAR_LINE, fg=retro.WHITE,
-                          activebackground=retro.darker(retro.BAR_LINE, 0.8), activeforeground=retro.WHITE,
+                tk.Button(bar, text=text, command=fn, bg=retro.HEAD_BTN, fg=retro.HEAD_BTN_FG,
+                          activebackground=retro.darker(retro.HEAD_BTN, 0.8), activeforeground=retro.HEAD_BTN_FG,
                           relief="flat", bd=0, font=retro.F["bold"], padx=12, pady=6,
                           cursor="hand2").pack(side="right", padx=3, pady=6)
-        self.status_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"])
+        self.status_lbl = tk.Label(bar, text="", bg=retro.HEAD_BG, fg=retro.HEAD_STATUS, font=retro.F["bold"])
         self.status_lbl.pack(side="right", padx=10)
-        tk.Frame(self.frame, bg=retro.ACCENT, height=5).pack(side="top", fill="x")   # orange stripe
+        retro.head_line(self.frame, side="top")   # orange stripe
 
         # ads along the bottom
         self.ad_box = tk.Frame(self.frame, bg=AD_BG, height=220, relief="flat", bd=0)
@@ -327,12 +366,12 @@ class CustomerScreen:
 
         left = retro.panel(cart, relief="flat", bg=retro.WHITE)
         left.pack(side="left", fill="both", expand=True)
-        head = tk.Frame(left, bg=retro.BAR_LINE)
+        head = tk.Frame(left, bg=retro.TABLE_HEAD)
         head.pack(fill="x")
         for text, kw, pk in (("금액", dict(anchor="e", width=10), dict(side="right", padx=12)),
                              ("수량", dict(anchor="e", width=4), dict(side="right")),
                              ("상품", dict(anchor="w"), dict(side="left", padx=12))):
-            tk.Label(head, text=text, bg=retro.BAR_LINE, fg=retro.WHITE, font=retro.F["c_label"], **kw).pack(
+            tk.Label(head, text=text, bg=retro.TABLE_HEAD, fg=retro.TABLE_HEAD_FG, font=retro.F["c_label"], **kw).pack(
                 pady=6, **pk)
         self.rows = tk.Frame(left, bg=retro.WHITE)
         self.rows.pack(fill="both", expand=True)
@@ -356,7 +395,7 @@ class CustomerScreen:
         # ---- sold: order number to check against the paper slip, then money
         done = retro.panel(mid, relief="flat", bg=retro.WHITE)
         done.grid(row=0, column=0, sticky="nsew")
-        tk.Label(done, text="결제가 끝났어요. 감사합니다! 맛있게 드세요 :)", bg=retro.PRIMARY, fg=retro.WHITE,
+        tk.Label(done, text="결제가 끝났어요. 감사합니다!", bg=retro.PRIMARY, fg=retro.WHITE,
                  font=retro.F["c_mid"], pady=10).pack(fill="x")
         self.done_title = tk.Label(done, text="주문 번호", bg=retro.WHITE, fg=retro.GREY_TEXT,
                                    font=retro.F["c_label"])
@@ -717,9 +756,9 @@ class CustomerSetup(tk.Frame):
         cfg = load_settings()
         box = retro.panel(self, bd=3)
         box.place(relx=0.5, rely=0.45, anchor="center")
-        tk.Label(box, text="손님 화면 준비", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["title"],
+        tk.Label(box, text="손님 화면 준비", bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["title"],
                  anchor="w", padx=12, pady=8).pack(fill="x")
-        tk.Frame(box, bg=retro.ACCENT, height=4).pack(fill="x")
+        retro.head_line(box, fill="x")
         inner = tk.Frame(box, bg=retro.PANEL)
         inner.pack(padx=30, pady=16)
         retro.label(inner, "손님 화면", font="big").pack()

@@ -458,18 +458,18 @@ class Tutorial:
         return self.frame
 
     def _topbar(self, parent, title):
-        bar = tk.Frame(parent, bg=retro.NAVY)
+        bar = tk.Frame(parent, bg=retro.HEAD_BG)
         bar.pack(side="top", fill="x")
-        tk.Label(bar, text=f"체험판 · {title}", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["c_mid"],
+        tk.Label(bar, text=f"체험판 · {title}", bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["c_mid"],
                  padx=14, pady=6).pack(side="left")
         if title != "처음":
-            tk.Button(bar, text="처음으로", command=self.show_menu, bg=retro.BAR_LINE, fg=retro.WHITE,
-                      activebackground=retro.darker(retro.BAR_LINE, 0.8), activeforeground=retro.WHITE,
+            tk.Button(bar, text="처음으로", command=self.show_menu, bg=retro.HEAD_BTN, fg=retro.HEAD_BTN_FG,
+                      activebackground=retro.darker(retro.HEAD_BTN, 0.8), activeforeground=retro.HEAD_BTN_FG,
                       relief="flat", bd=0, font=retro.F["bold"], padx=14, pady=6,
                       cursor="hand2").pack(side="right", padx=4, pady=4)
-        self.coach_lbl = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"])
+        self.coach_lbl = tk.Label(bar, text="", bg=retro.HEAD_BG, fg=retro.HEAD_STATUS, font=retro.F["bold"])
         self.coach_lbl.pack(side="right", padx=10)
-        tk.Label(bar, text="연습이라 진짜 판매에는 남지 않아요", bg=retro.NAVY, fg=retro.GREY_TEXT,
+        tk.Label(bar, text="연습이라 진짜 판매에는 남지 않아요", bg=retro.HEAD_BG, fg=retro.HEAD_SUB,
                  font=retro.F["small"]).pack(side="right", padx=6)
         return bar
 

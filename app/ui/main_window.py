@@ -137,51 +137,51 @@ class App:
     # -------------------------------------------------------------- layout
     def _build(self):
         root = self.root
-        bar = tk.Frame(root, bg=retro.NAVY, height=34)
+        bar = tk.Frame(root, bg=retro.HEAD_BG, height=34)
         bar.pack(side="top", fill="x")
         try:
             img = tk.PhotoImage(file=paths.resource_path("assets", "logo_small.png")).subsample(2, 2)
             self._logo = img
-            tk.Label(bar, image=img, bg=retro.NAVY).pack(side="left", padx=(6, 2), pady=1)
+            tk.Label(bar, image=img, bg=retro.HEAD_BG).pack(side="left", padx=(6, 2), pady=1)
         except tk.TclError:
             pass
 
         def sep():
-            line = tk.Frame(bar, bg=retro.BAR_LINE, width=1)
+            line = tk.Frame(bar, bg=retro.BAR_LINE if retro.is_dark(retro.HEAD_BG) else retro.BORDER, width=1)
             line.pack(side="left", fill="y", padx=8, pady=5)
             return line
-        self.app_name = tk.Label(bar, text="매출 전표기", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["status"])
+        self.app_name = tk.Label(bar, text="매출 전표기", bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["status"])
         self.app_name.pack(side="left")
         self.app_sep = sep()
         self._name_shown = True
         bar.bind("<Configure>", lambda e: self._fit_bar(e.width))
-        self.shop_label = tk.Label(bar, text=models.shop_name(self.conn), bg=retro.NAVY, fg=retro.WHITE,
+        self.shop_label = tk.Label(bar, text=models.shop_name(self.conn), bg=retro.HEAD_BG, fg=retro.HEAD_FG,
                                    font=retro.F["status"])
         self.shop_label.pack(side="left")
         sep()
-        self.clock = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.WHITE, font=retro.F["num_bold"])
+        self.clock = tk.Label(bar, text="", bg=retro.HEAD_BG, fg=retro.HEAD_FG, font=retro.F["num_bold"])
         self.clock.pack(side="left")
-        tk.Label(bar, text="관리자" if self.remote is None else "계산 기기", bg=retro.NAVY, fg=retro.WHITE,
+        tk.Label(bar, text="관리자" if self.remote is None else "계산 기기", bg=retro.HEAD_BG, fg=retro.HEAD_FG,
                  font=retro.F["status"]).pack(side="right", padx=10)
-        self.link_label = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"],
+        self.link_label = tk.Label(bar, text="", bg=retro.HEAD_BG, fg=retro.HEAD_STATUS, font=retro.F["bold"],
                                    cursor="hand2")
         self.link_label.pack(side="right", padx=4)
         self.link_label.bind("<Button-1>", lambda e: self.show_tab("settings"))
         # "새 버전 있어요" (shown only when the start-up check found one; click = update window)
-        self.update_label = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["bold"],
+        self.update_label = tk.Label(bar, text="", bg=retro.HEAD_BG, fg=retro.HEAD_STATUS, font=retro.F["bold"],
                                      cursor="hand2")
         self.update_label.pack(side="right", padx=4)
         self.update_label.bind("<Button-1>", lambda e: self.open_update(self.update_found))
         self.update_found = None
         # takes the free space between the clock and the link label; long text is cut with "…"
         # (a centred label would clip both ends when the bar is crowded)
-        self.status_label = tk.Label(bar, text="", bg=retro.NAVY, fg=retro.AMBER, font=retro.F["status"],
+        self.status_label = tk.Label(bar, text="", bg=retro.HEAD_BG, fg=retro.HEAD_STATUS, font=retro.F["status"],
                                      anchor="e")
         self.status_label.pack(side="right", fill="x", expand=True, padx=10)
         self._status_full = ""
         self.status_label.bind("<Configure>", lambda e: self._fit_status())
 
-        tk.Frame(root, bg=retro.ACCENT, height=4).pack(side="top", fill="x")   # orange stripe
+        retro.head_line(root, side="top", fill="x")   # orange stripe
 
         # F-key bar (bottom) is packed before the body so it always stays visible
         fbar = tk.Frame(root, bg=retro.BG, relief="flat", bd=2)

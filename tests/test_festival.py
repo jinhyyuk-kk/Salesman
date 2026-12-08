@@ -556,6 +556,38 @@ def test_old_basic_ads_are_swapped_once_and_own_photos_stay(data_dir):
     assert customer.list_ads(customer.ads_dir()) == []     # nothing comes back
 
 
+def test_old_look_basic_ads_are_swapped_once(data_dir, tmp_path):
+    """Untouched copies of the old-look basic ads get the new look once; a deleted
+    one stays deleted and a shop's own picture with the same name is kept."""
+    import hashlib
+    from app.ui import customer
+    folder = os.path.join(paths.data_dir(), "ads")
+    os.makedirs(folder)
+    open(os.path.join(paths.data_dir(), customer.BASIC_MARK), "w").close()   # an earlier version
+    old_bytes = b"old look"
+    monkey = dict(customer.OLD_LOOK_SHA1)
+    try:
+        customer.OLD_LOOK_SHA1.update({n: hashlib.sha1(old_bytes).hexdigest() for n in monkey})
+        for n in ("기본광고_01.jpg", "기본광고_02.jpg"):
+            with open(os.path.join(folder, n), "wb") as f:
+                f.write(old_bytes)
+        with open(os.path.join(folder, "기본광고_03.jpg"), "wb") as f:
+            f.write(b"the shop's own picture")
+        customer.ads_dir()
+        new01 = open(paths.resource_path("assets", "ads", "기본광고_01.jpg"), "rb").read()
+        assert open(os.path.join(folder, "기본광고_01.jpg"), "rb").read() == new01
+        assert open(os.path.join(folder, "기본광고_03.jpg"), "rb").read() == b"the shop's own picture"
+        assert not os.path.exists(os.path.join(folder, "기본광고_04.jpg"))     # deleted stays deleted
+        assert os.path.exists(os.path.join(paths.data_dir(), customer.LOOK_MARK))
+        with open(os.path.join(folder, "기본광고_02.jpg"), "wb") as f:      # once only
+            f.write(old_bytes)
+        customer.ads_dir()
+        assert open(os.path.join(folder, "기본광고_02.jpg"), "rb").read() == old_bytes
+    finally:
+        customer.OLD_LOOK_SHA1.clear()
+        customer.OLD_LOOK_SHA1.update(monkey)
+
+
 def test_shop_ads_from_the_previous_version_stay(data_dir):
     """A laptop that already got the previous version's ads (the shop's own banners,
     mark ads_basic_v2.txt) keeps them as they are: no example ads are added."""
